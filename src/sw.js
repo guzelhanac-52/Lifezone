@@ -1,4 +1,5 @@
 // Çevrimdışı açılış: önce ağ, ağ yoksa son kaydedilen kopya. Sürüm: __VERSION__
+// Yalnızca sitenin kendi dosyaları; GitHub API (kayıtlar), harita karoları ve yazı tipleri hiç önbelleğe girmez.
 const CACHE = 'lifezone-__VERSION__';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {
@@ -8,11 +9,9 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  // Yalnızca kendi dosyalarımız; Supabase, harita karoları ve yazı tipleri tarayıcıya kalır.
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/login') || url.pathname.startsWith('/logout')) return;
+  if (url.origin !== self.location.origin) return;
   e.respondWith(fetch(req).then((res) => {
-    // Giriş sayfasına yönlendirme ya da hata önbelleğe girmesin.
-    if (res.ok && !res.redirected && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+    if (res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
     return res;
-  }).catch(() => caches.match(req, { ignoreSearch: false }).then((m) => m || caches.match('/'))));
+  }).catch(() => caches.match(req).then((m) => m || (req.mode === 'navigate' ? caches.match(new URL('./', self.location).href) : undefined))));
 });

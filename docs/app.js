@@ -313,7 +313,7 @@ const Store = {
   get ready() { return this.mode === 'local' || COLLECTIONS.every((c) => this.loaded.has(c)); },
 
   async init() {
-    if (window.LZ_CONFIG && window.supabase) return this.initSupa();
+    if (window.LZ_CONFIG) return this.initRemote();
     let db = null, uid = null;
     try {
       if (window.claude && window.claude.use) {
@@ -647,7 +647,7 @@ const Store = {
     delete body.id;
     this.data[c].set(id, { id, ...body });
     this.emit();
-    if (this.sb) this.supaWrite(c, id, body);
+    if (this.remote) this.remoteWrite(c, id, body);
     else if (this.mode === 'cloud') this.enqueue(c, id, (ref) => ref.set(body));
     else this.persistLocal();
     return id;
@@ -656,7 +656,7 @@ const Store = {
   remove(c, id) {
     this.data[c].delete(id);
     this.emit();
-    if (this.sb) this.supaWrite(c, id, null);
+    if (this.remote) this.remoteWrite(c, id, null);
     else if (this.mode === 'cloud') this.enqueue(c, id, (ref) => ref.delete());
     else this.persistLocal();
   },
@@ -858,121 +858,179 @@ let setConfirmState = () => {};
 /** Sayfa içi onay kutusu (sistem confirm() artifact'ta çalışmaz). */
 function askConfirm(text, okLabel, onOk) { setConfirmState({ text, okLabel, onOk }); }
 
-/* Kendi sitesinde (Cloudflare + Supabase) veri deposu, giriş ve yedek (dışa/içe aktarma).
-   Artifact sürümünde window.LZ_CONFIG yoktur; o zaman bu dosyadaki bulut kısmı hiç çalışmaz,
-   yalnızca yedek işlevleri kullanılır. */
+/* Kendi sitesinde (GitHub Pages) veri deposu, anahtar girişi ve yedek (dışa/içe aktarma).
+   Kayıtlar Ahmet'in GİZLİ GitHub deposunda (varsayılan guzelhanac-52/lifezone-data) durur:
+   her koleksiyon data/<koleksiyon>.json dosyası. Uygulama, yalnızca o depoya yetkili kişisel
+   erişim anahtarıyla (fine-grained token, Contents: Read and write) okur/yazar. Anahtar yalnızca bu cihazda saklanır.
+   Artifact sürümünde window.LZ_CONFIG yoktur; o zaman bu dosyadaki bulut kısmı hiç çalışmaz, yalnızca yedek işlevleri kullanılır. */
 
-const SUPA_CACHE = 'lifezone.supa.cache.';
-const SUPA_QUEUE = 'lifezone.supa.queue.';
+const GH_AUTH = 'lifezone.gh.auth';
+const GH_CACHE = 'lifezone.gh.cache';
+const GH_QUEUE = 'lifezone.gh.queue';
+const GH_API = 'https://api.github.com';
+
+/** UTF-8 metni base64'e (ve geri). */
+const b64 = {
+  enc(text) {
+    const bytes = new TextEncoder().encode(text);
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(s);
+  },
+  dec(b) {
+    const s = atob(b.replace(/\s/g, ''));
+    const bytes = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  },
+};
+
+const GH = {
+  auth: null, // { token, repo: 'sahip/depo' }
+  async req(path, opts = {}) {
+    const r = await fetch(GH_API + path, {
+      ...opts,
+      cache: 'no-store',
+      headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + this.auth.token, 'X-GitHub-Api-Version': '2022-11-28', ...(opts.body ? { 'Content-Type': 'application/json' } : {}), ...(opts.headers || {}) },
+    });
+    if (r.status === 401) { const e = new Error('auth'); e.code = 'auth'; throw e; }
+    return r;
+  },
+  /** Depoyu doğrular: var mı, gizli mi, yazılabilir mi. */
+  async check(auth) {
+    this.auth = auth;
+    const r = await this.req('/repos/' + auth.repo);
+    if (r.status === 404) { const e = new Error('Veri deposu bulunamadı ya da anahtar bu depoya yetkili değil.'); e.code = 'repo'; throw e; }
+    if (!r.ok) { const e = new Error('GitHub\'a ulaşılamadı (' + r.status + ').'); e.code = 'net'; throw e; }
+    const j = await r.json();
+    if (!j.private) { const e = new Error('Veri deposu herkese açık! Kayıtların görünmesin diye bu depo "Private" olmalı.'); e.code = 'public'; throw e; }
+    if (j.permissions && !j.permissions.push) { const e = new Error('Anahtarın bu depoya yazma izni yok (Contents: Read and write olmalı).'); e.code = 'perm'; throw e; }
+    return j;
+  },
+  /** data/ klasöründeki dosyaların sha'ları: { koleksiyon: sha }. */
+  async listing() {
+    const r = await this.req('/repos/' + this.auth.repo + '/contents/data');
+    if (r.status === 404) return {};
+    if (!r.ok) throw Object.assign(new Error('list ' + r.status), { code: 'net' });
+    const out = {};
+    for (const f of await r.json()) if (f.type === 'file' && f.name.endsWith('.json')) out[f.name.slice(0, -5)] = f.sha;
+    return out;
+  },
+  async readBlob(sha) {
+    const r = await this.req('/repos/' + this.auth.repo + '/git/blobs/' + sha);
+    if (!r.ok) throw Object.assign(new Error('blob ' + r.status), { code: 'net' });
+    const j = await r.json();
+    return JSON.parse(b64.dec(j.content));
+  },
+  /** Dosyayı yazar; sha eskiyse 'conflict' fırlatır. Yeni sha döner. */
+  async write(coll, obj, sha) {
+    const r = await this.req('/repos/' + this.auth.repo + '/contents/data/' + coll + '.json', {
+      method: 'PUT',
+      body: JSON.stringify({ message: 'Lifezone: ' + coll, content: b64.enc(JSON.stringify(obj)), ...(sha ? { sha } : {}) }),
+    });
+    if (r.status === 409 || r.status === 422) throw Object.assign(new Error('conflict'), { code: 'conflict' });
+    if (!r.ok) throw Object.assign(new Error('write ' + r.status), { code: 'net' });
+    return (await r.json()).content.sha;
+  },
+};
 
 Object.assign(Store, {
-  sb: null,
-  uid: null,
-  pending: new Map(), // 'koleksiyon/id' -> { c, id, body|null } (henüz sunucuya gitmemiş yazımlar)
+  remote: false,
+  shas: {}, // koleksiyon -> sunucudaki dosya sha'sı
+  pending: new Map(), // 'koleksiyon/id' -> { c, id, body|null } (henüz GitHub'a gitmemiş yazımlar)
   flushTimer: null,
   cacheTimer: null,
   flushing: false,
-  hiddenAt: 0,
+  authError: '',
 
-  async initSupa() {
-    const C = window.LZ_CONFIG;
-    this.sb = window.supabase.createClient(C.url, C.key, {
-      auth: { persistSession: true, autoRefreshToken: true, storageKey: 'lifezone.auth', detectSessionInUrl: false },
-    });
-    // Giriş kapısından gelen oturum (tek giriş).
-    try {
-      const h = JSON.parse(sessionStorage.getItem('lz.handoff') || 'null');
-      if (h && h.access_token) { sessionStorage.removeItem('lz.handoff'); await this.sb.auth.setSession(h); }
-    } catch (e) { /* yok say */ }
-    let session = null;
-    try { session = (await this.sb.auth.getSession()).data.session; } catch (e) { session = null; }
-    if (!session) {
-      // Çevrimdışı ve daha önce giriş yapılmışsa önbellekle aç.
-      const last = (() => { try { return localStorage.getItem('lifezone.supa.lastuid'); } catch (e) { return null; } })();
-      if (last && navigator.onLine === false) { this.startSupa(last); return; }
-      this.mode = 'auth'; this.emit(); return;
-    }
-    this.startSupa(session.user.id);
+  async initRemote() {
+    try { GH.auth = JSON.parse(localStorage.getItem(GH_AUTH) || 'null'); } catch (e) { GH.auth = null; }
+    if (!GH.auth || !GH.auth.token) { this.mode = 'auth'; this.emit(); return; }
+    this.startRemote();
   },
 
-  async signIn(email, password) {
-    const { data, error } = await this.sb.auth.signInWithPassword({ email, password });
-    if (error) throw error;
-    this.startSupa(data.user.id);
+  async connect(token, repo) {
+    const auth = { token: token.trim(), repo: repo.trim().replace(/^https:\/\/github\.com\//, '').replace(/\/$/, '') };
+    await GH.check(auth);
+    try { localStorage.setItem(GH_AUTH, JSON.stringify(auth)); } catch (e) { /* yok say */ }
+    this.authError = '';
+    this.startRemote();
   },
 
-  async signOut() {
-    try { await this.sb.auth.signOut(); } catch (e) { /* yok say */ }
-    try { localStorage.removeItem(SUPA_CACHE + this.uid); localStorage.removeItem('lifezone.supa.lastuid'); } catch (e) { /* yok say */ }
-    location.href = '/logout';
+  signOut() {
+    try { [GH_AUTH, GH_CACHE, GH_QUEUE].forEach((k) => localStorage.removeItem(k)); } catch (e) { /* yok say */ }
+    location.reload();
   },
 
-  startSupa(uid) {
-    this.uid = uid;
+  startRemote() {
+    this.remote = true;
     this.mode = 'cloud';
-    try { localStorage.setItem('lifezone.supa.lastuid', uid); } catch (e) { /* yok say */ }
-    // Önbellek: açılış anında son bilinen kayıtlar.
+    // Önbellek: açılış anında son bilinen kayıtlar (bağlantısız da açılır).
     let cached = false;
     try {
-      const raw = JSON.parse(localStorage.getItem(SUPA_CACHE + uid) || 'null');
-      if (raw) { for (const c of COLLECTIONS) for (const o of raw[c] || []) this.data[c].set(o.id, o); cached = true; }
-      const q = JSON.parse(localStorage.getItem(SUPA_QUEUE + uid) || '[]');
+      const raw = JSON.parse(localStorage.getItem(GH_CACHE) || 'null');
+      if (raw && raw.repo === GH.auth.repo) {
+        for (const c of COLLECTIONS) for (const o of (raw.data || {})[c] || []) this.data[c].set(o.id, o);
+        this.shas = raw.shas || {};
+        cached = true;
+      }
+      const q = JSON.parse(localStorage.getItem(GH_QUEUE) || '[]');
       for (const p of q) this.pending.set(p.c + '/' + p.id, p);
     } catch (e) { /* boş başla */ }
     this.applyPending();
-    this.cachedStart = cached;
     this.emit();
 
-    this.sb.channel('lifezone-docs')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'docs' }, (ev) => this.onRemote(ev))
-      .subscribe();
-    window.addEventListener('online', () => { this.flush(); if (!this.ready) this.fetchAll(); });
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) { this.hiddenAt = Date.now(); return; }
-      // iPhone'da uygulama arka plandan dönünce: kaçan değişiklikleri al.
-      if (this.hiddenAt && Date.now() - this.hiddenAt > 60e3) this.fetchAll();
-      this.flush();
-    });
+    window.addEventListener('online', () => this.sync());
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) this.sync(); });
+    setInterval(() => { if (!document.hidden) this.sync(); }, 60000);
     const timer = setTimeout(() => {
       if (!this.ready) {
         this.slow = true;
-        // Bağlantı yok ama önbellek var: önbellekle çalış, bağlantı gelince eşitlenir.
         if (cached) { COLLECTIONS.forEach((c) => this.loaded.add(c)); this.maybeSeed(); }
         this.emit();
       }
     }, 10000);
-    this.fetchAll().then(() => clearTimeout(timer));
+    this.sync().then(() => clearTimeout(timer));
+  },
+
+  /** GitHub'daki değişen dosyaları indirir, sonra bekleyen yazımları gönderir. */
+  async sync() {
+    if (this.syncing || this.flushing) return;
+    this.syncing = true;
+    try {
+      const remote = await GH.listing();
+      let changed = false;
+      for (const c of COLLECTIONS) {
+        const sha = remote[c] || null;
+        if (sha === (this.shas[c] || null) && this.loaded.has(c)) continue;
+        const obj = sha ? await GH.readBlob(sha) : {};
+        const m = new Map();
+        for (const id of Object.keys(obj)) m.set(id, { id, ...obj[id] });
+        this.data[c] = m;
+        this.shas[c] = sha;
+        changed = true;
+      }
+      this.applyPending();
+      const first = !this.ready;
+      COLLECTIONS.forEach((c) => this.loaded.add(c));
+      this.slow = false; this.error = null;
+      if (first) this.maybeSeed();
+      if (changed || first) { this.saveCache(); this.emit(); }
+    } catch (e) {
+      if (e && e.code === 'auth') { this.toAuth('Anahtar geçersiz ya da süresi dolmuş. Yeni anahtar gir.'); return; }
+      this.error = e && (e.code || e.message);
+      this.slow = true; this.emit();
+    } finally { this.syncing = false; }
     this.flush();
   },
 
-  async fetchAll() {
-    if (this.fetching) return;
-    this.fetching = true;
-    try {
-      const rows = [];
-      for (let from = 0; ; from += 1000) {
-        const { data, error } = await this.sb.from('docs').select('coll,id,body').order('coll').order('id').range(from, from + 999);
-        if (error) throw error;
-        rows.push(...data);
-        if (data.length < 1000) break;
-      }
-      const next = Object.fromEntries(COLLECTIONS.map((c) => [c, new Map()]));
-      for (const r of rows) if (next[r.coll]) next[r.coll].set(r.id, { id: r.id, ...r.body });
-      this.data = next;
-      this.applyPending();
-      COLLECTIONS.forEach((c) => this.loaded.add(c));
-      this.slow = false; this.error = null;
-      this.maybeSeed();
-      this.saveCache();
-      this.emit();
-    } catch (e) {
-      this.error = e && (e.code || e.message);
-      this.slow = true; this.emit();
-      setTimeout(() => this.fetchAll(), 15000);
-    } finally { this.fetching = false; }
+  toAuth(msg) {
+    this.authError = msg;
+    this.mode = 'auth';
+    this.emit();
   },
 
-  /** Sunucuya gitmemiş yerel yazımları ekrandaki veriye uygular. */
+  /** Henüz GitHub'a gitmemiş yerel yazımları ekrandaki veriye uygular. */
   applyPending() {
     for (const p of this.pending.values()) {
       if (!this.data[p.c]) continue;
@@ -980,62 +1038,68 @@ Object.assign(Store, {
     }
   },
 
-  onRemote(ev) {
-    const row = ev.eventType === 'DELETE' ? ev.old : ev.new;
-    if (!row || !row.coll || !this.data[row.coll]) return;
-    if (this.pending.has(row.coll + '/' + row.id)) return; // yereldeki daha yeni
-    if (ev.eventType === 'DELETE') this.data[row.coll].delete(row.id);
-    else this.data[row.coll].set(row.id, { id: row.id, ...row.body });
-    this.saveCache();
-    this.emit();
-  },
-
-  supaWrite(c, id, body) {
+  remoteWrite(c, id, body) {
     this.pending.set(c + '/' + id, { c, id, body });
     this.saveQueue();
     this.saveCache();
     clearTimeout(this.flushTimer);
-    this.flushTimer = setTimeout(() => this.flush(), 250);
+    this.flushTimer = setTimeout(() => this.flush(), 1500);
   },
 
   saveQueue() {
-    try { localStorage.setItem(SUPA_QUEUE + this.uid, JSON.stringify([...this.pending.values()])); } catch (e) { /* yok say */ }
+    try { localStorage.setItem(GH_QUEUE, JSON.stringify([...this.pending.values()])); } catch (e) { /* yok say */ }
   },
 
   saveCache() {
     clearTimeout(this.cacheTimer);
     this.cacheTimer = setTimeout(() => {
       try {
-        const out = {};
-        for (const c of COLLECTIONS) out[c] = this.list(c);
-        localStorage.setItem(SUPA_CACHE + this.uid, JSON.stringify(out));
+        const data = {};
+        for (const c of COLLECTIONS) data[c] = this.list(c);
+        localStorage.setItem(GH_CACHE, JSON.stringify({ repo: GH.auth.repo, shas: this.shas, data }));
       } catch (e) { /* depolama dolu: önbelleksiz devam */ }
     }, 800);
   },
 
+  fileOf(c) {
+    const obj = {};
+    for (const [id, d] of this.data[c]) { const { id: _x, ...rest } = d; obj[id] = rest; }
+    return obj;
+  },
+
   async flush() {
-    if (this.flushing || !this.pending.size || !this.sb) return;
+    if (this.flushing || this.syncing || !this.pending.size || !this.remote || !this.ready) return;
     this.flushing = true;
-    const batch = [...this.pending.entries()].slice(0, 500);
     try {
-      const ups = batch.filter(([, p]) => p.body).map(([, p]) => ({ coll: p.c, id: p.id, body: p.body, updated_at: new Date().toISOString() }));
-      if (ups.length) {
-        const { error } = await this.sb.from('docs').upsert(ups, { onConflict: 'user_id,coll,id' });
-        if (error) throw error;
+      const colls = [...new Set([...this.pending.values()].map((p) => p.c))];
+      for (const c of colls) {
+        const batch = [...this.pending.entries()].filter(([, p]) => p.c === c);
+        let tries = 0;
+        for (;;) {
+          try {
+            this.shas[c] = await GH.write(c, this.fileOf(c), this.shas[c]);
+            break;
+          } catch (e) {
+            // Başka cihaz bu arada yazmış: GitHub'dakini al, bizimkileri üstüne uygula, tekrar dene.
+            if (e.code !== 'conflict' || ++tries > 3) throw e;
+            const remote = await GH.listing();
+            const obj = remote[c] ? await GH.readBlob(remote[c]) : {};
+            const m = new Map();
+            for (const id of Object.keys(obj)) m.set(id, { id, ...obj[id] });
+            this.data[c] = m; this.shas[c] = remote[c] || null;
+            this.applyPending();
+            this.emit();
+          }
+        }
+        for (const [k, p] of batch) if (this.pending.get(k) === p) this.pending.delete(k);
+        this.saveQueue();
       }
-      const dels = {};
-      for (const [, p] of batch) if (!p.body) (dels[p.c] = dels[p.c] || []).push(p.id);
-      for (const c of Object.keys(dels)) {
-        const { error } = await this.sb.from('docs').delete().eq('coll', c).in('id', dels[c]);
-        if (error) throw error;
-      }
-      // Bu arada aynı belgeye yeni yazım geldiyse onu kuyrukta bırak.
-      for (const [k, p] of batch) if (this.pending.get(k) === p) this.pending.delete(k);
-      this.saveQueue();
+      this.saveCache();
       this.flushFails = 0;
     } catch (e) {
+      if (e && e.code === 'auth') { this.flushing = false; this.toAuth('Anahtar geçersiz ya da süresi dolmuş. Yeni anahtar gir; girilmemiş kayıtların kaybolmaz.'); return; }
       this.flushFails = (this.flushFails || 0) + 1;
-      if (navigator.onLine !== false && this.flushFails === 3) toast('Kayıtlar henüz buluta gitmedi; bağlantı gelince gönderilecek.');
+      if (navigator.onLine !== false && this.flushFails === 3) toast('Kayıtlar henüz GitHub\'a gitmedi; bağlantı gelince gönderilecek.');
       setTimeout(() => this.flush(), Math.min(60000, 2000 * 2 ** this.flushFails));
     } finally { this.flushing = false; }
     if (this.pending.size && !this.flushFails) this.flush();
@@ -1047,17 +1111,17 @@ Object.assign(Store, {
       const incoming = new Map((data[c] || []).filter((o) => o && o.id).map((o) => [String(o.id), o]));
       for (const id of [...this.data[c].keys()]) if (!incoming.has(id)) {
         this.data[c].delete(id);
-        if (this.sb) this.pending.set(c + '/' + id, { c, id, body: null });
+        if (this.remote) this.pending.set(c + '/' + id, { c, id, body: null });
         else if (this.mode === 'cloud') this.enqueue(c, id, (ref) => ref.delete());
       }
       for (const [id, o] of incoming) {
         const body = JSON.parse(JSON.stringify(o)); delete body.id;
         this.data[c].set(id, { id, ...body });
-        if (this.sb) this.pending.set(c + '/' + id, { c, id, body });
+        if (this.remote) this.pending.set(c + '/' + id, { c, id, body });
         else if (this.mode === 'cloud') this.enqueue(c, id, (ref) => ref.set(body));
       }
     }
-    if (this.sb) { this.saveQueue(); this.saveCache(); this.flush(); }
+    if (this.remote) { this.saveQueue(); this.saveCache(); this.flush(); }
     else if (this.mode !== 'cloud') this.persistLocal();
     this.emit();
   },
@@ -1123,31 +1187,33 @@ function BackupGroup() {
     <button class="row tap" id="backup-dl" onClick=${() => Backup.download()}><span class="badge sm" style=${{ '--c': '#0d9488' }}>⬇️</span><div class="main"><div class="title">Yedeği indir</div><div class="sub">Bütün kayıtlar tek dosyada (JSON)</div></div></button>
     <label class="row tap" style=${{ cursor: 'pointer' }}><span class="badge sm" style=${{ '--c': '#7c3aed' }}>⬆️</span><div class="main"><div class="title">Yedekten yükle</div><div class="sub">Bir yedek dosyası seç; kayıtların yerine geçer</div></div>
       <input type="file" id="backup-up" accept="application/json,.json" style=${{ display: 'none' }} onChange=${pick} /></label>
-    ${Store.sb && html`<button class="row tap" id="sign-out" onClick=${() => askConfirm('Bu cihazda oturum kapansın mı?', 'Çıkış yap', () => Store.signOut())}><span class="badge sm" style=${{ '--c': '#475569' }}>🚪</span><div class="main"><div class="title">Çıkış yap</div></div></button>`}
+    ${Store.remote && html`<button class="row tap" id="sign-out" onClick=${() => askConfirm('Bu cihazdaki anahtar ve önbellek silinsin mi? GitHub\'daki kayıtların durur.', 'Çıkış yap', () => Store.signOut())}><span class="badge sm" style=${{ '--c': '#475569' }}>🚪</span><div class="main"><div class="title">Bu cihazda çıkış yap</div><div class="sub">${GH.auth ? GH.auth.repo : ''}</div></div></button>`}
   </div>`;
 }
 
-/** Kendi sitesinde oturum yoksa giriş ekranı. */
+/** Kendi sitesinde anahtar yoksa: GitHub anahtarı girişi (her cihazda bir kez). */
 function LoginScreen() {
-  const [email, setEmail] = useState('');
-  const [pw, setPw] = useState('');
+  const C = window.LZ_CONFIG || {};
+  const [token, setToken] = useState('');
+  const [repo, setRepo] = useState(() => (GH.auth && GH.auth.repo) || C.dataRepo || '');
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
+  const [err, setErr] = useState(Store.authError || '');
   const go = async (e) => {
     e.preventDefault();
     setBusy(true); setErr('');
-    try { await Store.signIn(email.trim(), pw); }
-    catch (x) { setErr(x && /invalid/i.test(x.message || '') ? 'E-posta ya da şifre yanlış.' : 'Giriş yapılamadı, bağlantını kontrol et.'); setBusy(false); }
+    try { await Store.connect(token, repo); }
+    catch (x) { setErr(x.code === 'auth' ? 'Anahtar geçersiz. Kopyalarken eksik kalmış olabilir.' : x.code ? x.message : 'GitHub\'a ulaşılamadı, bağlantını kontrol et.'); setBusy(false); }
   };
-  return html`<div class="screen"><div class="wrap" style=${{ maxWidth: '420px', margin: '0 auto', paddingTop: '18vh' }}>
+  return html`<div class="screen"><div class="wrap" style=${{ maxWidth: '440px', margin: '0 auto', paddingTop: '14vh' }}>
     <h1 style=${{ fontFamily: 'var(--display)', textAlign: 'center' }}>Lifezone</h1>
+    <p class="note" style=${{ textAlign: 'center', paddingBottom: '14px' }}>Kayıtların gizli GitHub deponda duruyor. Bu cihazda açmak için anahtarını bir kez yapıştır.</p>
     <form onSubmit=${go}>
       <div class="group">
-        <div class="field"><span class="lbl">E-posta</span><input class="in" id="li-email" type="email" autocomplete="username" value=${email} onInput=${(e) => setEmail(e.target.value)} /></div>
-        <div class="field"><span class="lbl">Şifre</span><input class="in" id="li-pw" type="password" autocomplete="current-password" value=${pw} onInput=${(e) => setPw(e.target.value)} /></div>
+        <div class="field stack"><label for="li-token">Anahtar (github_pat_…)</label><input class="in" id="li-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" value=${token} onInput=${(e) => setToken(e.target.value)} /></div>
+        <div class="field stack"><label for="li-repo">Veri deposu</label><input class="in" id="li-repo" autocapitalize="off" spellcheck="false" value=${repo} onInput=${(e) => setRepo(e.target.value)} /></div>
       </div>
       ${err && html`<p class="note" style=${{ color: 'var(--danger)' }}>${err}</p>`}
-      <div style=${{ marginTop: '16px' }}><button class="btn primary block" disabled=${busy || !email || !pw}>${busy ? 'Giriliyor…' : 'Giriş yap'}</button></div>
+      <div style=${{ marginTop: '16px' }}><button class="btn primary block" disabled=${busy || !token || !repo}>${busy ? 'Bağlanıyor…' : 'Bağlan'}</button></div>
     </form>
   </div></div>`;
 }
@@ -4563,13 +4629,13 @@ function MoreTab() {
       </div>
       <div class="section-h">Kayıtlar</div>
       <div class="group">
-        <div class="field"><span class="lbl">Depolama</span><div class="ctl">${Store.sb ? 'Supabase (sadece sen)' : Store.mode === 'cloud' ? 'Bulut (sadece sen)' : 'Bu tarayıcı'}</div></div>
+        <div class="field"><span class="lbl">Depolama</span><div class="ctl">${Store.remote ? 'Gizli GitHub deposu' : Store.mode === 'cloud' ? 'Bulut (sadece sen)' : 'Bu tarayıcı'}</div></div>
         <div class="field"><span class="lbl">Aktivite</span><div class="ctl num">${n}</div></div>
         <div class="field"><span class="lbl">Arşiv öğesi</span><div class="ctl num">${Store.list('items').length}</div></div>
         <div class="field"><span class="lbl">Mekân</span><div class="ctl num">${Store.list('places').length}</div></div>
       </div>
-      <p class="note">${Store.sb
-        ? 'Kayıtların kendi Supabase veritabanında, yalnızca senin hesabınla okunabilir. iPhone, iPad ve Mac\'te aynı hesapla girince hepsinde aynı kayıtları görürsün; bağlantı yokken girdiklerin bağlantı gelince gönderilir.'
+      <p class="note">${Store.remote
+        ? 'Kayıtların gizli GitHub deponda duruyor; yalnızca senin anahtarınla okunabilir. iPhone, iPad ve bilgisayarda aynı anahtarla açınca hepsinde aynı kayıtları görürsün; bağlantı yokken girdiklerin bağlantı gelince gönderilir. Her kayıt GitHub\'da geçmişiyle saklanır.'
         : Store.mode === 'cloud'
         ? 'Kayıtların Claude hesabındaki gizli alanında duruyor. Bu sayfayı iPhone ve iPad\'de aynı hesapla açınca ikisinde de aynı kayıtları görürsün. Sayfayı paylaşsan bile başkası senin kayıtlarını göremez.'
         : 'Bu görünümde kayıtlar sadece bu tarayıcıda duruyor.'}</p>

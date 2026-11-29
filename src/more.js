@@ -20,13 +20,13 @@ function MoreTab() {
       </div>
       <div class="section-h">Kayıtlar</div>
       <div class="group">
-        <div class="field"><span class="lbl">Depolama</span><div class="ctl">${Store.sb ? 'Supabase (sadece sen)' : Store.mode === 'cloud' ? 'Bulut (sadece sen)' : 'Bu tarayıcı'}</div></div>
+        <div class="field"><span class="lbl">Depolama</span><div class="ctl">${Store.remote ? 'Gizli GitHub deposu' : Store.mode === 'cloud' ? 'Bulut (sadece sen)' : 'Bu tarayıcı'}</div></div>
         <div class="field"><span class="lbl">Aktivite</span><div class="ctl num">${n}</div></div>
         <div class="field"><span class="lbl">Arşiv öğesi</span><div class="ctl num">${Store.list('items').length}</div></div>
         <div class="field"><span class="lbl">Mekân</span><div class="ctl num">${Store.list('places').length}</div></div>
       </div>
-      <p class="note">${Store.sb
-        ? 'Kayıtların kendi Supabase veritabanında, yalnızca senin hesabınla okunabilir. iPhone, iPad ve Mac\'te aynı hesapla girince hepsinde aynı kayıtları görürsün; bağlantı yokken girdiklerin bağlantı gelince gönderilir.'
+      <p class="note">${Store.remote
+        ? 'Kayıtların gizli GitHub deponda duruyor; yalnızca senin anahtarınla okunabilir. iPhone, iPad ve bilgisayarda aynı anahtarla açınca hepsinde aynı kayıtları görürsün; bağlantı yokken girdiklerin bağlantı gelince gönderilir. Her kayıt GitHub\'da geçmişiyle saklanır.'
         : Store.mode === 'cloud'
         ? 'Kayıtların Claude hesabındaki gizli alanında duruyor. Bu sayfayı iPhone ve iPad\'de aynı hesapla açınca ikisinde de aynı kayıtları görürsün. Sayfayı paylaşsan bile başkası senin kayıtlarını göremez.'
         : 'Bu görünümde kayıtlar sadece bu tarayıcıda duruyor.'}</p>

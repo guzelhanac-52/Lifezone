@@ -313,7 +313,7 @@ const Store = {
   get ready() { return this.mode === 'local' || COLLECTIONS.every((c) => this.loaded.has(c)); },
 
   async init() {
-    if (window.LZ_CONFIG && window.supabase) return this.initSupa();
+    if (window.LZ_CONFIG) return this.initRemote();
     let db = null, uid = null;
     try {
       if (window.claude && window.claude.use) {
@@ -647,7 +647,7 @@ const Store = {
     delete body.id;
     this.data[c].set(id, { id, ...body });
     this.emit();
-    if (this.sb) this.supaWrite(c, id, body);
+    if (this.remote) this.remoteWrite(c, id, body);
     else if (this.mode === 'cloud') this.enqueue(c, id, (ref) => ref.set(body));
     else this.persistLocal();
     return id;
@@ -656,7 +656,7 @@ const Store = {
   remove(c, id) {
     this.data[c].delete(id);
     this.emit();
-    if (this.sb) this.supaWrite(c, id, null);
+    if (this.remote) this.remoteWrite(c, id, null);
     else if (this.mode === 'cloud') this.enqueue(c, id, (ref) => ref.delete());
     else this.persistLocal();
   },
