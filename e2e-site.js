@@ -111,6 +111,7 @@ function serve(page) {
   // 7) Yedeği indir.
   await page.click('.tabbar >> text=Ayarlar'); await page.waitForTimeout(300);
   ok(await page.locator('text=Gizli GitHub deposu').count() === 1, 'Ayarlar: depolama gizli GitHub deposu');
+  ok(/^Lifezone v\d+\.\d+$/.test(await page.textContent('#app-version')), 'Ayarlar: sürüm numarası görünüyor (' + await page.textContent('#app-version') + ')');
   await page.screenshot({ path: OUT + 'site-settings.png', fullPage: true });
   const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), page.click('#backup-dl')]);
   const file = OUT + 'yedek.json'; await dl.saveAs(file);

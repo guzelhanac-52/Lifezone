@@ -277,6 +277,8 @@ const DEFAULT_TYPES = [
 ];
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
+// Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
+const APP_VERSION = 'v0.15';
 const SEED_VERSION = 31;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -4640,6 +4642,7 @@ function MoreTab() {
         ? 'Kayıtların Claude hesabındaki gizli alanında duruyor. Bu sayfayı iPhone ve iPad\'de aynı hesapla açınca ikisinde de aynı kayıtları görürsün. Sayfayı paylaşsan bile başkası senin kayıtlarını göremez.'
         : 'Bu görünümde kayıtlar sadece bu tarayıcıda duruyor.'}</p>
       <${BackupGroup} />
+      <p class="note" id="app-version" style=${{ textAlign: 'center', paddingTop: '18px' }}>Lifezone ${APP_VERSION}</p>
     </div>
   </div>`;
 }

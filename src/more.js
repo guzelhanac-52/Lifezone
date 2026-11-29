@@ -31,6 +31,7 @@ function MoreTab() {
         ? 'Kayıtların Claude hesabındaki gizli alanında duruyor. Bu sayfayı iPhone ve iPad\'de aynı hesapla açınca ikisinde de aynı kayıtları görürsün. Sayfayı paylaşsan bile başkası senin kayıtlarını göremez.'
         : 'Bu görünümde kayıtlar sadece bu tarayıcıda duruyor.'}</p>
       <${BackupGroup} />
+      <p class="note" id="app-version" style=${{ textAlign: 'center', paddingTop: '18px' }}>Lifezone ${APP_VERSION}</p>
     </div>
   </div>`;
 }
