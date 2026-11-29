@@ -1,0 +1,859 @@
+/* Lifezone — çekirdek: biçimlendirme, veri deposu, gezinme. */
+const { html, render, useState, useEffect, useMemo, useRef } = htmPreact;
+
+// ---------- Biçimlendirme ----------
+const TR = 'tr-TR';
+const moneyFmt = new Intl.NumberFormat(TR, { style: 'currency', currency: 'TRY', minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const numFmt = new Intl.NumberFormat(TR, { maximumFractionDigits: 2 });
+const F = {
+  money: (v) => moneyFmt.format(v || 0),
+  num: (v) => numFmt.format(v || 0),
+  dur(mins) {
+    const m = Math.round(mins || 0), h = Math.floor(m / 60), mm = m % 60;
+    if (h === 0) return `${mm} dk`;
+    return mm === 0 ? `${h} sa` : `${h} sa ${mm} dk`;
+  },
+  time: (d) => new Date(d).toLocaleTimeString(TR, { hour: '2-digit', minute: '2-digit' }),
+  shortDate: (d) => new Date(d).toLocaleDateString(TR, { day: 'numeric', month: 'short', year: 'numeric' }),
+  dateTime: (d) => new Date(d).toLocaleString(TR, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+  dayTitle(d) {
+    const x = new Date(d), now = new Date();
+    if (sameDay(x, now)) return 'Bugün';
+    if (sameDay(x, addDays(now, -1))) return 'Dün';
+    const o = { weekday: 'long', day: 'numeric', month: 'long' };
+    if (x.getFullYear() !== now.getFullYear()) o.year = 'numeric';
+    return x.toLocaleDateString(TR, o);
+  },
+  /** Gün sayısını "3 ay 12 gün", "1 yıl 2 ay" gibi yazar. */
+  age(days) {
+    if (days < 1) return '0 gün';
+    if (days < 30) return `${days} gün`;
+    const y = Math.floor(days / 365), mo = Math.floor((days % 365) / 30), d = (days % 365) % 30;
+    if (y) return mo ? `${y} yıl ${mo} ay` : `${y} yıl`;
+    return d ? `${mo} ay ${d} gün` : `${mo} ay`;
+  },
+  monthTitle(d) {
+    const s = new Date(d).toLocaleDateString(TR, { month: 'long', year: 'numeric' });
+    return s.charAt(0).toLocaleUpperCase(TR) + s.slice(1);
+  },
+};
+function startOfDay(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
+function addDays(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
+function addMonths(d, n) { const x = new Date(d); x.setDate(1); x.setMonth(x.getMonth() + n); return x; }
+function dayKey(d) { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; }
+const sameDay = (a, b) => dayKey(a) === dayKey(b);
+function startOfMonth(d) { const x = startOfDay(d); x.setDate(1); return x; }
+function startOfWeek(d) { const x = startOfDay(d); return addDays(x, -((x.getDay() + 6) % 7)); }
+function toLocalInput(ms) {
+  const x = new Date(ms), p = (n) => String(n).padStart(2, '0');
+  return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}T${p(x.getHours())}:${p(x.getMinutes())}`;
+}
+/** Eski yazıyla girilmiş tarih: yalnızca 2021-10-22 ya da 22.10.2021 biçimi kabul edilir. */
+function parseDateText(s) {
+  const t = String(s || '').trim();
+  let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (m) return new Date(+m[1], +m[2] - 1, +m[3], 12).getTime();
+  m = t.match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})$/);
+  if (m) return new Date(+m[3], +m[2] - 1, +m[1], 12).getTime();
+  return NaN;
+}
+function fromLocalInput(s) { const t = new Date(s).getTime(); return Number.isFinite(t) ? t : Date.now(); }
+/** "1.250,50", "1.250", "1250.5" ve "1250,5" gibi girişleri kabul eder. */
+function parseNum(s) {
+  if (s === null || s === undefined) return null;
+  let t = String(s).trim().replace(/₺|\s/g, '');
+  if (!t) return null;
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, ''); // 1.250 = bin iki yüz elli
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+}
+const numText = (v) => (v === null || v === undefined || v === '') ? '' : String(v).replace('.', ',');
+const RANGES = [['all', 'Tümü'], ['week', 'Bu hafta'], ['month', 'Bu ay'], ['three', 'Son 3 ay'], ['year', 'Bu yıl']];
+function rangeInterval(key) {
+  const now = new Date();
+  switch (key) {
+    case 'week': { const s = startOfWeek(now); return [s.getTime(), addDays(s, 7).getTime()]; }
+    case 'month': { const s = startOfMonth(now); return [s.getTime(), addMonths(s, 1).getTime()]; }
+    case 'three': return [addMonths(now, -3).getTime(), addDays(now, 1).getTime()];
+    case 'year': return [new Date(now.getFullYear(), 0, 1).getTime(), new Date(now.getFullYear() + 1, 0, 1).getTime()];
+    default: return null;
+  }
+}
+const inRange = (iv, t) => !iv || (t >= iv[0] && t < iv[1]);
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
+
+// ---------- Alan tipleri ----------
+const KINDS = {
+  text: 'Metin', number: 'Sayı', duration: 'Süre', money: 'Para', rating: 'Puan', choice: 'Seçim listesi', place: 'Konum', item: 'Arşivden seçim', date: 'Tarih',
+};
+function fieldDisplay(f, v) {
+  if (v === undefined || v === null || v === '') return null;
+  switch (f.kind) {
+    case 'number': if (/yıl/i.test(f.name)) return String(v); return f.unit ? `${F.num(v)} ${f.unit}` : F.num(v);
+    case 'duration': return F.dur(v);
+    case 'money': return F.money(v);
+    case 'rating': return '★'.repeat(v) + '☆'.repeat(Math.max(0, 5 - v));
+    case 'date': return F.shortDate(v);
+    case 'place': { const p = Store.get('places', v); return p ? p.name : null; }
+    case 'item': { const it = Store.get('items', v); return it ? it.title || 'Adsız' : null; }
+    default: return String(v);
+  }
+}
+
+// ---------- Hazır şablonlar ----------
+const fld = (id, name, kind, extra = {}) => ({ id, name, kind, ...extra });
+const opts = (...o) => ({ options: o });
+const PLATFORMS = ['Sinema', 'Netflix', 'Disney+', 'Prime Video', 'BluTV', 'Exxen', 'TV', 'YouTube', 'Diğer'];
+const GAME_FIELDS = () => [fld('genre', 'Tür', 'text'), fld('dev', 'Geliştirici', 'text'), fld('pub', 'Dağıtıcı', 'text'), fld('year', 'Yıl', 'number'), fld('release', 'Çıkış tarihi', 'date')];
+// mode: 'activity' (yapılan şey) | 'item' (arşive giren, sonra tekrar tekrar kullanılan şey: kitap, oyun, dizi…)
+// usesTicket: önceden bilet/rezervasyon alınabilir (satın alma tarihi ve yeri, koltuk, bilet no).
+const act = (o) => ({ mode: 'activity', usesDuration: true, usesCost: false, usesPlace: false, usesTicket: false, category: '', fields: [], ...o });
+const itm = (o) => ({ mode: 'item', usesCost: true, usesDuration: false, usesPlace: false, usesTicket: false, category: 'Alışveriş', fields: [], ...o });
+// Tıraş: evde/berberde. Ücret Para sekmesine gider (boş bırakılırsa yazılmaz); yer, aynı seçimle son gidilen yerden gelir (ileride haritaya bağlanacak).
+const HAIRCUT = { name: 'Saç / sakal tıraşı', emoji: '💈', color: '#0d9488', usesDuration: true, durationInput: true, defaultDur: 20, quick: [5, 10, 15, 20, 30, 45, 60],
+  usesCost: true, usesPlace: true, placeBy: 'where', titleBy: 'what', titleSuffix: ' tıraşı',
+  fields: [fld('where', 'Nerede', 'choice', { options: ['Evde', 'Berberde'], seg: true }), fld('what', 'Ne yapıldı', 'choice', { options: ['Saç', 'Sakal', 'Saç + sakal'], seg: true }), fld('happy', 'Memnuniyet', 'rating')] };
+// Gazete: ad = başlık; tarih gazetenin günü; ücret ve satın alma yeri "Satın alma" bölümünde.
+const NEWSPAPER = { name: 'Gazete', emoji: '🗞️', color: '#475569', instant: true, defaultStatus: 'done', fields: [fld('pubDate', 'Tarih', 'date'), fld('genre', 'Tür', 'choice', opts('Günlük', 'Haftalık', 'Spor', 'Ekonomi', 'Diğer'))] };
+// Krampon: aynı anda bir tane kullanılır; futbol kaydında seçilir, sonraki maçta kendiliğinden gelir.
+const CLEATS = { name: 'Krampon', emoji: '👟', color: '#15803d', single: true, category: 'Spor', fields: [fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text'), fld('size', 'Numara', 'number'), fld('kind', 'Zemin', 'choice', opts('Halısaha', 'Çim', 'Salon'))] };
+// Şehir içi ulaşım: haritada nereden → nereye çizgi, rengi araca göre.
+const VEHICLES = [['Yaya', '🚶', '#64748b', '2 8'], ['Bisiklet', '🚲', '#16a34a', null], ['Araba', '🚗', '#2563eb', null], ['Taksi', '🚕', '#ca8a04', null],
+  ['Otobüs', '🚌', '#ea580c', null], ['Metrobüs', '🚍', '#dc2626', null], ['Metro', '🚇', '#7c3aed', null], ['Tramvay', '🚊', '#db2777', null],
+  ['Marmaray / Tren', '🚆', '#0f766e', null], ['Vapur', '⛴️', '#0284c7', '10 6'], ['Dolmuş / Minibüs', '🚐', '#9333ea', null], ['Uçak', '✈️', '#0369a1', '1 9']];
+const vehicleOf = (name) => VEHICLES.find((x) => x[0] === name) || null;
+const TRANSPORT = { name: 'Ulaşım', emoji: '🚇', color: '#7c3aed', usesDuration: true, durationInput: true, defaultDur: 20, quick: [5, 10, 15, 20, 30, 45, 60], usesCost: true, transport: true, category: 'Ulaşım',
+  fields: [fld('from', 'Nereden', 'place'), fld('to', 'Nereye', 'place'), fld('by', 'Araç', 'choice', { options: VEHICLES.map((v) => v[0]) }), fld('km', 'Mesafe', 'number', { unit: 'km' })] };
+// Kitap okuma: süreli; okunan sayfa kitabın sayfa sayısına göre % ilerleme verir, %100 olunca kitap "Bitti".
+const BOOK_READ = { name: 'Kitap okuma', emoji: '📖', color: '#d97706', usesDuration: true, durationInput: true, defaultDur: 30, quick: [15, 30, 45, 60, 90, 120], usesPlace: true, repeatLast: true, progress: ['book', 'pages'] };
+// Futbol: sonuç düğmeli; yer ve ücret son maçtan gelir.
+const FOOTBALL = { name: 'Futbol oynama', emoji: '⚽', color: '#16a34a', usesDuration: true, durationInput: true, defaultDur: 60, quick: [60, 90, 120], usesCost: true, usesPlace: true, repeatLast: true,
+  fields: [fld('result', 'Sonuç', 'choice', { options: ['Galibiyet', 'Beraberlik', 'Mağlubiyet'], seg: true }), fld('boots', 'Krampon', 'item', { itemTypes: ['i_cleats'] }), fld('score', 'Skor', 'text'), fld('goals', 'Attığım gol', 'number', { unit: 'gol' }), fld('perf', 'Performans', 'rating')] };
+// Dizi: bölümler ya sezon/bölüm diye ya da 1'den sırayla numaralanır. Sezonların bölüm sayıları item.seasons dizisinde.
+const SERIES_PLATFORMS = ['TV', 'Netflix', 'Amazon Prime Video', 'Disney+', 'Exxen', 'HBO Max', 'Tabii', 'YouTube', 'IP TV', 'Diğer'];
+const FLAT = 'Sıralı bölüm';
+const SERIES = { name: 'Dizi', emoji: '🎞️', color: '#7c3aed', usesCost: false, noBuy: true, episodic: true, category: 'Eğlence',
+  fields: [fld('year', 'Çıkış yılı', 'number'), fld('genre', 'Tür', 'text'), fld('numbering', 'Bölüm düzeni', 'choice', { options: ['Sezon ve bölüm', FLAT], seg: true }),
+    fld('episodes', 'Toplam bölüm', 'number', { unit: 'bölüm', showIf: ['numbering', FLAT] }), fld('platform', 'Platform', 'choice', opts(...SERIES_PLATFORMS)), fld('studio', 'Yapım şirketi', 'text'), fld('rating', 'Puanım', 'rating')] };
+// Dizi izleme: sıradaki bölüm kendiliğinden gelir; "Kaç bölüm" ile art arda izlenenler tek kayıtta.
+const SERIES_WATCH = { name: 'Dizi izleme', emoji: '📺', color: '#7c3aed', usesDuration: true, durationInput: true, defaultDur: 60, quick: [20, 30, 45, 60, 90, 120, 180], usesPlace: true, repeatLast: true,
+  episodes: ['series', 'season', 'episode', 'count', 'platform'],
+  fields: [fld('series', 'Dizi', 'item', { itemTypes: ['i_series'] }), fld('season', 'Sezon', 'number'), fld('episode', 'Bölüm', 'number'), fld('count', 'Kaç bölüm', 'number', { unit: 'bölüm' }), fld('platform', 'Platform', 'choice', opts(...SERIES_PLATFORMS)), fld('rating', 'Bölüm puanım', 'rating')] };
+const isFlat = (it) => !!(it && it.values && it.values.numbering === FLAT);
+/** Bir kaydın kapsadığı bölümler: "sezon:bölüm" (sıralıda sezon 0). */
+function epKeys(a, it) {
+  const v = a.values || {}, e = v.episode;
+  if (typeof e !== 'number') return [];
+  const s = isFlat(it) ? 0 : (typeof v.season === 'number' ? v.season : 1), n = Math.max(1, Math.min(50, typeof v.count === 'number' ? Math.round(v.count) : 1));
+  return Array.from({ length: n }, (_, i) => s + ':' + (e + i));
+}
+/** "2. sezon 3. bölüm" / "S2 B3" / "15. bölüm". */
+function epLabel(s, e, n = 1, short = false) {
+  const ep = n > 1 ? `${e}–${e + n - 1}` : String(e);
+  if (!s) return short ? `B${ep}` : `${ep}. bölüm`;
+  return short ? `S${s} B${ep}` : `${s}. sezon ${ep}. bölüm`;
+}
+// Film: yer ve bilet yalnızca platform "Sinema" ise; sinema yeri son gidilen sinemadan gelir.
+// Film arşivden seçilir (bir kere eklenir); aynı filmi tekrar izleyince "2. izleyiş" sayılır.
+const FILM = { name: 'Film izleme', emoji: '🎬', color: '#dc2626', usesDuration: true, durationInput: true, defaultDur: 120, quick: [90, 100, 120, 135, 150, 180],
+  usesCost: true, usesPlace: true, usesTicket: true, placeBy: 'platform', placeIf: ['platform', 'Sinema'], ticketIf: ['platform', 'Sinema'], category: 'Eğlence',
+  fields: [fld('film', 'Film', 'item', { itemTypes: ['i_film'] }), fld('platform', 'Platform', 'choice', opts('Sinema', ...SERIES_PLATFORMS)), fld('rating', 'Puanım', 'rating')] };
+// Arşivdeki film: izlenince arşive girer; durum sorulmaz, kartında izleyişler ve puanlar birikir.
+const FILM_ITEM = { name: 'Film', emoji: '🎬', color: '#dc2626', usesCost: false, noBuy: true, instant: true, noAutoDate: true, defaultStatus: 'done', doneLabel: 'İzlendi', useLabel: 'İzleme', category: 'Eğlence',
+  fields: [fld('year', 'Yıl', 'number'), fld('release', 'Vizyon tarihi', 'date')] };
+// Tiyatro: tarih + saat = başlangıç; bilet/satın alma bölümü hep açık.
+const THEATRE = { name: 'Tiyatro', emoji: '🎭', color: '#9333ea', usesDuration: true, durationInput: true, defaultDur: 120, quick: [60, 90, 120, 150, 180],
+  usesCost: true, usesPlace: true, usesTicket: true, ticketAlways: true, category: 'Eğlence',
+  fields: [fld('name', 'Ad', 'text'), fld('genre', 'Tür', 'choice', opts('Dram', 'Komedi', 'Müzikal', 'Trajedi', 'Tek kişilik / Stand-up', 'Çocuk', 'Opera / Bale', 'Diğer'))] };
+const CONCERT = { name: 'Konser', emoji: '🎤', color: '#be123c', usesDuration: true, durationInput: true, defaultDur: 120, quick: [60, 90, 120, 150, 180, 240],
+  usesCost: true, usesPlace: true, usesTicket: true, ticketAlways: true, category: 'Eğlence', fields: [fld('artist', 'Sanatçı', 'text')] };
+// Spor müsabakası: stadyumda/salonda izlenirse yer, ücret ve bilet; evde TV'den izlenirse sadece maç bilgisi.
+const STADIUM = 'Stadyum / salonda';
+const MATCH = { name: 'Spor müsabakası', emoji: '🏟️', color: '#65a30d', usesDuration: true, durationInput: true, defaultDur: 120, quick: [90, 105, 120, 150, 180],
+  usesCost: true, usesPlace: true, usesTicket: true, ticketAlways: true, placeBy: 'where', costIf: ['where', STADIUM], placeIf: ['where', STADIUM], ticketIf: ['where', STADIUM], defaultVals: { where: STADIUM },
+  catBy: ['branch', { Futbol: ['Eğlence', 'Futbol Maç Bileti'], Basketbol: ['Eğlence', 'Basketbol Maç Bileti'] }, ['Eğlence']], category: 'Eğlence',
+  fields: [fld('name', 'Müsabaka adı', 'text'), fld('org', 'Organizasyon', 'text'), fld('branch', 'Branş', 'choice', opts('Futbol', 'Basketbol', 'Voleybol', 'Tenis', 'Formula 1', 'Diğer')),
+    fld('where', 'Nerede izledim', 'choice', { options: [STADIUM, 'Evde / TV'], seg: true })] };
+/** Alan, başka bir alanın değerine göre görünür mü (showIf: eşitse, hideIf: eşitse gizle). */
+const fieldShown = (f, values) => (!f.showIf || (values || {})[f.showIf[0]] === f.showIf[1]) && (!f.hideIf || (values || {})[f.hideIf[0]] !== f.hideIf[1]);
+// Seyahat: özel araçta firma ve bilet (koltuk, numara) sorulmaz, mesafe sorulur.
+const OWN_CAR = 'Özel araç';
+const TRAVEL = { name: 'Seyahat', emoji: '✈️', color: '#0284c7', usesDuration: true, durationInput: true, defaultDur: 60, quick: [30, 60, 90, 120, 180, 240, 360, 480], usesCost: true, usesPlace: false, usesTicket: true, ticketAlways: true, ticketUnless: ['by', OWN_CAR], category: 'Seyahat',
+  fields: [fld('from', 'Nereden', 'text'), fld('to', 'Nereye', 'text'), fld('by', 'Araç türü', 'choice', opts('Uçak', 'Otobüs', 'Tren', 'Gemi / Feribot', OWN_CAR, 'Diğer')),
+    fld('company', 'Firma', 'text', { hideIf: ['by', OWN_CAR] }), fld('km', 'Mesafe', 'number', { unit: 'km', showIf: ['by', OWN_CAR] })] };
+// Hastane randevusu: tarih + saat (başlangıç), kurum ve türü, branş, doktor, randevu türü, reçete, sonraki kontrol.
+const HOSPITAL = { name: 'Hastane randevusu', emoji: '🏥', color: '#e11d48', usesDuration: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30, 45, 60], usesCost: true, usesPlace: true, category: 'Sağlık',
+  fields: [fld('diag', 'Hastalık / tanı', 'text'), fld('inst', 'Kurum', 'text'),
+    fld('instType', 'Kurum türü', 'choice', opts('Devlet hastanesi', 'Şehir hastanesi', 'Eğitim ve araştırma hastanesi', 'Üniversite hastanesi', 'Özel hastane', 'Aile sağlığı merkezi', 'Özel muayenehane', 'Diğer')),
+    fld('branch', 'Branş', 'text'), fld('doctor', 'Doktor', 'text'),
+    fld('visit', 'Randevu türü', 'choice', opts('Muayene', 'Kontrol', 'Tahlil', 'Görüntüleme (röntgen, MR…)', 'Acil', 'Aşı', 'Diğer')),
+    fld('meds', 'Reçete / ilaçlar', 'text'), fld('nextCheck', 'Sonraki kontrol', 'date')] };
+// Sağlık ölçümü: hangisini ölçtüysen onu girersin; boy son ölçümden gelir, VKİ kilo ve boydan hesaplanır.
+const MEASURE = { name: 'Sağlık ölçümü', emoji: '🩺', color: '#0f766e', usesDuration: false, usesCost: false, usesPlace: false, measure: true, sticky: ['height'], category: 'Sağlık',
+  fields: [fld('weight', 'Kilo', 'number', { unit: 'kg' }), fld('height', 'Boy', 'number', { unit: 'cm' }), fld('temp', 'Ateş', 'number', { unit: '°C' }), fld('spo2', 'SpO₂', 'number', { unit: '%' }),
+    fld('pulse', 'Nabız', 'number', { unit: 'atım/dk' }), fld('sys', 'Büyük tansiyon', 'number', { unit: 'mmHg' }), fld('dia', 'Küçük tansiyon', 'number', { unit: 'mmHg' })] };
+const bmiOf = (kg, cm) => (kg > 0 && cm > 0 ? Math.round((kg / ((cm / 100) ** 2)) * 10) / 10 : null);
+const bmiLabel = (b) => (b < 18.5 ? 'Zayıf' : b < 25 ? 'Normal' : b < 30 ? 'Fazla kilolu' : 'Obez');
+// Yemek: öğün seçimli (kahvaltı, öğle, akşam); + ekranında üç ayrı düğme aynı türü açar.
+const FOOD = { name: 'Yemek', emoji: '🍽️', color: '#b45309', usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60, 90], usesCost: true, usesPlace: true, category: 'Yemek', titleBy: 'meal',
+  fields: [fld('meal', 'Öğün', 'choice', { options: ['Kahvaltı', 'Öğle yemeği', 'Akşam yemeği', 'Ara öğün'], seg: true }), fld('ate', 'Ne yedim', 'text'), fld('rating', 'Puan', 'rating')] };
+// + ekranındaki sıra (Ahmet'in listesi). [tür, {ad, emoji, hazır değerler, süre}] — aynı tür birden çok düğme olabilir.
+const ADD_ORDER = [['sleep'], ['brush'], ['shower'],
+  ['haircut', { label: 'Sakal tıraşı', emoji: '🪒', init: { what: 'Sakal' }, dur: 5 }], ['haircut', { label: 'Saç tıraşı', emoji: '💈', init: { what: 'Saç' }, dur: 30 }],
+  ['intimacy'], ['football'], ['series_watch'], ['film'], ['theatre'], ['concert'], ['match'], ['travel'], ['visit'], ['hospital'], ['education'], ['exam'],
+  ['food', { label: 'Kahvaltı', emoji: '🍳', init: { meal: 'Kahvaltı' } }], ['food', { label: 'Öğle yemeği', emoji: '🥗', init: { meal: 'Öğle yemeği' } }], ['food', { label: 'Akşam yemeği', emoji: '🍽️', init: { meal: 'Akşam yemeği' } }],
+  ['shopping']];
+// Gardırop: satın alınca (ya da hediye gelince) eklenir; durum "Gardıropta" / "Artık yok". Gider kategorisi giysi türüne göre.
+const CLOTHES_KINDS = { 'Tişört': 'Üst Giyim', 'Gömlek': 'Üst Giyim', 'Kazak': 'Üst Giyim', 'Sweatshirt': 'Üst Giyim', 'Mont / Ceket': 'Üst Giyim', 'Takım elbise': 'Üst Giyim', 'Spor forması': 'Üst Giyim',
+  'Pantolon': 'Alt Giyim', 'Şort': 'Alt Giyim', 'Eşofman': 'Alt Giyim', 'Ayakkabı': 'Ayakkabı', 'İç giyim / Çorap': 'İç Giyim', 'Aksesuar': 'Aksesuar', 'Diğer': null };
+const CLOTHES = { name: 'Giysi', emoji: '👕', color: '#0369a1', acquire: true, wardrobe: true, defaultStatus: 'active', statuses: [['active', 'Gardıropta'], ['done', 'Artık yok']], category: 'Giyim',
+  catBy: ['kind', Object.fromEntries(Object.entries(CLOTHES_KINDS).filter((x) => x[1]).map(([k, v]) => [k, ['Giyim', v]])), ['Giyim']],
+  fields: [fld('kind', 'Tür', 'choice', { options: Object.keys(CLOTHES_KINDS) }), fld('brand', 'Marka', 'text'), fld('color', 'Renk', 'text'), fld('size', 'Beden / numara', 'text'),
+    fld('season', 'Mevsim', 'choice', { options: ['Yazlık', 'Kışlık', 'Mevsimlik'], seg: true })] };
+// Ziyaret: bir yerde bulunduğun an (eski fotoğraflardan geçmişi işlemek için). Tarih tam, yalnız ay/yıl, dönem ya da bilinmiyor olabilir;
+// belirsiz tarihliler (a.approx) takvime ve gün çizelgesine düşmez, haritada ve mekân özetinde görünür.
+const VISIT = { name: 'Ziyaret', emoji: '📍', color: '#d93025', usesDuration: false, usesCost: false, usesPlace: true, visit: true, placeLabel: 'Yer', fields: [] };
+const APPROX_KINDS = [['day', 'Tam tarih'], ['month', 'Ay'], ['year', 'Yıl'], ['era', 'Dönem'], ['unknown', 'Bilinmiyor']];
+const ERAS = ['Çocukluk', 'İlkokul', 'Ortaokul', 'Lise', 'Üniversite', 'Askerlik'];
+const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+/** Belirsiz tarihin sıralama anı: ayın ortası, yılın ortası, dönemin ortası; bilinmiyorsa 0 (en eski). */
+function approxStart(x) {
+  if (!x) return null;
+  if (x.p === 'month' && x.y) return new Date(x.y, (x.m || 1) - 1, 15, 12).getTime();
+  if (x.p === 'year' && x.y) return new Date(x.y, 6, 1, 12).getTime();
+  if (x.p === 'era' && x.y) { const y2 = x.y2 && x.y2 >= x.y ? x.y2 : x.y; return new Date(Math.floor((x.y + y2) / 2), 6, 1, 12).getTime(); }
+  return 0;
+}
+/** "Mart 2015", "2015", "Lise (2008–2011)", "Tarih bilinmiyor". */
+function approxLabel(x) {
+  if (!x) return '';
+  if (x.p === 'month') return (MONTHS[(x.m || 1) - 1] || '') + ' ' + (x.y || '');
+  if (x.p === 'year') return String(x.y || '');
+  if (x.p === 'era') { const yr = x.y ? (x.y2 && x.y2 !== x.y ? x.y + '–' + x.y2 : String(x.y)) : ''; return x.label ? x.label + (yr ? ' (' + yr + ')' : '') : yr || 'Dönem'; }
+  return 'Tarih bilinmiyor';
+}
+const whenText = (a) => (a.approx ? approxLabel(a.approx) : F.shortDate(a.start));
+const BRUSH_FIELDS = () => [fld('brush', 'Fırça', 'item', { itemTypes: ['i_toothbrush'] }), fld('head', 'Başlık', 'item', { itemTypes: ['i_brushhead'] })];
+const DEFAULT_TYPES = [
+  // durationInput: bitiş saati sorulmaz; süre girilir, bitiş kendiliğinden hesaplanır.
+  act({ id: 'sleep', name: 'Uyku', emoji: '😴', color: '#6366f1', durationInput: true, defaultDur: 480, quick: [360, 420, 450, 480, 510, 540], fields: [] }),
+  act({ id: 'shower', name: 'Duş', emoji: '🚿', color: '#0e7490', durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30] }),
+  // Fırça ve başlık arşivden seçilir; bir sonraki kayıtta otomatik gelir.
+  act({ id: 'brush', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', durationInput: true, defaultDur: 2, quick: [1, 2, 3, 4, 5], fields: BRUSH_FIELDS() }),
+  act({ id: 'haircut', ...HAIRCUT, category: 'Kişisel bakım' }),
+  act({ id: 'intimacy', name: 'Cinsel aktivite', emoji: '❤️', color: '#db2777', durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60], fields: [fld('protection', 'Korunma', 'choice', opts('Var', 'Yok'))] }),
+  act({ id: 'football', ...FOOTBALL, category: 'Spor' }),
+  act({ id: 'gym', name: 'Spor salonu', emoji: '🏋️', color: '#ea580c', archived: true, usesCost: true, usesPlace: true, category: 'Spor', fields: [fld('area', 'Bölge', 'choice', opts('Üst vücut', 'Alt vücut', 'Tüm vücut', 'Kardiyo'))] }),
+  act({ id: 'book', ...BOOK_READ, fields: [fld('book', 'Kitap', 'item', { itemTypes: ['i_book'] }), fld('pages', 'Okunan sayfa', 'number', { unit: 'sayfa' })] }),
+  act({ id: 'series_watch', ...SERIES_WATCH, category: 'Eğlence' }),
+  act({ id: 'film', ...FILM }),
+  act({ id: 'game_play', name: 'Oyun oynama', emoji: '🎮', color: '#4f46e5', fields: [fld('game', 'Oyun', 'item', { itemTypes: ['i_ps5', 'i_pc'] })] }),
+  act({ id: 'theatre', ...THEATRE }),
+  act({ id: 'concert', ...CONCERT }),
+  act({ id: 'match', ...MATCH }),
+  act({ id: 'transport', ...TRANSPORT }),
+  act({ id: 'travel', ...TRAVEL }),
+  act({ id: 'visit', ...VISIT }),
+  act({ id: 'measure', ...MEASURE }),
+  act({ id: 'hospital', ...HOSPITAL }),
+  act({ id: 'education', name: 'Eğitim', emoji: '🎓', color: '#2563eb', durationInput: true, defaultDur: 60, quick: [30, 45, 60, 90, 120, 180, 240], placeLabel: 'Eğitim yeri', usesCost: true, usesPlace: true, category: 'Eğitim', fields: [fld('name', 'Ad', 'text'), fld('inst', 'Kurum', 'text')] }),
+  act({ id: 'exam', name: 'Sınav', emoji: '✏️', color: '#ca8a04', durationInput: true, defaultDur: 60, quick: [45, 60, 90, 120, 150, 180], placeLabel: 'Sınav yeri', usesCost: true, usesPlace: true, category: 'Eğitim', fields: [fld('name', 'Ad', 'text'), fld('inst', 'Kurum', 'text'), fld('score', 'Sonuç puanı', 'number'), fld('rank', 'Sonuç sıralama', 'number')] }),
+  act({ id: 'shopping', name: 'Alışveriş', emoji: '🛍️', color: '#059669', usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60, 90, 120], usesCost: true, usesPlace: true, category: 'Alışveriş', fields: [fld('what', 'Ne aldım', 'text')] }),
+  act({ id: 'food', ...FOOD }),
+  act({ id: 'coffee', name: 'Kahve', emoji: '☕', color: '#92400e', usesDuration: false, usesCost: true, usesPlace: true, category: 'Kafe', fields: [fld('drink', 'İçecek', 'text')] }),
+  // Arşiv türleri
+  itm({ id: 'i_book', name: 'Kitap', emoji: '📚', color: '#d97706', acquire: true, shelf: true, fields: [fld('author', 'Yazar', 'text'), fld('genre', 'Tür', 'text'), fld('publisher', 'Yayınevi', 'text'), fld('year', 'Yıl', 'number'), fld('printYear', 'Baskı yılı', 'number'), fld('printNo', 'Baskı sayısı', 'number'), fld('pages', 'Sayfa sayısı', 'number', { unit: 'sayfa' }), fld('rating', 'Puanım', 'rating')] }),
+  itm({ id: 'i_magazine', name: 'Dergi', emoji: '📰', color: '#0d9488', instant: true, defaultStatus: 'done', fields: [fld('issue', 'Sayı', 'number'), fld('year', 'Yıl', 'number'), fld('publisher', 'Yayınevi', 'text'), fld('pages', 'Sayfa sayısı', 'number', { unit: 'sayfa' })] }),
+  itm({ id: 'i_newspaper', ...NEWSPAPER }),
+  itm({ id: 'i_cleats', ...CLEATS }),
+  itm({ id: 'i_series', ...SERIES }),
+  itm({ id: 'i_film', ...FILM_ITEM }),
+  itm({ id: 'i_clothes', ...CLOTHES }),
+  itm({ id: 'i_ps5', name: 'PS5 oyunu', emoji: '🕹️', color: '#1d4ed8', category: 'Eğlence', acquire: true, fields: GAME_FIELDS() }),
+  itm({ id: 'i_toothbrush', name: 'Diş fırçası', emoji: '🪥', color: '#0891b2', replaceDays: 180, fields: [fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text'), fld('kind', 'Tür', 'choice', opts('Manuel', 'Elektrikli'))] }),
+  itm({ id: 'i_brushhead', name: 'Fırça başlığı', emoji: '🔩', color: '#0e7490', replaceDays: 180, fields: [fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text')] }),
+  itm({ id: 'i_pc', name: 'PC oyunu', emoji: '💻', color: '#334155', category: 'Eğlence', acquire: true, fields: GAME_FIELDS() }),
+];
+// Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
+const RETIRED_TYPES = ['cinema', 'watch'];
+const SEED_VERSION = 31;
+const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
+const DEFAULT_HABITS = [
+  { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
+  { id: 'water', name: 'Su (bardak)', emoji: '💧', color: '#2563eb', target: 8 },
+  { id: 'vitamin', name: 'Vitamin / ilaç', emoji: '💊', color: '#db2777', target: 1 },
+  { id: 'walk', name: 'Yürüyüş', emoji: '🚶', color: '#16a34a', target: 1 },
+];
+const EXPENSE_CATS = ['Spor', 'Eğlence', 'Yemek', 'Kafe', 'Market', 'Ulaşım', 'Seyahat', 'Kişisel bakım', 'Sağlık', 'Fatura', 'Kira', 'Alışveriş', 'Eğitim', 'Diğer'];
+const INCOME_CATS = ['Maaş', 'Ek gelir', 'Satış', 'Hediye', 'İade', 'Diğer'];
+const COLORS = ['#dc2626', '#ea580c', '#d97706', '#ca8a04', '#65a30d', '#16a34a', '#059669', '#0d9488', '#0891b2', '#0284c7', '#2563eb', '#4f46e5', '#7c3aed', '#9333ea', '#db2777', '#be123c', '#92400e', '#475569'];
+const EMOJIS = ['⭐', '😴', '🛏️', '📚', '📖', '⚽', '🏀', '🎾', '🏐', '🏃', '🚶', '🚴', '🏊', '🏋️', '🧘', '⛰️', '🏕️', '🎣', '🍿', '🎬', '📺', '🎮', '🎵', '🎸', '🎤', '🎭', '🎟️', '🖼️', '✈️', '🚗', '🚌', '🚆', '⛴️', '🧳', '🏖️', '💈', '✂️', '🪥', '🚿', '🧴', '🍽️', '☕', '🍺', '🍷', '🍰', '🛒', '🛍️', '💳', '🎁', '🏠', '🔧', '🎨', '📷', '💻', '💼', '🎓', '✏️', '🏥', '💊', '❤️', '💧', '🌱', '🐾', '👨‍👩‍👧', '📞', '🙏', '🕌', '🧹', '🧺', '🔥', '✅'];
+
+// ---------- Veri deposu ----------
+// Bulutta (claude db) her koleksiyon kişinin gizli alanında: data/users/<id>/lifezone/<koleksiyon>/<belge>.
+// Bulut yoksa (önizleme vb.) tarayıcı belleğine yazar.
+const COLLECTIONS = ['types', 'activities', 'places', 'money', 'habits', 'days', 'items', 'meta', 'cats', 'accounts'];
+const LOCAL_KEY = 'lifezone.local.v1';
+const Store = {
+  mode: 'loading', // loading | cloud | local
+  data: Object.fromEntries(COLLECTIONS.map((c) => [c, new Map()])),
+  loaded: new Set(),
+  slow: false,
+  error: null,
+  root: null,
+  chains: new Map(),
+  listeners: new Set(),
+  seededThisVisit: false,
+
+  version: 0,
+  emit() { this.version++; this.listeners.forEach((f) => f()); },
+  list(c) { return Array.from(this.data[c].values()); },
+  get(c, id) { return id ? this.data[c].get(id) || null : null; },
+  get ready() { return this.mode === 'local' || COLLECTIONS.every((c) => this.loaded.has(c)); },
+
+  async init() {
+    if (window.LZ_CONFIG && window.supabase) return this.initSupa();
+    let db = null, uid = null;
+    try {
+      if (window.claude && window.claude.use) {
+        const [d, u] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
+        db = d;
+        uid = u ? await u.id() : null;
+      }
+    } catch (e) { db = null; }
+
+    if (db && uid) {
+      this.mode = 'cloud';
+      this.root = db.doc(`data/users/${uid}/lifezone`);
+      const timer = setTimeout(() => { if (!this.ready) { this.slow = true; this.emit(); } }, 10000);
+      for (const c of COLLECTIONS) {
+        this.root.collection(c).onSnapshot((snap) => {
+          const m = new Map();
+          for (const d of snap.docs) m.set(d.id, { id: d.id, ...d.data() });
+          this.data[c] = m;
+          if (!snap.metadata.fromCache) this.loaded.add(c);
+          if (this.ready) { clearTimeout(timer); this.slow = false; this.maybeSeed(); }
+          this.emit();
+        }, (e) => { this.error = e.code; this.loaded.add(c); this.emit(); });
+      }
+    } else {
+      this.mode = 'local';
+      try {
+        const raw = JSON.parse(localStorage.getItem(LOCAL_KEY) || '{}');
+        for (const c of COLLECTIONS) for (const o of raw[c] || []) this.data[c].set(o.id, o);
+      } catch (e) { /* boş başla */ }
+      this.maybeSeed();
+    }
+    this.emit();
+  },
+
+  maybeSeed() {
+    if (this.seededThisVisit) return;
+    this.seededThisVisit = true;
+    if (this.data.habits.size === 0) DEFAULT_HABITS.forEach((h, i) => this.save('habits', { ...h, order: i }));
+    const meta = this.get('meta', 'seed');
+    const v = meta ? meta.v || 1 : 1;
+    if (this.data.types.size === 0) DEFAULT_TYPES.forEach((t, i) => this.save('types', { ...t, order: i }));
+    else if (v < 2) migrateTypes();
+    if (v < 3) seedMoney();
+    if (v < 4) {
+      // Uyku: başlangıç + süre; kalite alanı istenmedi (eski değerler kayıtlarda saklı kalır).
+      const sl = this.get('types', 'sleep');
+      if (sl) this.save('types', { ...sl, usesDuration: true, durationInput: true, defaultDur: 480, quick: [360, 420, 450, 480, 510, 540], fields: (sl.fields || []).filter((f) => f.id !== 'quality') });
+    }
+    if (v < 5 && v > 0 && !this.get('types', 'brush') && this.data.types.size > 0) {
+      const def = DEFAULT_TYPES.find((t) => t.id === 'brush');
+      const sh = this.get('types', 'shower');
+      this.save('types', { ...def, order: sh ? (sh.order ?? 1) + 0.5 : 2 });
+    }
+    if (v < 6 && v > 0) {
+      // Diş: fırça ve başlık arşiv türleri, diş fırçalamaya Fırça/Başlık alanları; rutin bağı kalkar.
+      for (const id of ['i_toothbrush', 'i_brushhead']) if (!this.get('types', id)) {
+        const def = DEFAULT_TYPES.find((t) => t.id === id);
+        this.save('types', { ...def, order: DEFAULT_TYPES.indexOf(def) });
+      }
+      const br = this.get('types', 'brush');
+      if (br) {
+        const fl = [...(br.fields || [])];
+        for (const f of BRUSH_FIELDS()) if (!fl.some((x) => x.id === f.id)) fl.push(f);
+        const { habitId, ...rest } = br;
+        this.save('types', { ...rest, fields: fl });
+      }
+    }
+    if (v < 7 && v > 0) {
+      // Duş: başlangıç + süre ↔ bitiş.
+      const sh = this.get('types', 'shower');
+      if (sh && !sh.durationInput) this.save('types', { ...sh, usesDuration: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30] });
+    }
+    if (v < 8 && v > 0) {
+      // Cinsel aktivite: başlangıç + süre ↔ bitiş, korunma (Var/Yok).
+      const it = this.get('types', 'intimacy');
+      if (it && !it.durationInput) {
+        const fl = (it.fields || []).some((f) => f.id === 'protection') ? it.fields : [...(it.fields || []), fld('protection', 'Korunma', 'choice', opts('Var', 'Yok'))];
+        this.save('types', { ...it, usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60], fields: fl });
+      }
+    }
+    if (v < 9 && v > 0) {
+      const hc = this.get('types', 'haircut');
+      if (hc && !hc.durationInput) {
+        const keep = (hc.fields || []).filter((f) => !HAIRCUT.fields.some((x) => x.id === f.id));
+        this.save('types', { ...hc, ...HAIRCUT, name: hc.name, emoji: hc.emoji, color: hc.color, fields: [...HAIRCUT.fields, ...keep] });
+      }
+    }
+    if (v < 10 && v > 0) {
+      const fb = this.get('types', 'football');
+      if (fb && !fb.durationInput) {
+        const keep = (fb.fields || []).filter((f) => !FOOTBALL.fields.some((x) => x.id === f.id));
+        this.save('types', { ...fb, ...FOOTBALL, name: fb.name === 'Halısaha' ? FOOTBALL.name : fb.name, emoji: fb.emoji, color: fb.color, fields: [...FOOTBALL.fields, ...keep] });
+      }
+    }
+    if (v < 11 && v > 0) {
+      // Spor salonu listeden kalkar (kayıtları durur); krampon arşiv türü + futbola Krampon alanı; gazeteye Tarih.
+      const gym = this.get('types', 'gym');
+      if (gym && !gym.archived) this.save('types', { ...gym, archived: true });
+      if (!this.get('types', 'i_cleats')) { const def = DEFAULT_TYPES.find((t) => t.id === 'i_cleats'); this.save('types', { ...def, order: DEFAULT_TYPES.indexOf(def) }); }
+      const fb = this.get('types', 'football');
+      if (fb && !(fb.fields || []).some((f) => f.id === 'boots')) {
+        const fl = [...(fb.fields || [])], at = fl.findIndex((f) => f.id === 'result') + 1;
+        fl.splice(at, 0, fld('boots', 'Krampon', 'item', { itemTypes: ['i_cleats'] }));
+        this.save('types', { ...fb, fields: fl });
+      }
+      const np = this.get('types', 'i_newspaper');
+      if (np && !(np.fields || []).some((f) => f.id === 'pubDate')) this.save('types', { ...np, defaultStatus: 'done', fields: [NEWSPAPER.fields[0], ...(np.fields || [])] });
+    }
+    if (v < 12 && v > 0 && !this.get('types', 'transport')) {
+      const tr = this.get('types', 'travel'), def = DEFAULT_TYPES.find((t) => t.id === 'transport');
+      this.save('types', { ...def, order: tr ? (tr.order ?? 10) - 0.5 : 10 });
+    }
+    if (v < 13 && v > 0) {
+      // Dergi ve gazete alındığı an okunmuş sayılır: durum seçimi yok, hepsi "Bitti".
+      for (const id of ['i_magazine', 'i_newspaper']) {
+        const t = this.get('types', id);
+        if (t && !t.instant) this.save('types', { ...t, instant: true, defaultStatus: 'done' });
+      }
+      for (const it of this.list('items')) if ((it.typeId === 'i_magazine' || it.typeId === 'i_newspaper') && it.status !== 'done')
+        this.save('items', { ...it, status: 'done', finishedAt: it.finishedAt || (it.buy && it.buy.date) || it.createdAt || Date.now() });
+    }
+    if (v < 14 && v > 0) {
+      // Gazete ve dergi: Gider › Eğlence altında kendi alt kategorileri; eski "Kitap ve Oyun" kayıtları taşınır.
+      const ent = catId(false, 'Eğlence');
+      if (this.get('cats', ent)) {
+        const n = M.subs(ent).length;
+        ['Gazete', 'Dergi'].forEach((sn, j) => { if (!this.get('cats', catId(false, 'Eğlence', sn))) this.save('cats', { id: catId(false, 'Eğlence', sn), name: sn, income: false, parentId: ent, order: n + j }); });
+        const old = catId(false, 'Kitap ve Oyun');
+        for (const [tid, sn] of [['i_newspaper', 'Gazete'], ['i_magazine', 'Dergi']]) {
+          const nid = catId(false, 'Eğlence', sn), t = this.get('types', tid);
+          if (t && t.catId === old) { const { catId: _c, ...rest } = t; this.save('types', rest); }
+          for (const it of this.list('items')) if (it.typeId === tid && it.buy && (!it.buy.catId || it.buy.catId === old || /kitap ve oyun/i.test(it.buy.category || '')))
+            this.save('items', { ...it, buy: { ...it.buy, catId: nid, category: M.path(nid) } });
+        }
+      }
+    }
+    if (v < 15 && v > 0) {
+      // Kitap: Gider › Eğitim › Kitap; eski "Kitap ve Oyun" kitap alışları taşınır.
+      const edu = catId(false, 'Eğitim'), nid = catId(false, 'Eğitim', 'Kitap'), old = catId(false, 'Kitap ve Oyun');
+      if (this.get('cats', edu)) {
+        if (!this.get('cats', nid)) this.save('cats', { id: nid, name: 'Kitap', income: false, parentId: edu, order: M.subs(edu).length });
+        const t = this.get('types', 'i_book');
+        if (t && t.catId === old) { const { catId: _c, ...rest } = t; this.save('types', rest); }
+        for (const it of this.list('items')) if (it.typeId === 'i_book' && it.buy && (!it.buy.catId || it.buy.catId === old || /kitap ve oyun/i.test(it.buy.category || '')))
+          this.save('items', { ...it, buy: { ...it.buy, catId: nid, category: M.path(nid) } });
+      }
+    }
+    if (v < 16 && v > 0) {
+      const br = this.get('types', 'book');
+      if (br && !br.progress) this.save('types', { ...br, ...BOOK_READ, name: br.name, emoji: br.emoji, color: br.color, fields: br.fields });
+      const ib = this.get('types', 'i_book');
+      if (ib && !ib.acquire) this.save('types', { ...ib, acquire: true, shelf: true });
+    }
+    if (v < 17 && v > 0) {
+      // Dizi: sezonlu/sıralı bölüm düzeni, yeni platform listesi; izleme kaydı süreli, sıradaki bölüm kendiliğinden.
+      const is = this.get('types', 'i_series');
+      if (is && !is.episodic) {
+        const keep = (is.fields || []).filter((f) => !SERIES.fields.some((x) => x.id === f.id) && f.id !== 'seasons');
+        this.save('types', { ...is, ...SERIES, name: is.name, emoji: is.emoji, color: is.color, fields: [...SERIES.fields, ...keep] });
+      }
+      for (const it of this.list('items')) if (it.typeId === 'i_series' && !(it.values && it.values.numbering)) {
+        const vals = { ...(it.values || {}), numbering: 'Sezon ve bölüm' };
+        const seasons = vals.seasons === 1 && typeof vals.episodes === 'number' ? [vals.episodes] : it.seasons || [];
+        if (vals.platform && !SERIES_PLATFORMS.includes(vals.platform)) vals.platform = vals.platform === 'Prime Video' ? 'Amazon Prime Video' : vals.platform === 'BluTV' ? 'HBO Max' : 'Diğer';
+        delete vals.seasons; delete vals.episodes;
+        this.save('items', { ...it, values: vals, seasons });
+      }
+      const sw = this.get('types', 'series_watch');
+      if (sw && !sw.episodes) {
+        const keep = (sw.fields || []).filter((f) => !SERIES_WATCH.fields.some((x) => x.id === f.id));
+        this.save('types', { ...sw, ...SERIES_WATCH, name: sw.name, emoji: sw.emoji, color: sw.color, fields: [...SERIES_WATCH.fields, ...keep] });
+      }
+    }
+    if (v < 18 && v > 0) {
+      // Dizi izleme: yer (evde, arkadaşta…), son izlemeden kendiliğinden gelir.
+      const sw = this.get('types', 'series_watch');
+      if (sw && !sw.usesPlace) this.save('types', { ...sw, usesPlace: true, repeatLast: true });
+    }
+    if (v < 19 && v > 0) {
+      // Film: süreli, vizyon tarihi tarih alanı, yeni platform listesi; yer/bilet yalnızca Sinema'da.
+      const fm = this.get('types', 'film');
+      if (fm && !fm.placeIf) {
+        const keep = (fm.fields || []).filter((f) => !FILM.fields.some((x) => x.id === f.id));
+        this.save('types', { ...fm, ...FILM, name: fm.name, emoji: fm.emoji, color: fm.color, fields: [...FILM.fields, ...keep] });
+      }
+      const PL = { 'Prime Video': 'Amazon Prime Video', BluTV: 'HBO Max' };
+      for (const a of this.list('activities')) if (a.typeId === 'film' && a.values) {
+        const vals = { ...a.values }; let note = a.note || '', ch = false;
+        if (typeof vals.release === 'string') {
+          const t = parseDateText(vals.release);
+          if (Number.isFinite(t)) vals.release = t; else { note = (note ? note + '\n' : '') + 'Vizyon: ' + vals.release; delete vals.release; }
+          ch = true;
+        }
+        if (PL[vals.platform]) { vals.platform = PL[vals.platform]; ch = true; }
+        if (ch) this.save('activities', { ...a, values: vals, note });
+      }
+    }
+    if (v < 20 && v > 0) {
+      // Oyunlar: çıkış tarihi tarih alanı; satın aldım/hediye/ücretsiz; gider Kitap ve Oyun › PS5 Oyunu / PC Oyunu.
+      const main = catId(false, 'Kitap ve Oyun');
+      for (const [tid, sn] of [['i_ps5', 'PS5 Oyunu'], ['i_pc', 'PC Oyunu']]) {
+        const t = this.get('types', tid);
+        if (t && !t.acquire) this.save('types', { ...t, acquire: true, fields: (t.fields || []).map((f) => (f.id === 'release' ? { ...f, kind: 'date' } : f)) });
+        const nid = catId(false, 'Kitap ve Oyun', sn);
+        if (this.get('cats', main) && !this.get('cats', nid)) this.save('cats', { id: nid, name: sn, income: false, parentId: main, order: M.subs(main).length });
+        for (const it of this.list('items')) if (it.typeId === tid) {
+          const vals = { ...(it.values || {}) }; let note = it.note || '', ch = false;
+          if (typeof vals.release === 'string') {
+            const tm = parseDateText(vals.release);
+            if (Number.isFinite(tm)) vals.release = tm; else { note = (note ? note + '\n' : '') + 'Çıkış: ' + vals.release; delete vals.release; }
+            ch = true;
+          }
+          let buy = it.buy;
+          if (buy && this.get('cats', nid) && (!buy.catId || buy.catId === main)) { buy = { ...buy, catId: nid, category: M.path(nid) }; ch = true; }
+          if (ch) this.save('items', { ...it, values: vals, note, buy });
+        }
+      }
+    }
+    if (v < 21 && v > 0) {
+      // Tiyatro: süreli, tür listeden; satın alma yeri/tarihi her zaman. Eski yazıyla girilmiş tür listede yoksa korunur (Diğer + not).
+      const th = this.get('types', 'theatre');
+      if (th && !th.ticketAlways) this.save('types', { ...th, ...THEATRE, name: th.name, emoji: th.emoji, color: th.color });
+      const ok = THEATRE.fields[1].options;
+      for (const a of this.list('activities')) if (a.typeId === 'theatre' && a.values && a.values.genre && !ok.includes(a.values.genre)) {
+        const hit = ok.find((o) => o.toLocaleLowerCase(TR) === String(a.values.genre).toLocaleLowerCase(TR));
+        this.save('activities', hit ? { ...a, values: { ...a.values, genre: hit } } : { ...a, values: { ...a.values, genre: 'Diğer' }, note: (a.note ? a.note + '\n' : '') + 'Tür: ' + a.values.genre });
+      }
+    }
+    if (v < 22 && v > 0) {
+      // Konser: süreli, satın alma hep açık; gider Eğlence › Konser Bileti (eski "Eğlence" konser giderleri taşınır).
+      const co = this.get('types', 'concert');
+      if (co && !co.ticketAlways) this.save('types', { ...co, ...CONCERT, name: co.name, emoji: co.emoji, color: co.color });
+      const ent = catId(false, 'Eğlence'), nid = catId(false, 'Eğlence', 'Konser Bileti');
+      if (this.get('cats', ent)) {
+        if (!this.get('cats', nid)) this.save('cats', { id: nid, name: 'Konser Bileti', income: false, parentId: ent, order: M.subs(ent).length });
+        for (const a of this.list('activities')) if (a.typeId === 'concert' && a.cost && !a.cost.income && (!a.cost.catId || a.cost.catId === ent))
+          this.save('activities', { ...a, cost: { ...a.cost, catId: nid, category: M.path(nid) } });
+      }
+    }
+    if (v < 23 && v > 0) {
+      // Spor müsabakası: stadyumda / evde TV; eski kayıtlar stadyumda izlenmiş sayılır.
+      const mt = this.get('types', 'match');
+      if (mt && !mt.catBy) {
+        const keep = (mt.fields || []).filter((f) => !MATCH.fields.some((x) => x.id === f.id));
+        this.save('types', { ...mt, ...MATCH, name: mt.name, emoji: mt.emoji, color: mt.color, fields: [...MATCH.fields, ...keep] });
+      }
+      for (const a of this.list('activities')) if (a.typeId === 'match' && !(a.values && a.values.where)) this.save('activities', { ...a, values: { ...(a.values || {}), where: STADIUM } });
+    }
+    if (v < 24 && v > 0) {
+      // Seyahat: özel araç seçeneği; bilet (koltuk, numara) hep açık, özel araçta gizli. Eski "Araba" → Özel araç, "Gemi" → Gemi / Feribot.
+      const tv = this.get('types', 'travel');
+      if (tv && !tv.ticketUnless) {
+        const keep = (tv.fields || []).filter((f) => !TRAVEL.fields.some((x) => x.id === f.id));
+        this.save('types', { ...tv, ...TRAVEL, name: tv.name, emoji: tv.emoji, color: tv.color, usesPlace: !!this.list('activities').some((a) => a.typeId === 'travel' && a.placeId), fields: [...TRAVEL.fields, ...keep] });
+      }
+      const RN = { Araba: OWN_CAR, Gemi: 'Gemi / Feribot' };
+      for (const a of this.list('activities')) if (a.typeId === 'travel' && a.values && RN[a.values.by]) this.save('activities', { ...a, values: { ...a.values, by: RN[a.values.by] } });
+    }
+    if (v < 25 && v > 0) {
+      const hp = this.get('types', 'hospital');
+      if (hp && !(hp.fields || []).some((f) => f.id === 'instType')) {
+        const keep = (hp.fields || []).filter((f) => !HOSPITAL.fields.some((x) => x.id === f.id));
+        this.save('types', { ...hp, fields: [...HOSPITAL.fields, ...keep] });
+      }
+    }
+    if (v < 26 && v > 0) for (const id of ['education', 'exam']) {
+      const t = this.get('types', id), def = DEFAULT_TYPES.find((x) => x.id === id);
+      if (t && !t.placeLabel) this.save('types', { ...t, durationInput: true, defaultDur: def.defaultDur, quick: def.quick, placeLabel: def.placeLabel });
+    }
+    if (v < 27 && v > 0 && !this.get('types', 'measure')) {
+      const hp = this.get('types', 'hospital'), def = DEFAULT_TYPES.find((t) => t.id === 'measure');
+      this.save('types', { ...def, order: hp ? (hp.order ?? 20) - 0.5 : 20 });
+    }
+    if (v < 28 && v > 0) {
+      // + ekranı düzeni: varsayılan süreler (dizi 1 sa, sınav 1 sa, seyahat 1 sa, hastane 10 dk, alışveriş 30 dk), yemekte öğün.
+      const upd = (id, patch) => { const t = this.get('types', id); if (t) this.save('types', { ...t, ...patch }); };
+      upd('haircut', { quick: HAIRCUT.quick, titleBy: 'what', titleSuffix: ' tıraşı' }); upd('series_watch', { defaultDur: 60 }); upd('exam', { defaultDur: 60 });
+      upd('travel', { usesDuration: true, durationInput: true, defaultDur: 60, quick: TRAVEL.quick });
+      upd('hospital', { usesDuration: true, durationInput: true, defaultDur: 10, quick: HOSPITAL.quick });
+      upd('shopping', { usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60, 90, 120] });
+      const fd = this.get('types', 'food');
+      if (fd && !fd.titleBy) this.save('types', { ...fd, name: fd.name === 'Yemek / restoran' ? 'Yemek' : fd.name, usesDuration: true, durationInput: true, defaultDur: 30, quick: FOOD.quick, titleBy: 'meal', fields: [FOOD.fields[0], ...(fd.fields || []).filter((f) => f.id !== 'meal')] });
+    }
+    if (v < 29 && v > 0 && !this.get('types', 'i_clothes')) { const def = DEFAULT_TYPES.find((t) => t.id === 'i_clothes'); this.save('types', { ...def, order: DEFAULT_TYPES.indexOf(def) }); }
+    if (v < 30 && v > 0) {
+      // Film arşivi: film adı, yılı ve vizyon tarihi artık arşivdeki filmde; izleme kaydı filmi arşivden seçer.
+      if (!this.get('types', 'i_film')) { const def = DEFAULT_TYPES.find((t) => t.id === 'i_film'); const si = this.get('types', 'i_series'); this.save('types', { ...def, order: si ? (si.order ?? 40) + 0.5 : 40 }); }
+      const fm = this.get('types', 'film');
+      if (fm && !(fm.fields || []).some((f) => f.id === 'film')) {
+        const keep = (fm.fields || []).filter((f) => !['name', 'year', 'release', 'platform', 'rating'].includes(f.id));
+        this.save('types', { ...fm, fields: [...FILM.fields, ...keep] });
+      }
+      {
+        const byName = new Map();
+        for (const it of this.list('items')) if (it.typeId === 'i_film') byName.set((it.title || '').trim().toLocaleLowerCase(TR), it);
+        for (const a of this.list('activities').sort((x, y) => x.start - y.start)) if (a.typeId === 'film' && a.values && typeof a.values.name === 'string' && a.values.name.trim()) {
+          const { name, year, release, ...rest } = a.values, key = name.trim().toLocaleLowerCase(TR);
+          let it = byName.get(key);
+          if (!it) {
+            const vals = {}; if (typeof year === 'number') vals.year = year; if (typeof release === 'number') vals.release = release;
+            const id = this.save('items', { typeId: 'i_film', title: name.trim(), status: 'done', values: vals, seasons: [], note: '', buy: null, finishedAt: a.start, createdAt: a.createdAt || a.start });
+            it = this.get('items', id); byName.set(key, it);
+          } else if ((typeof year === 'number' && it.values.year == null) || (typeof release === 'number' && it.values.release == null)) {
+            const vals = { ...it.values }; if (vals.year == null && typeof year === 'number') vals.year = year; if (vals.release == null && typeof release === 'number') vals.release = release;
+            this.save('items', { ...it, values: vals }); it = this.get('items', it.id); byName.set(key, it);
+          }
+          this.save('activities', { ...a, values: { ...rest, film: it.id } });
+        }
+      }
+    }
+    if (v < 31 && v > 0 && !this.get('types', 'visit')) {
+      // Geçmiş ziyaretler: fotoğraflara bakarak nerede ne zaman bulunduğunu elle ekleme.
+      const tr = this.get('types', 'travel'), def = DEFAULT_TYPES.find((t) => t.id === 'visit');
+      this.save('types', { ...def, order: tr ? (tr.order ?? 10) + 0.5 : 10 });
+    }
+    if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
+  },
+
+  persistLocal() {
+    try {
+      const out = {};
+      for (const c of COLLECTIONS) out[c] = this.list(c);
+      localStorage.setItem(LOCAL_KEY, JSON.stringify(out));
+    } catch (e) { /* depolama kapalı */ }
+  },
+
+  /** Belgeye yazar (aynı belgeye yazımlar sırayla gider). */
+  save(c, obj) {
+    const id = obj.id || newId();
+    const body = JSON.parse(JSON.stringify({ ...obj, updatedAt: Date.now() }));
+    delete body.id;
+    this.data[c].set(id, { id, ...body });
+    this.emit();
+    if (this.sb) this.supaWrite(c, id, body);
+    else if (this.mode === 'cloud') this.enqueue(c, id, (ref) => ref.set(body));
+    else this.persistLocal();
+    return id;
+  },
+
+  remove(c, id) {
+    this.data[c].delete(id);
+    this.emit();
+    if (this.sb) this.supaWrite(c, id, null);
+    else if (this.mode === 'cloud') this.enqueue(c, id, (ref) => ref.delete());
+    else this.persistLocal();
+  },
+
+  enqueue(c, id, op) {
+    const key = c + '/' + id;
+    const prev = this.chains.get(key) || Promise.resolve();
+    const next = prev.then(async () => {
+      const ref = this.root.collection(c).doc(id);
+      try { await op(ref); }
+      catch (e) {
+        if (e && e.code === 'unavailable') {
+          await new Promise((r) => setTimeout(r, 600 + Math.random() * 900));
+          try { await op(ref); return; } catch (e2) { e = e2; }
+        }
+        toast(e && e.code === 'quota_exceeded' ? 'Depolama dolu, kayıt yazılamadı.' : 'Kayıt kaydedilemedi, bağlantını kontrol et.');
+      }
+    });
+    this.chains.set(key, next);
+  },
+};
+
+/** Eski sürümden gelen türleri yeni şablonlarla buluşturur; kullanıcının kayıtlarını bozmaz. */
+function migrateTypes() {
+  const used = new Set(Store.list('activities').map((a) => a.typeId));
+  DEFAULT_TYPES.forEach((def, i) => {
+    const cur = Store.get('types', def.id);
+    if (!cur) { Store.save('types', { ...def, order: 100 + i }); return; }
+    if (!used.has(def.id)) { Store.save('types', { ...def, order: cur.order ?? i, color: cur.color, emoji: cur.emoji, archived: cur.archived }); return; }
+    // Kullanılmış tür: alanlarını silme, yalnızca eksik alanları ve yeni seçenekleri ekle.
+    const have = new Set((cur.fields || []).map((f) => f.id));
+    Store.save('types', { ...cur, mode: cur.mode || def.mode, usesTicket: cur.usesTicket || def.usesTicket, fields: [...(cur.fields || []), ...def.fields.filter((f) => !have.has(f.id))] });
+  });
+  for (const id of RETIRED_TYPES) {
+    const t = Store.get('types', id);
+    if (t && !used.has(id) && !t.archived) Store.save('types', { ...t, archived: true });
+  }
+  // Ortak türleri yeni sıraya diz.
+  const order = DEFAULT_TYPES.map((t) => t.id);
+  Store.list('types').forEach((t) => {
+    const i = order.indexOf(t.id);
+    const o = i >= 0 ? i : 50 + (t.order ?? 0);
+    if (t.order !== o) Store.save('types', { ...Store.get('types', t.id), order: o });
+  });
+}
+
+function useStore() {
+  const [, setV] = useState(0);
+  const seen = Store.version;
+  useEffect(() => {
+    const f = () => setV((v) => v + 1);
+    Store.listeners.add(f);
+    // Abone olmadan önce gelen değişikliği kaçırma.
+    if (Store.version !== seen) f();
+    return () => Store.listeners.delete(f);
+  }, []);
+}
+
+// ---------- Türetilmiş veriler ----------
+const Q = {
+  types: (all = false) => Store.list('types').filter((t) => t.mode !== 'item' && (all || !t.archived)).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+  itemTypes: (all = false) => Store.list('types').filter((t) => t.mode === 'item' && (all || !t.archived)).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+  items: () => Store.list('items').sort((a, b) => (b.buy && b.buy.date || b.createdAt || 0) - (a.buy && a.buy.date || a.createdAt || 0)),
+  /** Planlı mı? (zamanı henüz gelmemiş kayıt: bilet alınmış sinema, randevu…) */
+  planned: (a) => a.start > Date.now(),
+  /** Bu arşiv öğesini kullanan aktiviteler (ör. bir kitabın okuma kayıtları). */
+  itemUses(itemId) {
+    return Q.activities().filter((a) => {
+      const t = Store.get('types', a.typeId);
+      return t && (t.fields || []).some((f) => f.kind === 'item' && a.values && a.values[f.id] === itemId);
+    });
+  },
+  habits: (all = false) => Store.list('habits').filter((h) => all || !h.archived).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+  /** Tarihi belli kayıtlar (takvim, akış, istatistik). Tarihi belirsiz ziyaretler (approx) burada yok. */
+  activities: () => Store.list('activities').filter((a) => !a.approx).sort((a, b) => b.start - a.start),
+  /** Tarihi belirsiz olanlar dahil hepsi (harita, mekân özeti). */
+  allActivities: () => Store.list('activities').sort((a, b) => b.start - a.start),
+  approxActivities: () => Store.list('activities').filter((a) => a.approx).sort((a, b) => b.start - a.start),
+  places: () => Store.list('places').sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0)),
+  /** Öğe ne zamandan beri kullanılıyor: başlama, yoksa satın alma, yoksa ekleme tarihi. */
+  itemSince: (it) => (it && (it.startedAt || (it.buy && it.buy.date) || it.gotAt || it.createdAt)) || null,
+  /** Arşive girdiği an: satın alma, hediye/ücretsiz edinme ya da ekleme tarihi. */
+  itemGot: (it) => (it.buy && it.buy.date) || it.gotAt || it.createdAt,
+  /** Kitap ilerlemesi: kullanım kayıtlarındaki okunan sayfaların toplamı / sayfa sayısı. exceptId: düzenlenen kayıt. */
+  progress(it, exceptId) {
+    const total = it && it.values && typeof it.values.pages === 'number' ? it.values.pages : 0;
+    let read = 0;
+    for (const a of Q.itemUses(it.id)) {
+      if (a.id === exceptId || Q.planned(a)) continue;
+      const t = Store.get('types', a.typeId);
+      if (t && t.progress && a.values && typeof a.values[t.progress[1]] === 'number') read += a.values[t.progress[1]];
+    }
+    return { read, total, pct: total ? Math.min(100, Math.round((read / total) * 100)) : null };
+  },
+  /** Dizi ilerlemesi: izlenen bölümler, sezon sezon yüzde, sıradaki bölüm. extra: kaydedilmemiş kayıt. */
+  series(it, exceptId, extra) {
+    const flat = isFlat(it);
+    const seasons = flat ? [typeof (it.values || {}).episodes === 'number' ? it.values.episodes : 0] : (it.seasons || []).map((n) => n || 0);
+    const seen = new Map(), plat = {};
+    const uses = Q.itemUses(it.id).filter((a) => a.id !== exceptId && !Q.planned(a) && Store.get('types', a.typeId)?.episodes);
+    if (extra) uses.push(extra);
+    for (const a of uses) {
+      const ks = epKeys(a, it);
+      for (const k of ks) { const p = seen.get(k); if (!p || a.start < p.start) seen.set(k, a); }
+      const pf = a.values && a.values.platform; if (pf && ks.length) plat[pf] = (plat[pf] || 0) + ks.length;
+    }
+    const total = seasons.reduce((t, n) => t + n, 0);
+    const inSeason = (s) => [...seen.keys()].filter((k) => +k.split(':')[0] === s && +k.split(':')[1] >= 1 && (!seasons[flat ? 0 : s - 1] || +k.split(':')[1] <= seasons[flat ? 0 : s - 1])).length;
+    const counted = flat ? inSeason(0) : seasons.reduce((t, n, i) => t + inSeason(i + 1), 0);
+    let last = null;
+    for (const k of seen.keys()) { const [s, e] = k.split(':').map(Number); if (!last || s > last.s || (s === last.s && e > last.e)) last = { s, e }; }
+    let next;
+    if (!last) next = { s: flat ? 0 : 1, e: 1 };
+    else if (!flat && seasons[last.s - 1] && last.e >= seasons[last.s - 1]) next = last.s < seasons.length ? { s: last.s + 1, e: 1 } : null;
+    else if (flat && seasons[0] && last.e >= seasons[0]) next = null;
+    else next = { s: last.s, e: last.e + 1 };
+    const maxS = Math.max(seasons.length, ...[...seen.keys()].map((k) => +k.split(':')[0]));
+    const list = flat ? [{ n: 0, total: seasons[0], watched: inSeason(0) }] : Array.from({ length: maxS }, (_, i) => ({ n: i + 1, total: seasons[i] || 0, watched: inSeason(i + 1) }));
+    for (const x of list) x.pct = x.total ? Math.min(100, Math.round((x.watched / x.total) * 100)) : null;
+    return { flat, seasons: list, seen, plat, total, watched: seen.size, pct: total ? Math.min(100, Math.round((counted / total) * 100)) : null, next, last };
+  },
+  itemAgeDays: (it) => { const s = Q.itemSince(it); return s ? Math.floor((Date.now() - s) / 86400000) : 0; },
+  /** Değiştirme süresi dolmuş, hâlâ kullanılan öğeler (ör. 6 ayı geçen diş fırçası). */
+  wornItems() {
+    return Store.list('items').filter((it) => {
+      const t = Store.get('types', it.typeId);
+      return t && t.replaceDays && it.status === 'active' && Q.itemAgeDays(it) >= t.replaceDays;
+    });
+  },
+  habitCount(habitId, d) { const day = Store.get('days', dayKey(d)); return (day && day.counts && day.counts[habitId]) || 0; },
+  title(a) {
+    if (a.title) return a.title;
+    const t = Store.get('types', a.typeId);
+    if (t) {
+      if (t.titleBy && a.values && a.values[t.titleBy]) { const tx = (t.fields || []).find((x) => x.kind === 'text'), tv = tx && a.values[tx.id]; return a.values[t.titleBy] + (t.titleSuffix || '') + (tv ? ': ' + tv : ''); }
+      const f = (t.fields || []).find((x) => x.kind === 'text');
+      const v = f && a.values && a.values[f.id];
+      if (v) return `${t.name}: ${v}`;
+      const fi = (t.fields || []).find((x) => x.kind === 'item' && a.values && a.values[x.id]);
+      const it = fi && Store.get('items', a.values[fi.id]);
+      if (t.measure) { const parts = (t.fields || []).filter((x) => !(t.sticky || []).includes(x.id)).map((x) => fieldDisplay(x, a.values && a.values[x.id])).filter(Boolean); if (parts.length) return parts.slice(0, 3).join(' · '); }
+      if (it && t.episodes && typeof a.values.episode === 'number') return `${it.title || 'Adsız'} · ${epLabel(isFlat(it) ? 0 : a.values.season || 1, a.values.episode, a.values.count || 1, true)}`;
+      if (it && it.title) return `${t.name}: ${it.title}`;
+      return t.name;
+    }
+    return 'Aktivite';
+  },
+  itemTitle(it) { const t = Store.get('types', it.typeId); return (it.title || 'Adsız') + (t ? ` (${t.name})` : ''); },
+  duration: (a) => (a.end && a.end > a.start ? (a.end - a.start) / 60000 : null),
+  signed: (a) => (a.cost && a.cost.amount ? (a.cost.income ? a.cost.amount : -a.cost.amount) : null),
+  /** Tüm para hareketleri: aktivite ücretleri + elle girilenler. */
+  moneyMoves() {
+    const out = [];
+    for (const a of Store.list('activities')) {
+      // Önceden alınan biletin parası, bileti aldığın gün çıkar.
+      if (a.cost && a.cost.amount > 0) out.push({ id: 'a:' + a.id, activityId: a.id, kind: a.cost.income ? 'income' : 'expense', amount: a.cost.amount, income: !!a.cost.income, catId: M.resolve(a.cost, !!a.cost.income), accountId: a.cost.accountId || null, date: (a.ticket && a.ticket.boughtAt) || a.start, title: Q.title(a) });
+    }
+    for (const it of Store.list('items')) {
+      if (it.buy && it.buy.amount > 0) out.push({ id: 'i:' + it.id, itemId: it.id, kind: 'expense', amount: it.buy.amount, income: false, catId: M.resolve(it.buy, false), accountId: it.buy.accountId || null, date: it.buy.date || it.createdAt, title: Q.itemTitle(it) });
+    }
+    for (const m of Store.list('money')) {
+      const kind = m.kind || (m.income ? 'income' : 'expense');
+      const catId = kind === 'transfer' ? null : M.resolve(m, kind === 'income');
+      out.push({ ...m, kind, income: kind === 'income', catId, title: m.note || (catId ? (Store.get('cats', catId) || {}).name || 'Hareket' : 'Transfer') });
+    }
+    return out.sort((a, b) => b.date - a.date);
+  },
+};
+
+function logHabit(habitId, delta = 1, d = new Date()) {
+  const key = dayKey(d);
+  const day = Store.get('days', key) || { counts: {} };
+  const counts = { ...(day.counts || {}) };
+  counts[habitId] = Math.max(0, (counts[habitId] || 0) + delta);
+  if (!counts[habitId]) delete counts[habitId];
+  Store.save('days', { id: key, counts });
+}
+function habitDone(h, d) { return Q.habitCount(h.id, d) >= Math.max(1, h.target || 1); }
+function habitStreak(h) {
+  let d = startOfDay(new Date());
+  if (!habitDone(h, d)) d = addDays(d, -1);
+  let n = 0;
+  while (habitDone(h, d) && n < 3650) { n++; d = addDays(d, -1); }
+  return n;
+}
+
+// ---------- Gezinme (üst üste açılan sayfalar) ----------
+let setSheets = () => {};
+const Nav = {
+  push(comp, props = {}) { setSheets((s) => [...s, { comp, props, key: newId() }]); },
+  pop() { setSheets((s) => s.slice(0, -1)); },
+  popAll() { setSheets([]); },
+  popTo(n) { setSheets((s) => s.slice(0, n)); },
+};
+let setToastMsg = () => {};
+let toastTimer;
+function toast(msg) { setToastMsg(msg); clearTimeout(toastTimer); toastTimer = setTimeout(() => setToastMsg(''), 2600); }
+let setConfirmState = () => {};
+/** Sayfa içi onay kutusu (sistem confirm() artifact'ta çalışmaz). */
+function askConfirm(text, okLabel, onOk) { setConfirmState({ text, okLabel, onOk }); }

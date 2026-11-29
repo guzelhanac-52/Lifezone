@@ -1,0 +1,4814 @@
+/* Lifezone — çekirdek: biçimlendirme, veri deposu, gezinme. */
+const { html, render, useState, useEffect, useMemo, useRef } = htmPreact;
+
+// ---------- Biçimlendirme ----------
+const TR = 'tr-TR';
+const moneyFmt = new Intl.NumberFormat(TR, { style: 'currency', currency: 'TRY', minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const numFmt = new Intl.NumberFormat(TR, { maximumFractionDigits: 2 });
+const F = {
+  money: (v) => moneyFmt.format(v || 0),
+  num: (v) => numFmt.format(v || 0),
+  dur(mins) {
+    const m = Math.round(mins || 0), h = Math.floor(m / 60), mm = m % 60;
+    if (h === 0) return `${mm} dk`;
+    return mm === 0 ? `${h} sa` : `${h} sa ${mm} dk`;
+  },
+  time: (d) => new Date(d).toLocaleTimeString(TR, { hour: '2-digit', minute: '2-digit' }),
+  shortDate: (d) => new Date(d).toLocaleDateString(TR, { day: 'numeric', month: 'short', year: 'numeric' }),
+  dateTime: (d) => new Date(d).toLocaleString(TR, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+  dayTitle(d) {
+    const x = new Date(d), now = new Date();
+    if (sameDay(x, now)) return 'Bugün';
+    if (sameDay(x, addDays(now, -1))) return 'Dün';
+    const o = { weekday: 'long', day: 'numeric', month: 'long' };
+    if (x.getFullYear() !== now.getFullYear()) o.year = 'numeric';
+    return x.toLocaleDateString(TR, o);
+  },
+  /** Gün sayısını "3 ay 12 gün", "1 yıl 2 ay" gibi yazar. */
+  age(days) {
+    if (days < 1) return '0 gün';
+    if (days < 30) return `${days} gün`;
+    const y = Math.floor(days / 365), mo = Math.floor((days % 365) / 30), d = (days % 365) % 30;
+    if (y) return mo ? `${y} yıl ${mo} ay` : `${y} yıl`;
+    return d ? `${mo} ay ${d} gün` : `${mo} ay`;
+  },
+  monthTitle(d) {
+    const s = new Date(d).toLocaleDateString(TR, { month: 'long', year: 'numeric' });
+    return s.charAt(0).toLocaleUpperCase(TR) + s.slice(1);
+  },
+};
+function startOfDay(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
+function addDays(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
+function addMonths(d, n) { const x = new Date(d); x.setDate(1); x.setMonth(x.getMonth() + n); return x; }
+function dayKey(d) { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; }
+const sameDay = (a, b) => dayKey(a) === dayKey(b);
+function startOfMonth(d) { const x = startOfDay(d); x.setDate(1); return x; }
+function startOfWeek(d) { const x = startOfDay(d); return addDays(x, -((x.getDay() + 6) % 7)); }
+function toLocalInput(ms) {
+  const x = new Date(ms), p = (n) => String(n).padStart(2, '0');
+  return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}T${p(x.getHours())}:${p(x.getMinutes())}`;
+}
+/** Eski yazıyla girilmiş tarih: yalnızca 2021-10-22 ya da 22.10.2021 biçimi kabul edilir. */
+function parseDateText(s) {
+  const t = String(s || '').trim();
+  let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (m) return new Date(+m[1], +m[2] - 1, +m[3], 12).getTime();
+  m = t.match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})$/);
+  if (m) return new Date(+m[3], +m[2] - 1, +m[1], 12).getTime();
+  return NaN;
+}
+function fromLocalInput(s) { const t = new Date(s).getTime(); return Number.isFinite(t) ? t : Date.now(); }
+/** "1.250,50", "1.250", "1250.5" ve "1250,5" gibi girişleri kabul eder. */
+function parseNum(s) {
+  if (s === null || s === undefined) return null;
+  let t = String(s).trim().replace(/₺|\s/g, '');
+  if (!t) return null;
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, ''); // 1.250 = bin iki yüz elli
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+}
+const numText = (v) => (v === null || v === undefined || v === '') ? '' : String(v).replace('.', ',');
+const RANGES = [['all', 'Tümü'], ['week', 'Bu hafta'], ['month', 'Bu ay'], ['three', 'Son 3 ay'], ['year', 'Bu yıl']];
+function rangeInterval(key) {
+  const now = new Date();
+  switch (key) {
+    case 'week': { const s = startOfWeek(now); return [s.getTime(), addDays(s, 7).getTime()]; }
+    case 'month': { const s = startOfMonth(now); return [s.getTime(), addMonths(s, 1).getTime()]; }
+    case 'three': return [addMonths(now, -3).getTime(), addDays(now, 1).getTime()];
+    case 'year': return [new Date(now.getFullYear(), 0, 1).getTime(), new Date(now.getFullYear() + 1, 0, 1).getTime()];
+    default: return null;
+  }
+}
+const inRange = (iv, t) => !iv || (t >= iv[0] && t < iv[1]);
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
+
+// ---------- Alan tipleri ----------
+const KINDS = {
+  text: 'Metin', number: 'Sayı', duration: 'Süre', money: 'Para', rating: 'Puan', choice: 'Seçim listesi', place: 'Konum', item: 'Arşivden seçim', date: 'Tarih',
+};
+function fieldDisplay(f, v) {
+  if (v === undefined || v === null || v === '') return null;
+  switch (f.kind) {
+    case 'number': if (/yıl/i.test(f.name)) return String(v); return f.unit ? `${F.num(v)} ${f.unit}` : F.num(v);
+    case 'duration': return F.dur(v);
+    case 'money': return F.money(v);
+    case 'rating': return '★'.repeat(v) + '☆'.repeat(Math.max(0, 5 - v));
+    case 'date': return F.shortDate(v);
+    case 'place': { const p = Store.get('places', v); return p ? p.name : null; }
+    case 'item': { const it = Store.get('items', v); return it ? it.title || 'Adsız' : null; }
+    default: return String(v);
+  }
+}
+
+// ---------- Hazır şablonlar ----------
+const fld = (id, name, kind, extra = {}) => ({ id, name, kind, ...extra });
+const opts = (...o) => ({ options: o });
+const PLATFORMS = ['Sinema', 'Netflix', 'Disney+', 'Prime Video', 'BluTV', 'Exxen', 'TV', 'YouTube', 'Diğer'];
+const GAME_FIELDS = () => [fld('genre', 'Tür', 'text'), fld('dev', 'Geliştirici', 'text'), fld('pub', 'Dağıtıcı', 'text'), fld('year', 'Yıl', 'number'), fld('release', 'Çıkış tarihi', 'date')];
+// mode: 'activity' (yapılan şey) | 'item' (arşive giren, sonra tekrar tekrar kullanılan şey: kitap, oyun, dizi…)
+// usesTicket: önceden bilet/rezervasyon alınabilir (satın alma tarihi ve yeri, koltuk, bilet no).
+const act = (o) => ({ mode: 'activity', usesDuration: true, usesCost: false, usesPlace: false, usesTicket: false, category: '', fields: [], ...o });
+const itm = (o) => ({ mode: 'item', usesCost: true, usesDuration: false, usesPlace: false, usesTicket: false, category: 'Alışveriş', fields: [], ...o });
+// Tıraş: evde/berberde. Ücret Para sekmesine gider (boş bırakılırsa yazılmaz); yer, aynı seçimle son gidilen yerden gelir (ileride haritaya bağlanacak).
+const HAIRCUT = { name: 'Saç / sakal tıraşı', emoji: '💈', color: '#0d9488', usesDuration: true, durationInput: true, defaultDur: 20, quick: [5, 10, 15, 20, 30, 45, 60],
+  usesCost: true, usesPlace: true, placeBy: 'where', titleBy: 'what', titleSuffix: ' tıraşı',
+  fields: [fld('where', 'Nerede', 'choice', { options: ['Evde', 'Berberde'], seg: true }), fld('what', 'Ne yapıldı', 'choice', { options: ['Saç', 'Sakal', 'Saç + sakal'], seg: true }), fld('happy', 'Memnuniyet', 'rating')] };
+// Gazete: ad = başlık; tarih gazetenin günü; ücret ve satın alma yeri "Satın alma" bölümünde.
+const NEWSPAPER = { name: 'Gazete', emoji: '🗞️', color: '#475569', instant: true, defaultStatus: 'done', fields: [fld('pubDate', 'Tarih', 'date'), fld('genre', 'Tür', 'choice', opts('Günlük', 'Haftalık', 'Spor', 'Ekonomi', 'Diğer'))] };
+// Krampon: aynı anda bir tane kullanılır; futbol kaydında seçilir, sonraki maçta kendiliğinden gelir.
+const CLEATS = { name: 'Krampon', emoji: '👟', color: '#15803d', single: true, category: 'Spor', fields: [fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text'), fld('size', 'Numara', 'number'), fld('kind', 'Zemin', 'choice', opts('Halısaha', 'Çim', 'Salon'))] };
+// Şehir içi ulaşım: haritada nereden → nereye çizgi, rengi araca göre.
+const VEHICLES = [['Yaya', '🚶', '#64748b', '2 8'], ['Bisiklet', '🚲', '#16a34a', null], ['Araba', '🚗', '#2563eb', null], ['Taksi', '🚕', '#ca8a04', null],
+  ['Otobüs', '🚌', '#ea580c', null], ['Metrobüs', '🚍', '#dc2626', null], ['Metro', '🚇', '#7c3aed', null], ['Tramvay', '🚊', '#db2777', null],
+  ['Marmaray / Tren', '🚆', '#0f766e', null], ['Vapur', '⛴️', '#0284c7', '10 6'], ['Dolmuş / Minibüs', '🚐', '#9333ea', null], ['Uçak', '✈️', '#0369a1', '1 9']];
+const vehicleOf = (name) => VEHICLES.find((x) => x[0] === name) || null;
+const TRANSPORT = { name: 'Ulaşım', emoji: '🚇', color: '#7c3aed', usesDuration: true, durationInput: true, defaultDur: 20, quick: [5, 10, 15, 20, 30, 45, 60], usesCost: true, transport: true, category: 'Ulaşım',
+  fields: [fld('from', 'Nereden', 'place'), fld('to', 'Nereye', 'place'), fld('by', 'Araç', 'choice', { options: VEHICLES.map((v) => v[0]) }), fld('km', 'Mesafe', 'number', { unit: 'km' })] };
+// Kitap okuma: süreli; okunan sayfa kitabın sayfa sayısına göre % ilerleme verir, %100 olunca kitap "Bitti".
+const BOOK_READ = { name: 'Kitap okuma', emoji: '📖', color: '#d97706', usesDuration: true, durationInput: true, defaultDur: 30, quick: [15, 30, 45, 60, 90, 120], usesPlace: true, repeatLast: true, progress: ['book', 'pages'] };
+// Futbol: sonuç düğmeli; yer ve ücret son maçtan gelir.
+const FOOTBALL = { name: 'Futbol oynama', emoji: '⚽', color: '#16a34a', usesDuration: true, durationInput: true, defaultDur: 60, quick: [60, 90, 120], usesCost: true, usesPlace: true, repeatLast: true,
+  fields: [fld('result', 'Sonuç', 'choice', { options: ['Galibiyet', 'Beraberlik', 'Mağlubiyet'], seg: true }), fld('boots', 'Krampon', 'item', { itemTypes: ['i_cleats'] }), fld('score', 'Skor', 'text'), fld('goals', 'Attığım gol', 'number', { unit: 'gol' }), fld('perf', 'Performans', 'rating')] };
+// Dizi: bölümler ya sezon/bölüm diye ya da 1'den sırayla numaralanır. Sezonların bölüm sayıları item.seasons dizisinde.
+const SERIES_PLATFORMS = ['TV', 'Netflix', 'Amazon Prime Video', 'Disney+', 'Exxen', 'HBO Max', 'Tabii', 'YouTube', 'IP TV', 'Diğer'];
+const FLAT = 'Sıralı bölüm';
+const SERIES = { name: 'Dizi', emoji: '🎞️', color: '#7c3aed', usesCost: false, noBuy: true, episodic: true, category: 'Eğlence',
+  fields: [fld('year', 'Çıkış yılı', 'number'), fld('genre', 'Tür', 'text'), fld('numbering', 'Bölüm düzeni', 'choice', { options: ['Sezon ve bölüm', FLAT], seg: true }),
+    fld('episodes', 'Toplam bölüm', 'number', { unit: 'bölüm', showIf: ['numbering', FLAT] }), fld('platform', 'Platform', 'choice', opts(...SERIES_PLATFORMS)), fld('studio', 'Yapım şirketi', 'text'), fld('rating', 'Puanım', 'rating')] };
+// Dizi izleme: sıradaki bölüm kendiliğinden gelir; "Kaç bölüm" ile art arda izlenenler tek kayıtta.
+const SERIES_WATCH = { name: 'Dizi izleme', emoji: '📺', color: '#7c3aed', usesDuration: true, durationInput: true, defaultDur: 60, quick: [20, 30, 45, 60, 90, 120, 180], usesPlace: true, repeatLast: true,
+  episodes: ['series', 'season', 'episode', 'count', 'platform'],
+  fields: [fld('series', 'Dizi', 'item', { itemTypes: ['i_series'] }), fld('season', 'Sezon', 'number'), fld('episode', 'Bölüm', 'number'), fld('count', 'Kaç bölüm', 'number', { unit: 'bölüm' }), fld('platform', 'Platform', 'choice', opts(...SERIES_PLATFORMS)), fld('rating', 'Bölüm puanım', 'rating')] };
+const isFlat = (it) => !!(it && it.values && it.values.numbering === FLAT);
+/** Bir kaydın kapsadığı bölümler: "sezon:bölüm" (sıralıda sezon 0). */
+function epKeys(a, it) {
+  const v = a.values || {}, e = v.episode;
+  if (typeof e !== 'number') return [];
+  const s = isFlat(it) ? 0 : (typeof v.season === 'number' ? v.season : 1), n = Math.max(1, Math.min(50, typeof v.count === 'number' ? Math.round(v.count) : 1));
+  return Array.from({ length: n }, (_, i) => s + ':' + (e + i));
+}
+/** "2. sezon 3. bölüm" / "S2 B3" / "15. bölüm". */
+function epLabel(s, e, n = 1, short = false) {
+  const ep = n > 1 ? `${e}–${e + n - 1}` : String(e);
+  if (!s) return short ? `B${ep}` : `${ep}. bölüm`;
+  return short ? `S${s} B${ep}` : `${s}. sezon ${ep}. bölüm`;
+}
+// Film: yer ve bilet yalnızca platform "Sinema" ise; sinema yeri son gidilen sinemadan gelir.
+// Film arşivden seçilir (bir kere eklenir); aynı filmi tekrar izleyince "2. izleyiş" sayılır.
+const FILM = { name: 'Film izleme', emoji: '🎬', color: '#dc2626', usesDuration: true, durationInput: true, defaultDur: 120, quick: [90, 100, 120, 135, 150, 180],
+  usesCost: true, usesPlace: true, usesTicket: true, placeBy: 'platform', placeIf: ['platform', 'Sinema'], ticketIf: ['platform', 'Sinema'], category: 'Eğlence',
+  fields: [fld('film', 'Film', 'item', { itemTypes: ['i_film'] }), fld('platform', 'Platform', 'choice', opts('Sinema', ...SERIES_PLATFORMS)), fld('rating', 'Puanım', 'rating')] };
+// Arşivdeki film: izlenince arşive girer; durum sorulmaz, kartında izleyişler ve puanlar birikir.
+const FILM_ITEM = { name: 'Film', emoji: '🎬', color: '#dc2626', usesCost: false, noBuy: true, instant: true, noAutoDate: true, defaultStatus: 'done', doneLabel: 'İzlendi', useLabel: 'İzleme', category: 'Eğlence',
+  fields: [fld('year', 'Yıl', 'number'), fld('release', 'Vizyon tarihi', 'date')] };
+// Tiyatro: tarih + saat = başlangıç; bilet/satın alma bölümü hep açık.
+const THEATRE = { name: 'Tiyatro', emoji: '🎭', color: '#9333ea', usesDuration: true, durationInput: true, defaultDur: 120, quick: [60, 90, 120, 150, 180],
+  usesCost: true, usesPlace: true, usesTicket: true, ticketAlways: true, category: 'Eğlence',
+  fields: [fld('name', 'Ad', 'text'), fld('genre', 'Tür', 'choice', opts('Dram', 'Komedi', 'Müzikal', 'Trajedi', 'Tek kişilik / Stand-up', 'Çocuk', 'Opera / Bale', 'Diğer'))] };
+const CONCERT = { name: 'Konser', emoji: '🎤', color: '#be123c', usesDuration: true, durationInput: true, defaultDur: 120, quick: [60, 90, 120, 150, 180, 240],
+  usesCost: true, usesPlace: true, usesTicket: true, ticketAlways: true, category: 'Eğlence', fields: [fld('artist', 'Sanatçı', 'text')] };
+// Spor müsabakası: stadyumda/salonda izlenirse yer, ücret ve bilet; evde TV'den izlenirse sadece maç bilgisi.
+const STADIUM = 'Stadyum / salonda';
+const MATCH = { name: 'Spor müsabakası', emoji: '🏟️', color: '#65a30d', usesDuration: true, durationInput: true, defaultDur: 120, quick: [90, 105, 120, 150, 180],
+  usesCost: true, usesPlace: true, usesTicket: true, ticketAlways: true, placeBy: 'where', costIf: ['where', STADIUM], placeIf: ['where', STADIUM], ticketIf: ['where', STADIUM], defaultVals: { where: STADIUM },
+  catBy: ['branch', { Futbol: ['Eğlence', 'Futbol Maç Bileti'], Basketbol: ['Eğlence', 'Basketbol Maç Bileti'] }, ['Eğlence']], category: 'Eğlence',
+  fields: [fld('name', 'Müsabaka adı', 'text'), fld('org', 'Organizasyon', 'text'), fld('branch', 'Branş', 'choice', opts('Futbol', 'Basketbol', 'Voleybol', 'Tenis', 'Formula 1', 'Diğer')),
+    fld('where', 'Nerede izledim', 'choice', { options: [STADIUM, 'Evde / TV'], seg: true })] };
+/** Alan, başka bir alanın değerine göre görünür mü (showIf: eşitse, hideIf: eşitse gizle). */
+const fieldShown = (f, values) => (!f.showIf || (values || {})[f.showIf[0]] === f.showIf[1]) && (!f.hideIf || (values || {})[f.hideIf[0]] !== f.hideIf[1]);
+// Seyahat: özel araçta firma ve bilet (koltuk, numara) sorulmaz, mesafe sorulur.
+const OWN_CAR = 'Özel araç';
+const TRAVEL = { name: 'Seyahat', emoji: '✈️', color: '#0284c7', usesDuration: true, durationInput: true, defaultDur: 60, quick: [30, 60, 90, 120, 180, 240, 360, 480], usesCost: true, usesPlace: false, usesTicket: true, ticketAlways: true, ticketUnless: ['by', OWN_CAR], category: 'Seyahat',
+  fields: [fld('from', 'Nereden', 'text'), fld('to', 'Nereye', 'text'), fld('by', 'Araç türü', 'choice', opts('Uçak', 'Otobüs', 'Tren', 'Gemi / Feribot', OWN_CAR, 'Diğer')),
+    fld('company', 'Firma', 'text', { hideIf: ['by', OWN_CAR] }), fld('km', 'Mesafe', 'number', { unit: 'km', showIf: ['by', OWN_CAR] })] };
+// Hastane randevusu: tarih + saat (başlangıç), kurum ve türü, branş, doktor, randevu türü, reçete, sonraki kontrol.
+const HOSPITAL = { name: 'Hastane randevusu', emoji: '🏥', color: '#e11d48', usesDuration: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30, 45, 60], usesCost: true, usesPlace: true, category: 'Sağlık',
+  fields: [fld('diag', 'Hastalık / tanı', 'text'), fld('inst', 'Kurum', 'text'),
+    fld('instType', 'Kurum türü', 'choice', opts('Devlet hastanesi', 'Şehir hastanesi', 'Eğitim ve araştırma hastanesi', 'Üniversite hastanesi', 'Özel hastane', 'Aile sağlığı merkezi', 'Özel muayenehane', 'Diğer')),
+    fld('branch', 'Branş', 'text'), fld('doctor', 'Doktor', 'text'),
+    fld('visit', 'Randevu türü', 'choice', opts('Muayene', 'Kontrol', 'Tahlil', 'Görüntüleme (röntgen, MR…)', 'Acil', 'Aşı', 'Diğer')),
+    fld('meds', 'Reçete / ilaçlar', 'text'), fld('nextCheck', 'Sonraki kontrol', 'date')] };
+// Sağlık ölçümü: hangisini ölçtüysen onu girersin; boy son ölçümden gelir, VKİ kilo ve boydan hesaplanır.
+const MEASURE = { name: 'Sağlık ölçümü', emoji: '🩺', color: '#0f766e', usesDuration: false, usesCost: false, usesPlace: false, measure: true, sticky: ['height'], category: 'Sağlık',
+  fields: [fld('weight', 'Kilo', 'number', { unit: 'kg' }), fld('height', 'Boy', 'number', { unit: 'cm' }), fld('temp', 'Ateş', 'number', { unit: '°C' }), fld('spo2', 'SpO₂', 'number', { unit: '%' }),
+    fld('pulse', 'Nabız', 'number', { unit: 'atım/dk' }), fld('sys', 'Büyük tansiyon', 'number', { unit: 'mmHg' }), fld('dia', 'Küçük tansiyon', 'number', { unit: 'mmHg' })] };
+const bmiOf = (kg, cm) => (kg > 0 && cm > 0 ? Math.round((kg / ((cm / 100) ** 2)) * 10) / 10 : null);
+const bmiLabel = (b) => (b < 18.5 ? 'Zayıf' : b < 25 ? 'Normal' : b < 30 ? 'Fazla kilolu' : 'Obez');
+// Yemek: öğün seçimli (kahvaltı, öğle, akşam); + ekranında üç ayrı düğme aynı türü açar.
+const FOOD = { name: 'Yemek', emoji: '🍽️', color: '#b45309', usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60, 90], usesCost: true, usesPlace: true, category: 'Yemek', titleBy: 'meal',
+  fields: [fld('meal', 'Öğün', 'choice', { options: ['Kahvaltı', 'Öğle yemeği', 'Akşam yemeği', 'Ara öğün'], seg: true }), fld('ate', 'Ne yedim', 'text'), fld('rating', 'Puan', 'rating')] };
+// + ekranındaki sıra (Ahmet'in listesi). [tür, {ad, emoji, hazır değerler, süre}] — aynı tür birden çok düğme olabilir.
+const ADD_ORDER = [['sleep'], ['brush'], ['shower'],
+  ['haircut', { label: 'Sakal tıraşı', emoji: '🪒', init: { what: 'Sakal' }, dur: 5 }], ['haircut', { label: 'Saç tıraşı', emoji: '💈', init: { what: 'Saç' }, dur: 30 }],
+  ['intimacy'], ['football'], ['series_watch'], ['film'], ['theatre'], ['concert'], ['match'], ['travel'], ['visit'], ['hospital'], ['education'], ['exam'],
+  ['food', { label: 'Kahvaltı', emoji: '🍳', init: { meal: 'Kahvaltı' } }], ['food', { label: 'Öğle yemeği', emoji: '🥗', init: { meal: 'Öğle yemeği' } }], ['food', { label: 'Akşam yemeği', emoji: '🍽️', init: { meal: 'Akşam yemeği' } }],
+  ['shopping']];
+// Gardırop: satın alınca (ya da hediye gelince) eklenir; durum "Gardıropta" / "Artık yok". Gider kategorisi giysi türüne göre.
+const CLOTHES_KINDS = { 'Tişört': 'Üst Giyim', 'Gömlek': 'Üst Giyim', 'Kazak': 'Üst Giyim', 'Sweatshirt': 'Üst Giyim', 'Mont / Ceket': 'Üst Giyim', 'Takım elbise': 'Üst Giyim', 'Spor forması': 'Üst Giyim',
+  'Pantolon': 'Alt Giyim', 'Şort': 'Alt Giyim', 'Eşofman': 'Alt Giyim', 'Ayakkabı': 'Ayakkabı', 'İç giyim / Çorap': 'İç Giyim', 'Aksesuar': 'Aksesuar', 'Diğer': null };
+const CLOTHES = { name: 'Giysi', emoji: '👕', color: '#0369a1', acquire: true, wardrobe: true, defaultStatus: 'active', statuses: [['active', 'Gardıropta'], ['done', 'Artık yok']], category: 'Giyim',
+  catBy: ['kind', Object.fromEntries(Object.entries(CLOTHES_KINDS).filter((x) => x[1]).map(([k, v]) => [k, ['Giyim', v]])), ['Giyim']],
+  fields: [fld('kind', 'Tür', 'choice', { options: Object.keys(CLOTHES_KINDS) }), fld('brand', 'Marka', 'text'), fld('color', 'Renk', 'text'), fld('size', 'Beden / numara', 'text'),
+    fld('season', 'Mevsim', 'choice', { options: ['Yazlık', 'Kışlık', 'Mevsimlik'], seg: true })] };
+// Ziyaret: bir yerde bulunduğun an (eski fotoğraflardan geçmişi işlemek için). Tarih tam, yalnız ay/yıl, dönem ya da bilinmiyor olabilir;
+// belirsiz tarihliler (a.approx) takvime ve gün çizelgesine düşmez, haritada ve mekân özetinde görünür.
+const VISIT = { name: 'Ziyaret', emoji: '📍', color: '#d93025', usesDuration: false, usesCost: false, usesPlace: true, visit: true, placeLabel: 'Yer', fields: [] };
+const APPROX_KINDS = [['day', 'Tam tarih'], ['month', 'Ay'], ['year', 'Yıl'], ['era', 'Dönem'], ['unknown', 'Bilinmiyor']];
+const ERAS = ['Çocukluk', 'İlkokul', 'Ortaokul', 'Lise', 'Üniversite', 'Askerlik'];
+const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+/** Belirsiz tarihin sıralama anı: ayın ortası, yılın ortası, dönemin ortası; bilinmiyorsa 0 (en eski). */
+function approxStart(x) {
+  if (!x) return null;
+  if (x.p === 'month' && x.y) return new Date(x.y, (x.m || 1) - 1, 15, 12).getTime();
+  if (x.p === 'year' && x.y) return new Date(x.y, 6, 1, 12).getTime();
+  if (x.p === 'era' && x.y) { const y2 = x.y2 && x.y2 >= x.y ? x.y2 : x.y; return new Date(Math.floor((x.y + y2) / 2), 6, 1, 12).getTime(); }
+  return 0;
+}
+/** "Mart 2015", "2015", "Lise (2008–2011)", "Tarih bilinmiyor". */
+function approxLabel(x) {
+  if (!x) return '';
+  if (x.p === 'month') return (MONTHS[(x.m || 1) - 1] || '') + ' ' + (x.y || '');
+  if (x.p === 'year') return String(x.y || '');
+  if (x.p === 'era') { const yr = x.y ? (x.y2 && x.y2 !== x.y ? x.y + '–' + x.y2 : String(x.y)) : ''; return x.label ? x.label + (yr ? ' (' + yr + ')' : '') : yr || 'Dönem'; }
+  return 'Tarih bilinmiyor';
+}
+const whenText = (a) => (a.approx ? approxLabel(a.approx) : F.shortDate(a.start));
+const BRUSH_FIELDS = () => [fld('brush', 'Fırça', 'item', { itemTypes: ['i_toothbrush'] }), fld('head', 'Başlık', 'item', { itemTypes: ['i_brushhead'] })];
+const DEFAULT_TYPES = [
+  // durationInput: bitiş saati sorulmaz; süre girilir, bitiş kendiliğinden hesaplanır.
+  act({ id: 'sleep', name: 'Uyku', emoji: '😴', color: '#6366f1', durationInput: true, defaultDur: 480, quick: [360, 420, 450, 480, 510, 540], fields: [] }),
+  act({ id: 'shower', name: 'Duş', emoji: '🚿', color: '#0e7490', durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30] }),
+  // Fırça ve başlık arşivden seçilir; bir sonraki kayıtta otomatik gelir.
+  act({ id: 'brush', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', durationInput: true, defaultDur: 2, quick: [1, 2, 3, 4, 5], fields: BRUSH_FIELDS() }),
+  act({ id: 'haircut', ...HAIRCUT, category: 'Kişisel bakım' }),
+  act({ id: 'intimacy', name: 'Cinsel aktivite', emoji: '❤️', color: '#db2777', durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60], fields: [fld('protection', 'Korunma', 'choice', opts('Var', 'Yok'))] }),
+  act({ id: 'football', ...FOOTBALL, category: 'Spor' }),
+  act({ id: 'gym', name: 'Spor salonu', emoji: '🏋️', color: '#ea580c', archived: true, usesCost: true, usesPlace: true, category: 'Spor', fields: [fld('area', 'Bölge', 'choice', opts('Üst vücut', 'Alt vücut', 'Tüm vücut', 'Kardiyo'))] }),
+  act({ id: 'book', ...BOOK_READ, fields: [fld('book', 'Kitap', 'item', { itemTypes: ['i_book'] }), fld('pages', 'Okunan sayfa', 'number', { unit: 'sayfa' })] }),
+  act({ id: 'series_watch', ...SERIES_WATCH, category: 'Eğlence' }),
+  act({ id: 'film', ...FILM }),
+  act({ id: 'game_play', name: 'Oyun oynama', emoji: '🎮', color: '#4f46e5', fields: [fld('game', 'Oyun', 'item', { itemTypes: ['i_ps5', 'i_pc'] })] }),
+  act({ id: 'theatre', ...THEATRE }),
+  act({ id: 'concert', ...CONCERT }),
+  act({ id: 'match', ...MATCH }),
+  act({ id: 'transport', ...TRANSPORT }),
+  act({ id: 'travel', ...TRAVEL }),
+  act({ id: 'visit', ...VISIT }),
+  act({ id: 'measure', ...MEASURE }),
+  act({ id: 'hospital', ...HOSPITAL }),
+  act({ id: 'education', name: 'Eğitim', emoji: '🎓', color: '#2563eb', durationInput: true, defaultDur: 60, quick: [30, 45, 60, 90, 120, 180, 240], placeLabel: 'Eğitim yeri', usesCost: true, usesPlace: true, category: 'Eğitim', fields: [fld('name', 'Ad', 'text'), fld('inst', 'Kurum', 'text')] }),
+  act({ id: 'exam', name: 'Sınav', emoji: '✏️', color: '#ca8a04', durationInput: true, defaultDur: 60, quick: [45, 60, 90, 120, 150, 180], placeLabel: 'Sınav yeri', usesCost: true, usesPlace: true, category: 'Eğitim', fields: [fld('name', 'Ad', 'text'), fld('inst', 'Kurum', 'text'), fld('score', 'Sonuç puanı', 'number'), fld('rank', 'Sonuç sıralama', 'number')] }),
+  act({ id: 'shopping', name: 'Alışveriş', emoji: '🛍️', color: '#059669', usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60, 90, 120], usesCost: true, usesPlace: true, category: 'Alışveriş', fields: [fld('what', 'Ne aldım', 'text')] }),
+  act({ id: 'food', ...FOOD }),
+  act({ id: 'coffee', name: 'Kahve', emoji: '☕', color: '#92400e', usesDuration: false, usesCost: true, usesPlace: true, category: 'Kafe', fields: [fld('drink', 'İçecek', 'text')] }),
+  // Arşiv türleri
+  itm({ id: 'i_book', name: 'Kitap', emoji: '📚', color: '#d97706', acquire: true, shelf: true, fields: [fld('author', 'Yazar', 'text'), fld('genre', 'Tür', 'text'), fld('publisher', 'Yayınevi', 'text'), fld('year', 'Yıl', 'number'), fld('printYear', 'Baskı yılı', 'number'), fld('printNo', 'Baskı sayısı', 'number'), fld('pages', 'Sayfa sayısı', 'number', { unit: 'sayfa' }), fld('rating', 'Puanım', 'rating')] }),
+  itm({ id: 'i_magazine', name: 'Dergi', emoji: '📰', color: '#0d9488', instant: true, defaultStatus: 'done', fields: [fld('issue', 'Sayı', 'number'), fld('year', 'Yıl', 'number'), fld('publisher', 'Yayınevi', 'text'), fld('pages', 'Sayfa sayısı', 'number', { unit: 'sayfa' })] }),
+  itm({ id: 'i_newspaper', ...NEWSPAPER }),
+  itm({ id: 'i_cleats', ...CLEATS }),
+  itm({ id: 'i_series', ...SERIES }),
+  itm({ id: 'i_film', ...FILM_ITEM }),
+  itm({ id: 'i_clothes', ...CLOTHES }),
+  itm({ id: 'i_ps5', name: 'PS5 oyunu', emoji: '🕹️', color: '#1d4ed8', category: 'Eğlence', acquire: true, fields: GAME_FIELDS() }),
+  itm({ id: 'i_toothbrush', name: 'Diş fırçası', emoji: '🪥', color: '#0891b2', replaceDays: 180, fields: [fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text'), fld('kind', 'Tür', 'choice', opts('Manuel', 'Elektrikli'))] }),
+  itm({ id: 'i_brushhead', name: 'Fırça başlığı', emoji: '🔩', color: '#0e7490', replaceDays: 180, fields: [fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text')] }),
+  itm({ id: 'i_pc', name: 'PC oyunu', emoji: '💻', color: '#334155', category: 'Eğlence', acquire: true, fields: GAME_FIELDS() }),
+];
+// Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
+const RETIRED_TYPES = ['cinema', 'watch'];
+const SEED_VERSION = 31;
+const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
+const DEFAULT_HABITS = [
+  { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
+  { id: 'water', name: 'Su (bardak)', emoji: '💧', color: '#2563eb', target: 8 },
+  { id: 'vitamin', name: 'Vitamin / ilaç', emoji: '💊', color: '#db2777', target: 1 },
+  { id: 'walk', name: 'Yürüyüş', emoji: '🚶', color: '#16a34a', target: 1 },
+];
+const EXPENSE_CATS = ['Spor', 'Eğlence', 'Yemek', 'Kafe', 'Market', 'Ulaşım', 'Seyahat', 'Kişisel bakım', 'Sağlık', 'Fatura', 'Kira', 'Alışveriş', 'Eğitim', 'Diğer'];
+const INCOME_CATS = ['Maaş', 'Ek gelir', 'Satış', 'Hediye', 'İade', 'Diğer'];
+const COLORS = ['#dc2626', '#ea580c', '#d97706', '#ca8a04', '#65a30d', '#16a34a', '#059669', '#0d9488', '#0891b2', '#0284c7', '#2563eb', '#4f46e5', '#7c3aed', '#9333ea', '#db2777', '#be123c', '#92400e', '#475569'];
+const EMOJIS = ['⭐', '😴', '🛏️', '📚', '📖', '⚽', '🏀', '🎾', '🏐', '🏃', '🚶', '🚴', '🏊', '🏋️', '🧘', '⛰️', '🏕️', '🎣', '🍿', '🎬', '📺', '🎮', '🎵', '🎸', '🎤', '🎭', '🎟️', '🖼️', '✈️', '🚗', '🚌', '🚆', '⛴️', '🧳', '🏖️', '💈', '✂️', '🪥', '🚿', '🧴', '🍽️', '☕', '🍺', '🍷', '🍰', '🛒', '🛍️', '💳', '🎁', '🏠', '🔧', '🎨', '📷', '💻', '💼', '🎓', '✏️', '🏥', '💊', '❤️', '💧', '🌱', '🐾', '👨‍👩‍👧', '📞', '🙏', '🕌', '🧹', '🧺', '🔥', '✅'];
+
+// ---------- Veri deposu ----------
+// Bulutta (claude db) her koleksiyon kişinin gizli alanında: data/users/<id>/lifezone/<koleksiyon>/<belge>.
+// Bulut yoksa (önizleme vb.) tarayıcı belleğine yazar.
+const COLLECTIONS = ['types', 'activities', 'places', 'money', 'habits', 'days', 'items', 'meta', 'cats', 'accounts'];
+const LOCAL_KEY = 'lifezone.local.v1';
+const Store = {
+  mode: 'loading', // loading | cloud | local
+  data: Object.fromEntries(COLLECTIONS.map((c) => [c, new Map()])),
+  loaded: new Set(),
+  slow: false,
+  error: null,
+  root: null,
+  chains: new Map(),
+  listeners: new Set(),
+  seededThisVisit: false,
+
+  version: 0,
+  emit() { this.version++; this.listeners.forEach((f) => f()); },
+  list(c) { return Array.from(this.data[c].values()); },
+  get(c, id) { return id ? this.data[c].get(id) || null : null; },
+  get ready() { return this.mode === 'local' || COLLECTIONS.every((c) => this.loaded.has(c)); },
+
+  async init() {
+    if (window.LZ_CONFIG && window.supabase) return this.initSupa();
+    let db = null, uid = null;
+    try {
+      if (window.claude && window.claude.use) {
+        const [d, u] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
+        db = d;
+        uid = u ? await u.id() : null;
+      }
+    } catch (e) { db = null; }
+
+    if (db && uid) {
+      this.mode = 'cloud';
+      this.root = db.doc(`data/users/${uid}/lifezone`);
+      const timer = setTimeout(() => { if (!this.ready) { this.slow = true; this.emit(); } }, 10000);
+      for (const c of COLLECTIONS) {
+        this.root.collection(c).onSnapshot((snap) => {
+          const m = new Map();
+          for (const d of snap.docs) m.set(d.id, { id: d.id, ...d.data() });
+          this.data[c] = m;
+          if (!snap.metadata.fromCache) this.loaded.add(c);
+          if (this.ready) { clearTimeout(timer); this.slow = false; this.maybeSeed(); }
+          this.emit();
+        }, (e) => { this.error = e.code; this.loaded.add(c); this.emit(); });
+      }
+    } else {
+      this.mode = 'local';
+      try {
+        const raw = JSON.parse(localStorage.getItem(LOCAL_KEY) || '{}');
+        for (const c of COLLECTIONS) for (const o of raw[c] || []) this.data[c].set(o.id, o);
+      } catch (e) { /* boş başla */ }
+      this.maybeSeed();
+    }
+    this.emit();
+  },
+
+  maybeSeed() {
+    if (this.seededThisVisit) return;
+    this.seededThisVisit = true;
+    if (this.data.habits.size === 0) DEFAULT_HABITS.forEach((h, i) => this.save('habits', { ...h, order: i }));
+    const meta = this.get('meta', 'seed');
+    const v = meta ? meta.v || 1 : 1;
+    if (this.data.types.size === 0) DEFAULT_TYPES.forEach((t, i) => this.save('types', { ...t, order: i }));
+    else if (v < 2) migrateTypes();
+    if (v < 3) seedMoney();
+    if (v < 4) {
+      // Uyku: başlangıç + süre; kalite alanı istenmedi (eski değerler kayıtlarda saklı kalır).
+      const sl = this.get('types', 'sleep');
+      if (sl) this.save('types', { ...sl, usesDuration: true, durationInput: true, defaultDur: 480, quick: [360, 420, 450, 480, 510, 540], fields: (sl.fields || []).filter((f) => f.id !== 'quality') });
+    }
+    if (v < 5 && v > 0 && !this.get('types', 'brush') && this.data.types.size > 0) {
+      const def = DEFAULT_TYPES.find((t) => t.id === 'brush');
+      const sh = this.get('types', 'shower');
+      this.save('types', { ...def, order: sh ? (sh.order ?? 1) + 0.5 : 2 });
+    }
+    if (v < 6 && v > 0) {
+      // Diş: fırça ve başlık arşiv türleri, diş fırçalamaya Fırça/Başlık alanları; rutin bağı kalkar.
+      for (const id of ['i_toothbrush', 'i_brushhead']) if (!this.get('types', id)) {
+        const def = DEFAULT_TYPES.find((t) => t.id === id);
+        this.save('types', { ...def, order: DEFAULT_TYPES.indexOf(def) });
+      }
+      const br = this.get('types', 'brush');
+      if (br) {
+        const fl = [...(br.fields || [])];
+        for (const f of BRUSH_FIELDS()) if (!fl.some((x) => x.id === f.id)) fl.push(f);
+        const { habitId, ...rest } = br;
+        this.save('types', { ...rest, fields: fl });
+      }
+    }
+    if (v < 7 && v > 0) {
+      // Duş: başlangıç + süre ↔ bitiş.
+      const sh = this.get('types', 'shower');
+      if (sh && !sh.durationInput) this.save('types', { ...sh, usesDuration: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30] });
+    }
+    if (v < 8 && v > 0) {
+      // Cinsel aktivite: başlangıç + süre ↔ bitiş, korunma (Var/Yok).
+      const it = this.get('types', 'intimacy');
+      if (it && !it.durationInput) {
+        const fl = (it.fields || []).some((f) => f.id === 'protection') ? it.fields : [...(it.fields || []), fld('protection', 'Korunma', 'choice', opts('Var', 'Yok'))];
+        this.save('types', { ...it, usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60], fields: fl });
+      }
+    }
+    if (v < 9 && v > 0) {
+      const hc = this.get('types', 'haircut');
+      if (hc && !hc.durationInput) {
+        const keep = (hc.fields || []).filter((f) => !HAIRCUT.fields.some((x) => x.id === f.id));
+        this.save('types', { ...hc, ...HAIRCUT, name: hc.name, emoji: hc.emoji, color: hc.color, fields: [...HAIRCUT.fields, ...keep] });
+      }
+    }
+    if (v < 10 && v > 0) {
+      const fb = this.get('types', 'football');
+      if (fb && !fb.durationInput) {
+        const keep = (fb.fields || []).filter((f) => !FOOTBALL.fields.some((x) => x.id === f.id));
+        this.save('types', { ...fb, ...FOOTBALL, name: fb.name === 'Halısaha' ? FOOTBALL.name : fb.name, emoji: fb.emoji, color: fb.color, fields: [...FOOTBALL.fields, ...keep] });
+      }
+    }
+    if (v < 11 && v > 0) {
+      // Spor salonu listeden kalkar (kayıtları durur); krampon arşiv türü + futbola Krampon alanı; gazeteye Tarih.
+      const gym = this.get('types', 'gym');
+      if (gym && !gym.archived) this.save('types', { ...gym, archived: true });
+      if (!this.get('types', 'i_cleats')) { const def = DEFAULT_TYPES.find((t) => t.id === 'i_cleats'); this.save('types', { ...def, order: DEFAULT_TYPES.indexOf(def) }); }
+      const fb = this.get('types', 'football');
+      if (fb && !(fb.fields || []).some((f) => f.id === 'boots')) {
+        const fl = [...(fb.fields || [])], at = fl.findIndex((f) => f.id === 'result') + 1;
+        fl.splice(at, 0, fld('boots', 'Krampon', 'item', { itemTypes: ['i_cleats'] }));
+        this.save('types', { ...fb, fields: fl });
+      }
+      const np = this.get('types', 'i_newspaper');
+      if (np && !(np.fields || []).some((f) => f.id === 'pubDate')) this.save('types', { ...np, defaultStatus: 'done', fields: [NEWSPAPER.fields[0], ...(np.fields || [])] });
+    }
+    if (v < 12 && v > 0 && !this.get('types', 'transport')) {
+      const tr = this.get('types', 'travel'), def = DEFAULT_TYPES.find((t) => t.id === 'transport');
+      this.save('types', { ...def, order: tr ? (tr.order ?? 10) - 0.5 : 10 });
+    }
+    if (v < 13 && v > 0) {
+      // Dergi ve gazete alındığı an okunmuş sayılır: durum seçimi yok, hepsi "Bitti".
+      for (const id of ['i_magazine', 'i_newspaper']) {
+        const t = this.get('types', id);
+        if (t && !t.instant) this.save('types', { ...t, instant: true, defaultStatus: 'done' });
+      }
+      for (const it of this.list('items')) if ((it.typeId === 'i_magazine' || it.typeId === 'i_newspaper') && it.status !== 'done')
+        this.save('items', { ...it, status: 'done', finishedAt: it.finishedAt || (it.buy && it.buy.date) || it.createdAt || Date.now() });
+    }
+    if (v < 14 && v > 0) {
+      // Gazete ve dergi: Gider › Eğlence altında kendi alt kategorileri; eski "Kitap ve Oyun" kayıtları taşınır.
+      const ent = catId(false, 'Eğlence');
+      if (this.get('cats', ent)) {
+        const n = M.subs(ent).length;
+        ['Gazete', 'Dergi'].forEach((sn, j) => { if (!this.get('cats', catId(false, 'Eğlence', sn))) this.save('cats', { id: catId(false, 'Eğlence', sn), name: sn, income: false, parentId: ent, order: n + j }); });
+        const old = catId(false, 'Kitap ve Oyun');
+        for (const [tid, sn] of [['i_newspaper', 'Gazete'], ['i_magazine', 'Dergi']]) {
+          const nid = catId(false, 'Eğlence', sn), t = this.get('types', tid);
+          if (t && t.catId === old) { const { catId: _c, ...rest } = t; this.save('types', rest); }
+          for (const it of this.list('items')) if (it.typeId === tid && it.buy && (!it.buy.catId || it.buy.catId === old || /kitap ve oyun/i.test(it.buy.category || '')))
+            this.save('items', { ...it, buy: { ...it.buy, catId: nid, category: M.path(nid) } });
+        }
+      }
+    }
+    if (v < 15 && v > 0) {
+      // Kitap: Gider › Eğitim › Kitap; eski "Kitap ve Oyun" kitap alışları taşınır.
+      const edu = catId(false, 'Eğitim'), nid = catId(false, 'Eğitim', 'Kitap'), old = catId(false, 'Kitap ve Oyun');
+      if (this.get('cats', edu)) {
+        if (!this.get('cats', nid)) this.save('cats', { id: nid, name: 'Kitap', income: false, parentId: edu, order: M.subs(edu).length });
+        const t = this.get('types', 'i_book');
+        if (t && t.catId === old) { const { catId: _c, ...rest } = t; this.save('types', rest); }
+        for (const it of this.list('items')) if (it.typeId === 'i_book' && it.buy && (!it.buy.catId || it.buy.catId === old || /kitap ve oyun/i.test(it.buy.category || '')))
+          this.save('items', { ...it, buy: { ...it.buy, catId: nid, category: M.path(nid) } });
+      }
+    }
+    if (v < 16 && v > 0) {
+      const br = this.get('types', 'book');
+      if (br && !br.progress) this.save('types', { ...br, ...BOOK_READ, name: br.name, emoji: br.emoji, color: br.color, fields: br.fields });
+      const ib = this.get('types', 'i_book');
+      if (ib && !ib.acquire) this.save('types', { ...ib, acquire: true, shelf: true });
+    }
+    if (v < 17 && v > 0) {
+      // Dizi: sezonlu/sıralı bölüm düzeni, yeni platform listesi; izleme kaydı süreli, sıradaki bölüm kendiliğinden.
+      const is = this.get('types', 'i_series');
+      if (is && !is.episodic) {
+        const keep = (is.fields || []).filter((f) => !SERIES.fields.some((x) => x.id === f.id) && f.id !== 'seasons');
+        this.save('types', { ...is, ...SERIES, name: is.name, emoji: is.emoji, color: is.color, fields: [...SERIES.fields, ...keep] });
+      }
+      for (const it of this.list('items')) if (it.typeId === 'i_series' && !(it.values && it.values.numbering)) {
+        const vals = { ...(it.values || {}), numbering: 'Sezon ve bölüm' };
+        const seasons = vals.seasons === 1 && typeof vals.episodes === 'number' ? [vals.episodes] : it.seasons || [];
+        if (vals.platform && !SERIES_PLATFORMS.includes(vals.platform)) vals.platform = vals.platform === 'Prime Video' ? 'Amazon Prime Video' : vals.platform === 'BluTV' ? 'HBO Max' : 'Diğer';
+        delete vals.seasons; delete vals.episodes;
+        this.save('items', { ...it, values: vals, seasons });
+      }
+      const sw = this.get('types', 'series_watch');
+      if (sw && !sw.episodes) {
+        const keep = (sw.fields || []).filter((f) => !SERIES_WATCH.fields.some((x) => x.id === f.id));
+        this.save('types', { ...sw, ...SERIES_WATCH, name: sw.name, emoji: sw.emoji, color: sw.color, fields: [...SERIES_WATCH.fields, ...keep] });
+      }
+    }
+    if (v < 18 && v > 0) {
+      // Dizi izleme: yer (evde, arkadaşta…), son izlemeden kendiliğinden gelir.
+      const sw = this.get('types', 'series_watch');
+      if (sw && !sw.usesPlace) this.save('types', { ...sw, usesPlace: true, repeatLast: true });
+    }
+    if (v < 19 && v > 0) {
+      // Film: süreli, vizyon tarihi tarih alanı, yeni platform listesi; yer/bilet yalnızca Sinema'da.
+      const fm = this.get('types', 'film');
+      if (fm && !fm.placeIf) {
+        const keep = (fm.fields || []).filter((f) => !FILM.fields.some((x) => x.id === f.id));
+        this.save('types', { ...fm, ...FILM, name: fm.name, emoji: fm.emoji, color: fm.color, fields: [...FILM.fields, ...keep] });
+      }
+      const PL = { 'Prime Video': 'Amazon Prime Video', BluTV: 'HBO Max' };
+      for (const a of this.list('activities')) if (a.typeId === 'film' && a.values) {
+        const vals = { ...a.values }; let note = a.note || '', ch = false;
+        if (typeof vals.release === 'string') {
+          const t = parseDateText(vals.release);
+          if (Number.isFinite(t)) vals.release = t; else { note = (note ? note + '\n' : '') + 'Vizyon: ' + vals.release; delete vals.release; }
+          ch = true;
+        }
+        if (PL[vals.platform]) { vals.platform = PL[vals.platform]; ch = true; }
+        if (ch) this.save('activities', { ...a, values: vals, note });
+      }
+    }
+    if (v < 20 && v > 0) {
+      // Oyunlar: çıkış tarihi tarih alanı; satın aldım/hediye/ücretsiz; gider Kitap ve Oyun › PS5 Oyunu / PC Oyunu.
+      const main = catId(false, 'Kitap ve Oyun');
+      for (const [tid, sn] of [['i_ps5', 'PS5 Oyunu'], ['i_pc', 'PC Oyunu']]) {
+        const t = this.get('types', tid);
+        if (t && !t.acquire) this.save('types', { ...t, acquire: true, fields: (t.fields || []).map((f) => (f.id === 'release' ? { ...f, kind: 'date' } : f)) });
+        const nid = catId(false, 'Kitap ve Oyun', sn);
+        if (this.get('cats', main) && !this.get('cats', nid)) this.save('cats', { id: nid, name: sn, income: false, parentId: main, order: M.subs(main).length });
+        for (const it of this.list('items')) if (it.typeId === tid) {
+          const vals = { ...(it.values || {}) }; let note = it.note || '', ch = false;
+          if (typeof vals.release === 'string') {
+            const tm = parseDateText(vals.release);
+            if (Number.isFinite(tm)) vals.release = tm; else { note = (note ? note + '\n' : '') + 'Çıkış: ' + vals.release; delete vals.release; }
+            ch = true;
+          }
+          let buy = it.buy;
+          if (buy && this.get('cats', nid) && (!buy.catId || buy.catId === main)) { buy = { ...buy, catId: nid, category: M.path(nid) }; ch = true; }
+          if (ch) this.save('items', { ...it, values: vals, note, buy });
+        }
+      }
+    }
+    if (v < 21 && v > 0) {
+      // Tiyatro: süreli, tür listeden; satın alma yeri/tarihi her zaman. Eski yazıyla girilmiş tür listede yoksa korunur (Diğer + not).
+      const th = this.get('types', 'theatre');
+      if (th && !th.ticketAlways) this.save('types', { ...th, ...THEATRE, name: th.name, emoji: th.emoji, color: th.color });
+      const ok = THEATRE.fields[1].options;
+      for (const a of this.list('activities')) if (a.typeId === 'theatre' && a.values && a.values.genre && !ok.includes(a.values.genre)) {
+        const hit = ok.find((o) => o.toLocaleLowerCase(TR) === String(a.values.genre).toLocaleLowerCase(TR));
+        this.save('activities', hit ? { ...a, values: { ...a.values, genre: hit } } : { ...a, values: { ...a.values, genre: 'Diğer' }, note: (a.note ? a.note + '\n' : '') + 'Tür: ' + a.values.genre });
+      }
+    }
+    if (v < 22 && v > 0) {
+      // Konser: süreli, satın alma hep açık; gider Eğlence › Konser Bileti (eski "Eğlence" konser giderleri taşınır).
+      const co = this.get('types', 'concert');
+      if (co && !co.ticketAlways) this.save('types', { ...co, ...CONCERT, name: co.name, emoji: co.emoji, color: co.color });
+      const ent = catId(false, 'Eğlence'), nid = catId(false, 'Eğlence', 'Konser Bileti');
+      if (this.get('cats', ent)) {
+        if (!this.get('cats', nid)) this.save('cats', { id: nid, name: 'Konser Bileti', income: false, parentId: ent, order: M.subs(ent).length });
+        for (const a of this.list('activities')) if (a.typeId === 'concert' && a.cost && !a.cost.income && (!a.cost.catId || a.cost.catId === ent))
+          this.save('activities', { ...a, cost: { ...a.cost, catId: nid, category: M.path(nid) } });
+      }
+    }
+    if (v < 23 && v > 0) {
+      // Spor müsabakası: stadyumda / evde TV; eski kayıtlar stadyumda izlenmiş sayılır.
+      const mt = this.get('types', 'match');
+      if (mt && !mt.catBy) {
+        const keep = (mt.fields || []).filter((f) => !MATCH.fields.some((x) => x.id === f.id));
+        this.save('types', { ...mt, ...MATCH, name: mt.name, emoji: mt.emoji, color: mt.color, fields: [...MATCH.fields, ...keep] });
+      }
+      for (const a of this.list('activities')) if (a.typeId === 'match' && !(a.values && a.values.where)) this.save('activities', { ...a, values: { ...(a.values || {}), where: STADIUM } });
+    }
+    if (v < 24 && v > 0) {
+      // Seyahat: özel araç seçeneği; bilet (koltuk, numara) hep açık, özel araçta gizli. Eski "Araba" → Özel araç, "Gemi" → Gemi / Feribot.
+      const tv = this.get('types', 'travel');
+      if (tv && !tv.ticketUnless) {
+        const keep = (tv.fields || []).filter((f) => !TRAVEL.fields.some((x) => x.id === f.id));
+        this.save('types', { ...tv, ...TRAVEL, name: tv.name, emoji: tv.emoji, color: tv.color, usesPlace: !!this.list('activities').some((a) => a.typeId === 'travel' && a.placeId), fields: [...TRAVEL.fields, ...keep] });
+      }
+      const RN = { Araba: OWN_CAR, Gemi: 'Gemi / Feribot' };
+      for (const a of this.list('activities')) if (a.typeId === 'travel' && a.values && RN[a.values.by]) this.save('activities', { ...a, values: { ...a.values, by: RN[a.values.by] } });
+    }
+    if (v < 25 && v > 0) {
+      const hp = this.get('types', 'hospital');
+      if (hp && !(hp.fields || []).some((f) => f.id === 'instType')) {
+        const keep = (hp.fields || []).filter((f) => !HOSPITAL.fields.some((x) => x.id === f.id));
+        this.save('types', { ...hp, fields: [...HOSPITAL.fields, ...keep] });
+      }
+    }
+    if (v < 26 && v > 0) for (const id of ['education', 'exam']) {
+      const t = this.get('types', id), def = DEFAULT_TYPES.find((x) => x.id === id);
+      if (t && !t.placeLabel) this.save('types', { ...t, durationInput: true, defaultDur: def.defaultDur, quick: def.quick, placeLabel: def.placeLabel });
+    }
+    if (v < 27 && v > 0 && !this.get('types', 'measure')) {
+      const hp = this.get('types', 'hospital'), def = DEFAULT_TYPES.find((t) => t.id === 'measure');
+      this.save('types', { ...def, order: hp ? (hp.order ?? 20) - 0.5 : 20 });
+    }
+    if (v < 28 && v > 0) {
+      // + ekranı düzeni: varsayılan süreler (dizi 1 sa, sınav 1 sa, seyahat 1 sa, hastane 10 dk, alışveriş 30 dk), yemekte öğün.
+      const upd = (id, patch) => { const t = this.get('types', id); if (t) this.save('types', { ...t, ...patch }); };
+      upd('haircut', { quick: HAIRCUT.quick, titleBy: 'what', titleSuffix: ' tıraşı' }); upd('series_watch', { defaultDur: 60 }); upd('exam', { defaultDur: 60 });
+      upd('travel', { usesDuration: true, durationInput: true, defaultDur: 60, quick: TRAVEL.quick });
+      upd('hospital', { usesDuration: true, durationInput: true, defaultDur: 10, quick: HOSPITAL.quick });
+      upd('shopping', { usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60, 90, 120] });
+      const fd = this.get('types', 'food');
+      if (fd && !fd.titleBy) this.save('types', { ...fd, name: fd.name === 'Yemek / restoran' ? 'Yemek' : fd.name, usesDuration: true, durationInput: true, defaultDur: 30, quick: FOOD.quick, titleBy: 'meal', fields: [FOOD.fields[0], ...(fd.fields || []).filter((f) => f.id !== 'meal')] });
+    }
+    if (v < 29 && v > 0 && !this.get('types', 'i_clothes')) { const def = DEFAULT_TYPES.find((t) => t.id === 'i_clothes'); this.save('types', { ...def, order: DEFAULT_TYPES.indexOf(def) }); }
+    if (v < 30 && v > 0) {
+      // Film arşivi: film adı, yılı ve vizyon tarihi artık arşivdeki filmde; izleme kaydı filmi arşivden seçer.
+      if (!this.get('types', 'i_film')) { const def = DEFAULT_TYPES.find((t) => t.id === 'i_film'); const si = this.get('types', 'i_series'); this.save('types', { ...def, order: si ? (si.order ?? 40) + 0.5 : 40 }); }
+      const fm = this.get('types', 'film');
+      if (fm && !(fm.fields || []).some((f) => f.id === 'film')) {
+        const keep = (fm.fields || []).filter((f) => !['name', 'year', 'release', 'platform', 'rating'].includes(f.id));
+        this.save('types', { ...fm, fields: [...FILM.fields, ...keep] });
+      }
+      {
+        const byName = new Map();
+        for (const it of this.list('items')) if (it.typeId === 'i_film') byName.set((it.title || '').trim().toLocaleLowerCase(TR), it);
+        for (const a of this.list('activities').sort((x, y) => x.start - y.start)) if (a.typeId === 'film' && a.values && typeof a.values.name === 'string' && a.values.name.trim()) {
+          const { name, year, release, ...rest } = a.values, key = name.trim().toLocaleLowerCase(TR);
+          let it = byName.get(key);
+          if (!it) {
+            const vals = {}; if (typeof year === 'number') vals.year = year; if (typeof release === 'number') vals.release = release;
+            const id = this.save('items', { typeId: 'i_film', title: name.trim(), status: 'done', values: vals, seasons: [], note: '', buy: null, finishedAt: a.start, createdAt: a.createdAt || a.start });
+            it = this.get('items', id); byName.set(key, it);
+          } else if ((typeof year === 'number' && it.values.year == null) || (typeof release === 'number' && it.values.release == null)) {
+            const vals = { ...it.values }; if (vals.year == null && typeof year === 'number') vals.year = year; if (vals.release == null && typeof release === 'number') vals.release = release;
+            this.save('items', { ...it, values: vals }); it = this.get('items', it.id); byName.set(key, it);
+          }
+          this.save('activities', { ...a, values: { ...rest, film: it.id } });
+        }
+      }
+    }
+    if (v < 31 && v > 0 && !this.get('types', 'visit')) {
+      // Geçmiş ziyaretler: fotoğraflara bakarak nerede ne zaman bulunduğunu elle ekleme.
+      const tr = this.get('types', 'travel'), def = DEFAULT_TYPES.find((t) => t.id === 'visit');
+      this.save('types', { ...def, order: tr ? (tr.order ?? 10) + 0.5 : 10 });
+    }
+    if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
+  },
+
+  persistLocal() {
+    try {
+      const out = {};
+      for (const c of COLLECTIONS) out[c] = this.list(c);
+      localStorage.setItem(LOCAL_KEY, JSON.stringify(out));
+    } catch (e) { /* depolama kapalı */ }
+  },
+
+  /** Belgeye yazar (aynı belgeye yazımlar sırayla gider). */
+  save(c, obj) {
+    const id = obj.id || newId();
+    const body = JSON.parse(JSON.stringify({ ...obj, updatedAt: Date.now() }));
+    delete body.id;
+    this.data[c].set(id, { id, ...body });
+    this.emit();
+    if (this.sb) this.supaWrite(c, id, body);
+    else if (this.mode === 'cloud') this.enqueue(c, id, (ref) => ref.set(body));
+    else this.persistLocal();
+    return id;
+  },
+
+  remove(c, id) {
+    this.data[c].delete(id);
+    this.emit();
+    if (this.sb) this.supaWrite(c, id, null);
+    else if (this.mode === 'cloud') this.enqueue(c, id, (ref) => ref.delete());
+    else this.persistLocal();
+  },
+
+  enqueue(c, id, op) {
+    const key = c + '/' + id;
+    const prev = this.chains.get(key) || Promise.resolve();
+    const next = prev.then(async () => {
+      const ref = this.root.collection(c).doc(id);
+      try { await op(ref); }
+      catch (e) {
+        if (e && e.code === 'unavailable') {
+          await new Promise((r) => setTimeout(r, 600 + Math.random() * 900));
+          try { await op(ref); return; } catch (e2) { e = e2; }
+        }
+        toast(e && e.code === 'quota_exceeded' ? 'Depolama dolu, kayıt yazılamadı.' : 'Kayıt kaydedilemedi, bağlantını kontrol et.');
+      }
+    });
+    this.chains.set(key, next);
+  },
+};
+
+/** Eski sürümden gelen türleri yeni şablonlarla buluşturur; kullanıcının kayıtlarını bozmaz. */
+function migrateTypes() {
+  const used = new Set(Store.list('activities').map((a) => a.typeId));
+  DEFAULT_TYPES.forEach((def, i) => {
+    const cur = Store.get('types', def.id);
+    if (!cur) { Store.save('types', { ...def, order: 100 + i }); return; }
+    if (!used.has(def.id)) { Store.save('types', { ...def, order: cur.order ?? i, color: cur.color, emoji: cur.emoji, archived: cur.archived }); return; }
+    // Kullanılmış tür: alanlarını silme, yalnızca eksik alanları ve yeni seçenekleri ekle.
+    const have = new Set((cur.fields || []).map((f) => f.id));
+    Store.save('types', { ...cur, mode: cur.mode || def.mode, usesTicket: cur.usesTicket || def.usesTicket, fields: [...(cur.fields || []), ...def.fields.filter((f) => !have.has(f.id))] });
+  });
+  for (const id of RETIRED_TYPES) {
+    const t = Store.get('types', id);
+    if (t && !used.has(id) && !t.archived) Store.save('types', { ...t, archived: true });
+  }
+  // Ortak türleri yeni sıraya diz.
+  const order = DEFAULT_TYPES.map((t) => t.id);
+  Store.list('types').forEach((t) => {
+    const i = order.indexOf(t.id);
+    const o = i >= 0 ? i : 50 + (t.order ?? 0);
+    if (t.order !== o) Store.save('types', { ...Store.get('types', t.id), order: o });
+  });
+}
+
+function useStore() {
+  const [, setV] = useState(0);
+  const seen = Store.version;
+  useEffect(() => {
+    const f = () => setV((v) => v + 1);
+    Store.listeners.add(f);
+    // Abone olmadan önce gelen değişikliği kaçırma.
+    if (Store.version !== seen) f();
+    return () => Store.listeners.delete(f);
+  }, []);
+}
+
+// ---------- Türetilmiş veriler ----------
+const Q = {
+  types: (all = false) => Store.list('types').filter((t) => t.mode !== 'item' && (all || !t.archived)).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+  itemTypes: (all = false) => Store.list('types').filter((t) => t.mode === 'item' && (all || !t.archived)).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+  items: () => Store.list('items').sort((a, b) => (b.buy && b.buy.date || b.createdAt || 0) - (a.buy && a.buy.date || a.createdAt || 0)),
+  /** Planlı mı? (zamanı henüz gelmemiş kayıt: bilet alınmış sinema, randevu…) */
+  planned: (a) => a.start > Date.now(),
+  /** Bu arşiv öğesini kullanan aktiviteler (ör. bir kitabın okuma kayıtları). */
+  itemUses(itemId) {
+    return Q.activities().filter((a) => {
+      const t = Store.get('types', a.typeId);
+      return t && (t.fields || []).some((f) => f.kind === 'item' && a.values && a.values[f.id] === itemId);
+    });
+  },
+  habits: (all = false) => Store.list('habits').filter((h) => all || !h.archived).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+  /** Tarihi belli kayıtlar (takvim, akış, istatistik). Tarihi belirsiz ziyaretler (approx) burada yok. */
+  activities: () => Store.list('activities').filter((a) => !a.approx).sort((a, b) => b.start - a.start),
+  /** Tarihi belirsiz olanlar dahil hepsi (harita, mekân özeti). */
+  allActivities: () => Store.list('activities').sort((a, b) => b.start - a.start),
+  approxActivities: () => Store.list('activities').filter((a) => a.approx).sort((a, b) => b.start - a.start),
+  places: () => Store.list('places').sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0)),
+  /** Öğe ne zamandan beri kullanılıyor: başlama, yoksa satın alma, yoksa ekleme tarihi. */
+  itemSince: (it) => (it && (it.startedAt || (it.buy && it.buy.date) || it.gotAt || it.createdAt)) || null,
+  /** Arşive girdiği an: satın alma, hediye/ücretsiz edinme ya da ekleme tarihi. */
+  itemGot: (it) => (it.buy && it.buy.date) || it.gotAt || it.createdAt,
+  /** Kitap ilerlemesi: kullanım kayıtlarındaki okunan sayfaların toplamı / sayfa sayısı. exceptId: düzenlenen kayıt. */
+  progress(it, exceptId) {
+    const total = it && it.values && typeof it.values.pages === 'number' ? it.values.pages : 0;
+    let read = 0;
+    for (const a of Q.itemUses(it.id)) {
+      if (a.id === exceptId || Q.planned(a)) continue;
+      const t = Store.get('types', a.typeId);
+      if (t && t.progress && a.values && typeof a.values[t.progress[1]] === 'number') read += a.values[t.progress[1]];
+    }
+    return { read, total, pct: total ? Math.min(100, Math.round((read / total) * 100)) : null };
+  },
+  /** Dizi ilerlemesi: izlenen bölümler, sezon sezon yüzde, sıradaki bölüm. extra: kaydedilmemiş kayıt. */
+  series(it, exceptId, extra) {
+    const flat = isFlat(it);
+    const seasons = flat ? [typeof (it.values || {}).episodes === 'number' ? it.values.episodes : 0] : (it.seasons || []).map((n) => n || 0);
+    const seen = new Map(), plat = {};
+    const uses = Q.itemUses(it.id).filter((a) => a.id !== exceptId && !Q.planned(a) && Store.get('types', a.typeId)?.episodes);
+    if (extra) uses.push(extra);
+    for (const a of uses) {
+      const ks = epKeys(a, it);
+      for (const k of ks) { const p = seen.get(k); if (!p || a.start < p.start) seen.set(k, a); }
+      const pf = a.values && a.values.platform; if (pf && ks.length) plat[pf] = (plat[pf] || 0) + ks.length;
+    }
+    const total = seasons.reduce((t, n) => t + n, 0);
+    const inSeason = (s) => [...seen.keys()].filter((k) => +k.split(':')[0] === s && +k.split(':')[1] >= 1 && (!seasons[flat ? 0 : s - 1] || +k.split(':')[1] <= seasons[flat ? 0 : s - 1])).length;
+    const counted = flat ? inSeason(0) : seasons.reduce((t, n, i) => t + inSeason(i + 1), 0);
+    let last = null;
+    for (const k of seen.keys()) { const [s, e] = k.split(':').map(Number); if (!last || s > last.s || (s === last.s && e > last.e)) last = { s, e }; }
+    let next;
+    if (!last) next = { s: flat ? 0 : 1, e: 1 };
+    else if (!flat && seasons[last.s - 1] && last.e >= seasons[last.s - 1]) next = last.s < seasons.length ? { s: last.s + 1, e: 1 } : null;
+    else if (flat && seasons[0] && last.e >= seasons[0]) next = null;
+    else next = { s: last.s, e: last.e + 1 };
+    const maxS = Math.max(seasons.length, ...[...seen.keys()].map((k) => +k.split(':')[0]));
+    const list = flat ? [{ n: 0, total: seasons[0], watched: inSeason(0) }] : Array.from({ length: maxS }, (_, i) => ({ n: i + 1, total: seasons[i] || 0, watched: inSeason(i + 1) }));
+    for (const x of list) x.pct = x.total ? Math.min(100, Math.round((x.watched / x.total) * 100)) : null;
+    return { flat, seasons: list, seen, plat, total, watched: seen.size, pct: total ? Math.min(100, Math.round((counted / total) * 100)) : null, next, last };
+  },
+  itemAgeDays: (it) => { const s = Q.itemSince(it); return s ? Math.floor((Date.now() - s) / 86400000) : 0; },
+  /** Değiştirme süresi dolmuş, hâlâ kullanılan öğeler (ör. 6 ayı geçen diş fırçası). */
+  wornItems() {
+    return Store.list('items').filter((it) => {
+      const t = Store.get('types', it.typeId);
+      return t && t.replaceDays && it.status === 'active' && Q.itemAgeDays(it) >= t.replaceDays;
+    });
+  },
+  habitCount(habitId, d) { const day = Store.get('days', dayKey(d)); return (day && day.counts && day.counts[habitId]) || 0; },
+  title(a) {
+    if (a.title) return a.title;
+    const t = Store.get('types', a.typeId);
+    if (t) {
+      if (t.titleBy && a.values && a.values[t.titleBy]) { const tx = (t.fields || []).find((x) => x.kind === 'text'), tv = tx && a.values[tx.id]; return a.values[t.titleBy] + (t.titleSuffix || '') + (tv ? ': ' + tv : ''); }
+      const f = (t.fields || []).find((x) => x.kind === 'text');
+      const v = f && a.values && a.values[f.id];
+      if (v) return `${t.name}: ${v}`;
+      const fi = (t.fields || []).find((x) => x.kind === 'item' && a.values && a.values[x.id]);
+      const it = fi && Store.get('items', a.values[fi.id]);
+      if (t.measure) { const parts = (t.fields || []).filter((x) => !(t.sticky || []).includes(x.id)).map((x) => fieldDisplay(x, a.values && a.values[x.id])).filter(Boolean); if (parts.length) return parts.slice(0, 3).join(' · '); }
+      if (it && t.episodes && typeof a.values.episode === 'number') return `${it.title || 'Adsız'} · ${epLabel(isFlat(it) ? 0 : a.values.season || 1, a.values.episode, a.values.count || 1, true)}`;
+      if (it && it.title) return `${t.name}: ${it.title}`;
+      return t.name;
+    }
+    return 'Aktivite';
+  },
+  itemTitle(it) { const t = Store.get('types', it.typeId); return (it.title || 'Adsız') + (t ? ` (${t.name})` : ''); },
+  duration: (a) => (a.end && a.end > a.start ? (a.end - a.start) / 60000 : null),
+  signed: (a) => (a.cost && a.cost.amount ? (a.cost.income ? a.cost.amount : -a.cost.amount) : null),
+  /** Tüm para hareketleri: aktivite ücretleri + elle girilenler. */
+  moneyMoves() {
+    const out = [];
+    for (const a of Store.list('activities')) {
+      // Önceden alınan biletin parası, bileti aldığın gün çıkar.
+      if (a.cost && a.cost.amount > 0) out.push({ id: 'a:' + a.id, activityId: a.id, kind: a.cost.income ? 'income' : 'expense', amount: a.cost.amount, income: !!a.cost.income, catId: M.resolve(a.cost, !!a.cost.income), accountId: a.cost.accountId || null, date: (a.ticket && a.ticket.boughtAt) || a.start, title: Q.title(a) });
+    }
+    for (const it of Store.list('items')) {
+      if (it.buy && it.buy.amount > 0) out.push({ id: 'i:' + it.id, itemId: it.id, kind: 'expense', amount: it.buy.amount, income: false, catId: M.resolve(it.buy, false), accountId: it.buy.accountId || null, date: it.buy.date || it.createdAt, title: Q.itemTitle(it) });
+    }
+    for (const m of Store.list('money')) {
+      const kind = m.kind || (m.income ? 'income' : 'expense');
+      const catId = kind === 'transfer' ? null : M.resolve(m, kind === 'income');
+      out.push({ ...m, kind, income: kind === 'income', catId, title: m.note || (catId ? (Store.get('cats', catId) || {}).name || 'Hareket' : 'Transfer') });
+    }
+    return out.sort((a, b) => b.date - a.date);
+  },
+};
+
+function logHabit(habitId, delta = 1, d = new Date()) {
+  const key = dayKey(d);
+  const day = Store.get('days', key) || { counts: {} };
+  const counts = { ...(day.counts || {}) };
+  counts[habitId] = Math.max(0, (counts[habitId] || 0) + delta);
+  if (!counts[habitId]) delete counts[habitId];
+  Store.save('days', { id: key, counts });
+}
+function habitDone(h, d) { return Q.habitCount(h.id, d) >= Math.max(1, h.target || 1); }
+function habitStreak(h) {
+  let d = startOfDay(new Date());
+  if (!habitDone(h, d)) d = addDays(d, -1);
+  let n = 0;
+  while (habitDone(h, d) && n < 3650) { n++; d = addDays(d, -1); }
+  return n;
+}
+
+// ---------- Gezinme (üst üste açılan sayfalar) ----------
+let setSheets = () => {};
+const Nav = {
+  push(comp, props = {}) { setSheets((s) => [...s, { comp, props, key: newId() }]); },
+  pop() { setSheets((s) => s.slice(0, -1)); },
+  popAll() { setSheets([]); },
+  popTo(n) { setSheets((s) => s.slice(0, n)); },
+};
+let setToastMsg = () => {};
+let toastTimer;
+function toast(msg) { setToastMsg(msg); clearTimeout(toastTimer); toastTimer = setTimeout(() => setToastMsg(''), 2600); }
+let setConfirmState = () => {};
+/** Sayfa içi onay kutusu (sistem confirm() artifact'ta çalışmaz). */
+function askConfirm(text, okLabel, onOk) { setConfirmState({ text, okLabel, onOk }); }
+
+/* Kendi sitesinde (Cloudflare + Supabase) veri deposu, giriş ve yedek (dışa/içe aktarma).
+   Artifact sürümünde window.LZ_CONFIG yoktur; o zaman bu dosyadaki bulut kısmı hiç çalışmaz,
+   yalnızca yedek işlevleri kullanılır. */
+
+const SUPA_CACHE = 'lifezone.supa.cache.';
+const SUPA_QUEUE = 'lifezone.supa.queue.';
+
+Object.assign(Store, {
+  sb: null,
+  uid: null,
+  pending: new Map(), // 'koleksiyon/id' -> { c, id, body|null } (henüz sunucuya gitmemiş yazımlar)
+  flushTimer: null,
+  cacheTimer: null,
+  flushing: false,
+  hiddenAt: 0,
+
+  async initSupa() {
+    const C = window.LZ_CONFIG;
+    this.sb = window.supabase.createClient(C.url, C.key, {
+      auth: { persistSession: true, autoRefreshToken: true, storageKey: 'lifezone.auth', detectSessionInUrl: false },
+    });
+    // Giriş kapısından gelen oturum (tek giriş).
+    try {
+      const h = JSON.parse(sessionStorage.getItem('lz.handoff') || 'null');
+      if (h && h.access_token) { sessionStorage.removeItem('lz.handoff'); await this.sb.auth.setSession(h); }
+    } catch (e) { /* yok say */ }
+    let session = null;
+    try { session = (await this.sb.auth.getSession()).data.session; } catch (e) { session = null; }
+    if (!session) {
+      // Çevrimdışı ve daha önce giriş yapılmışsa önbellekle aç.
+      const last = (() => { try { return localStorage.getItem('lifezone.supa.lastuid'); } catch (e) { return null; } })();
+      if (last && navigator.onLine === false) { this.startSupa(last); return; }
+      this.mode = 'auth'; this.emit(); return;
+    }
+    this.startSupa(session.user.id);
+  },
+
+  async signIn(email, password) {
+    const { data, error } = await this.sb.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    this.startSupa(data.user.id);
+  },
+
+  async signOut() {
+    try { await this.sb.auth.signOut(); } catch (e) { /* yok say */ }
+    try { localStorage.removeItem(SUPA_CACHE + this.uid); localStorage.removeItem('lifezone.supa.lastuid'); } catch (e) { /* yok say */ }
+    location.href = '/logout';
+  },
+
+  startSupa(uid) {
+    this.uid = uid;
+    this.mode = 'cloud';
+    try { localStorage.setItem('lifezone.supa.lastuid', uid); } catch (e) { /* yok say */ }
+    // Önbellek: açılış anında son bilinen kayıtlar.
+    let cached = false;
+    try {
+      const raw = JSON.parse(localStorage.getItem(SUPA_CACHE + uid) || 'null');
+      if (raw) { for (const c of COLLECTIONS) for (const o of raw[c] || []) this.data[c].set(o.id, o); cached = true; }
+      const q = JSON.parse(localStorage.getItem(SUPA_QUEUE + uid) || '[]');
+      for (const p of q) this.pending.set(p.c + '/' + p.id, p);
+    } catch (e) { /* boş başla */ }
+    this.applyPending();
+    this.cachedStart = cached;
+    this.emit();
+
+    this.sb.channel('lifezone-docs')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'docs' }, (ev) => this.onRemote(ev))
+      .subscribe();
+    window.addEventListener('online', () => { this.flush(); if (!this.ready) this.fetchAll(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { this.hiddenAt = Date.now(); return; }
+      // iPhone'da uygulama arka plandan dönünce: kaçan değişiklikleri al.
+      if (this.hiddenAt && Date.now() - this.hiddenAt > 60e3) this.fetchAll();
+      this.flush();
+    });
+    const timer = setTimeout(() => {
+      if (!this.ready) {
+        this.slow = true;
+        // Bağlantı yok ama önbellek var: önbellekle çalış, bağlantı gelince eşitlenir.
+        if (cached) { COLLECTIONS.forEach((c) => this.loaded.add(c)); this.maybeSeed(); }
+        this.emit();
+      }
+    }, 10000);
+    this.fetchAll().then(() => clearTimeout(timer));
+    this.flush();
+  },
+
+  async fetchAll() {
+    if (this.fetching) return;
+    this.fetching = true;
+    try {
+      const rows = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await this.sb.from('docs').select('coll,id,body').order('coll').order('id').range(from, from + 999);
+        if (error) throw error;
+        rows.push(...data);
+        if (data.length < 1000) break;
+      }
+      const next = Object.fromEntries(COLLECTIONS.map((c) => [c, new Map()]));
+      for (const r of rows) if (next[r.coll]) next[r.coll].set(r.id, { id: r.id, ...r.body });
+      this.data = next;
+      this.applyPending();
+      COLLECTIONS.forEach((c) => this.loaded.add(c));
+      this.slow = false; this.error = null;
+      this.maybeSeed();
+      this.saveCache();
+      this.emit();
+    } catch (e) {
+      this.error = e && (e.code || e.message);
+      this.slow = true; this.emit();
+      setTimeout(() => this.fetchAll(), 15000);
+    } finally { this.fetching = false; }
+  },
+
+  /** Sunucuya gitmemiş yerel yazımları ekrandaki veriye uygular. */
+  applyPending() {
+    for (const p of this.pending.values()) {
+      if (!this.data[p.c]) continue;
+      if (p.body) this.data[p.c].set(p.id, { id: p.id, ...p.body }); else this.data[p.c].delete(p.id);
+    }
+  },
+
+  onRemote(ev) {
+    const row = ev.eventType === 'DELETE' ? ev.old : ev.new;
+    if (!row || !row.coll || !this.data[row.coll]) return;
+    if (this.pending.has(row.coll + '/' + row.id)) return; // yereldeki daha yeni
+    if (ev.eventType === 'DELETE') this.data[row.coll].delete(row.id);
+    else this.data[row.coll].set(row.id, { id: row.id, ...row.body });
+    this.saveCache();
+    this.emit();
+  },
+
+  supaWrite(c, id, body) {
+    this.pending.set(c + '/' + id, { c, id, body });
+    this.saveQueue();
+    this.saveCache();
+    clearTimeout(this.flushTimer);
+    this.flushTimer = setTimeout(() => this.flush(), 250);
+  },
+
+  saveQueue() {
+    try { localStorage.setItem(SUPA_QUEUE + this.uid, JSON.stringify([...this.pending.values()])); } catch (e) { /* yok say */ }
+  },
+
+  saveCache() {
+    clearTimeout(this.cacheTimer);
+    this.cacheTimer = setTimeout(() => {
+      try {
+        const out = {};
+        for (const c of COLLECTIONS) out[c] = this.list(c);
+        localStorage.setItem(SUPA_CACHE + this.uid, JSON.stringify(out));
+      } catch (e) { /* depolama dolu: önbelleksiz devam */ }
+    }, 800);
+  },
+
+  async flush() {
+    if (this.flushing || !this.pending.size || !this.sb) return;
+    this.flushing = true;
+    const batch = [...this.pending.entries()].slice(0, 500);
+    try {
+      const ups = batch.filter(([, p]) => p.body).map(([, p]) => ({ coll: p.c, id: p.id, body: p.body, updated_at: new Date().toISOString() }));
+      if (ups.length) {
+        const { error } = await this.sb.from('docs').upsert(ups, { onConflict: 'user_id,coll,id' });
+        if (error) throw error;
+      }
+      const dels = {};
+      for (const [, p] of batch) if (!p.body) (dels[p.c] = dels[p.c] || []).push(p.id);
+      for (const c of Object.keys(dels)) {
+        const { error } = await this.sb.from('docs').delete().eq('coll', c).in('id', dels[c]);
+        if (error) throw error;
+      }
+      // Bu arada aynı belgeye yeni yazım geldiyse onu kuyrukta bırak.
+      for (const [k, p] of batch) if (this.pending.get(k) === p) this.pending.delete(k);
+      this.saveQueue();
+      this.flushFails = 0;
+    } catch (e) {
+      this.flushFails = (this.flushFails || 0) + 1;
+      if (navigator.onLine !== false && this.flushFails === 3) toast('Kayıtlar henüz buluta gitmedi; bağlantı gelince gönderilecek.');
+      setTimeout(() => this.flush(), Math.min(60000, 2000 * 2 ** this.flushFails));
+    } finally { this.flushing = false; }
+    if (this.pending.size && !this.flushFails) this.flush();
+  },
+
+  /** Yedekten yükleme: mevcut kayıtların yerine geçer (yedekte olmayanlar silinir). */
+  replaceAll(data) {
+    for (const c of COLLECTIONS) {
+      const incoming = new Map((data[c] || []).filter((o) => o && o.id).map((o) => [String(o.id), o]));
+      for (const id of [...this.data[c].keys()]) if (!incoming.has(id)) {
+        this.data[c].delete(id);
+        if (this.sb) this.pending.set(c + '/' + id, { c, id, body: null });
+        else if (this.mode === 'cloud') this.enqueue(c, id, (ref) => ref.delete());
+      }
+      for (const [id, o] of incoming) {
+        const body = JSON.parse(JSON.stringify(o)); delete body.id;
+        this.data[c].set(id, { id, ...body });
+        if (this.sb) this.pending.set(c + '/' + id, { c, id, body });
+        else if (this.mode === 'cloud') this.enqueue(c, id, (ref) => ref.set(body));
+      }
+    }
+    if (this.sb) { this.saveQueue(); this.saveCache(); this.flush(); }
+    else if (this.mode !== 'cloud') this.persistLocal();
+    this.emit();
+  },
+});
+
+// ---------- Yedek ----------
+const Backup = {
+  build() {
+    const data = {};
+    for (const c of COLLECTIONS) data[c] = Store.list(c);
+    const meta = Store.get('meta', 'seed');
+    return { app: 'lifezone', format: 1, seed: meta ? meta.v : null, exportedAt: new Date().toISOString(), data };
+  },
+  counts(data) {
+    return { activities: (data.activities || []).length, items: (data.items || []).length, places: (data.places || []).length, money: (data.money || []).length };
+  },
+  filename() { return 'lifezone-yedek-' + dayKey(new Date()) + '.json'; },
+
+  async download() {
+    const text = JSON.stringify(Backup.build());
+    const filename = Backup.filename();
+    try {
+      const dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null;
+      if (dl) { await dl.save({ filename, data: new Blob([text], { type: 'application/json' }) }); toast('Yedek hazır.'); return; }
+    } catch (e) {
+      if (e && e.code === 'declined') return;
+      if (e && e.code === 'host_unavailable') { toast('Bu uygulama dosya kaydedemiyor; Safari\'de aç.'); return; }
+    }
+    const blob = new Blob([text], { type: 'application/json' });
+    const file = typeof File === 'function' ? new File([blob], filename, { type: 'application/json' }) : null;
+    // iPhone: paylaşım menüsü ("Dosyalar'a Kaydet").
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: filename }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  },
+
+  async parse(file) {
+    const obj = JSON.parse(await file.text());
+    if (!obj || obj.app !== 'lifezone' || !obj.data) throw new Error('Bu dosya bir Lifezone yedeği değil.');
+    return obj;
+  },
+};
+
+/** Ayarlar › Kayıtlar altındaki yedek düğmeleri. */
+function BackupGroup() {
+  const pick = (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    Backup.parse(f).then((obj) => {
+      const n = Backup.counts(obj.data);
+      askConfirm(`Yedek (${obj.exportedAt ? new Date(obj.exportedAt).toLocaleDateString('tr-TR') : 'tarihsiz'}): ${n.activities} aktivite, ${n.items} arşiv öğesi, ${n.places} mekân, ${n.money} gelir-gider. Şu anki kayıtların yerine geçsin mi?`, 'Yedeği yükle', () => {
+        Store.replaceAll(obj.data);
+        toast('Yedek yüklendi.');
+      });
+    }).catch((err) => toast(err.message && err.message.startsWith('Bu dosya') ? err.message : 'Dosya okunamadı.'));
+  };
+  return html`<div class="group" style=${{ marginTop: '12px' }}>
+    <button class="row tap" id="backup-dl" onClick=${() => Backup.download()}><span class="badge sm" style=${{ '--c': '#0d9488' }}>⬇️</span><div class="main"><div class="title">Yedeği indir</div><div class="sub">Bütün kayıtlar tek dosyada (JSON)</div></div></button>
+    <label class="row tap" style=${{ cursor: 'pointer' }}><span class="badge sm" style=${{ '--c': '#7c3aed' }}>⬆️</span><div class="main"><div class="title">Yedekten yükle</div><div class="sub">Bir yedek dosyası seç; kayıtların yerine geçer</div></div>
+      <input type="file" id="backup-up" accept="application/json,.json" style=${{ display: 'none' }} onChange=${pick} /></label>
+    ${Store.sb && html`<button class="row tap" id="sign-out" onClick=${() => askConfirm('Bu cihazda oturum kapansın mı?', 'Çıkış yap', () => Store.signOut())}><span class="badge sm" style=${{ '--c': '#475569' }}>🚪</span><div class="main"><div class="title">Çıkış yap</div></div></button>`}
+  </div>`;
+}
+
+/** Kendi sitesinde oturum yoksa giriş ekranı. */
+function LoginScreen() {
+  const [email, setEmail] = useState('');
+  const [pw, setPw] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const go = async (e) => {
+    e.preventDefault();
+    setBusy(true); setErr('');
+    try { await Store.signIn(email.trim(), pw); }
+    catch (x) { setErr(x && /invalid/i.test(x.message || '') ? 'E-posta ya da şifre yanlış.' : 'Giriş yapılamadı, bağlantını kontrol et.'); setBusy(false); }
+  };
+  return html`<div class="screen"><div class="wrap" style=${{ maxWidth: '420px', margin: '0 auto', paddingTop: '18vh' }}>
+    <h1 style=${{ fontFamily: 'var(--display)', textAlign: 'center' }}>Lifezone</h1>
+    <form onSubmit=${go}>
+      <div class="group">
+        <div class="field"><span class="lbl">E-posta</span><input class="in" id="li-email" type="email" autocomplete="username" value=${email} onInput=${(e) => setEmail(e.target.value)} /></div>
+        <div class="field"><span class="lbl">Şifre</span><input class="in" id="li-pw" type="password" autocomplete="current-password" value=${pw} onInput=${(e) => setPw(e.target.value)} /></div>
+      </div>
+      ${err && html`<p class="note" style=${{ color: 'var(--danger)' }}>${err}</p>`}
+      <div style=${{ marginTop: '16px' }}><button class="btn primary block" disabled=${busy || !email || !pw}>${busy ? 'Giriliyor…' : 'Giriş yap'}</button></div>
+    </form>
+  </div></div>`;
+}
+
+/* Ortak arayüz parçaları. */
+const ICONS = {
+  archive: 'M21 8v13H3V8M1 3h22v5H1zM10 12h4',
+  settings: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
+  feed: 'M4 6h16M4 12h16M4 18h10',
+  cal: 'M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z',
+  plus: 'M12 5v14M5 12h14',
+  map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14',
+  money: 'M3 7h18v10H3zM7 12h.01M17 12h.01M12 9.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  filter: 'M4 5h16l-6 8v5l-4 2v-7z',
+  back: 'M15 5l-7 7 7 7',
+  right: 'M9 5l7 7-7 7',
+  search: 'M11 4a7 7 0 1 1 0 14 7 7 0 0 1 0-14zM20 20l-4-4',
+  pin: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 8a2 2 0 1 1 0 4 2 2 0 0 1 0-4z',
+  repeat: 'M4 12a8 8 0 0 1 14-5.3M20 4v4h-4M20 12a8 8 0 0 1-14 5.3M4 20v-4h4',
+  edit: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4',
+  fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  layers: 'M12 3 2 8l10 5 10-5-10-5zM2 13l10 5 10-5M2 17.5l10 5 10-5',
+  globe: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z',
+  city: 'M3 21h18M5 21V8l6-3v16M11 21V3l8 4v14M8 10v.01M8 14v.01M14 9v.01M14 13v.01M17 11v.01M17 15v.01',
+  down: 'M6 9l6 6 6-6',
+};
+const Icon = ({ name, size = 22 }) => html`<svg viewBox="0 0 24 24" width=${size} height=${size} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${ICONS[name]} /></svg>`;
+
+const Badge = ({ emoji, color, size = '' }) => html`<span class=${'badge ' + size} style=${{ '--c': color || '#475569' }}>${emoji || '⭐'}</span>`;
+
+function TypeBadge({ typeId, size }) {
+  const t = Store.get('types', typeId);
+  return html`<${Badge} emoji=${t ? t.emoji : '❔'} color=${t ? t.color : '#475569'} size=${size} />`;
+}
+
+function Sheet({ title, left, right, children }) {
+  return html`<div class="sheet" role="dialog" aria-label=${title}>
+    <div class="sheet-h"><div class="wrap">
+      <div class="l">${left !== undefined ? left : html`<button class="linkbtn" onClick=${() => Nav.pop()}>Kapat</button>`}</div>
+      <h2>${title}</h2>
+      <div class="r">${right || ''}</div>
+    </div></div>
+    <div class="sheet-b"><div class="wrap">${children}</div></div>
+  </div>`;
+}
+const Back = () => html`<button class="linkbtn" onClick=${() => Nav.pop()} style=${{ display: 'flex', alignItems: 'center', gap: '2px' }}><${Icon} name="back" size=${18} />Geri</button>`;
+
+function Seg({ value, options, onChange }) {
+  return html`<div class="seg" role="tablist">${options.map(([v, label]) => html`<button role="tab" aria-selected=${v === value} class=${v === value ? 'on' : ''} onClick=${() => onChange(v)}>${label}</button>`)}</div>`;
+}
+
+function Stars({ value, onChange }) {
+  return html`<span class="stars" role="radiogroup" aria-label="Puan">${[1, 2, 3, 4, 5].map((i) => html`<button type="button" aria-label=${i + ' yıldız'} class=${i <= (value || 0) ? '' : 'off'} onClick=${() => onChange(value === i ? null : i)}>★</button>`)}</span>`;
+}
+
+/** Virgüllü ondalık girişi kabul eden sayı kutusu. */
+function NumInput({ value, onChange, placeholder = '0', id }) {
+  const [text, setText] = useState(numText(value));
+  useEffect(() => { if (parseNum(text) !== (value ?? null)) setText(numText(value)); }, [value]);
+  return html`<input class="in num" id=${id} inputmode="decimal" placeholder=${placeholder} value=${text}
+    onInput=${(e) => { setText(e.target.value); onChange(parseNum(e.target.value)); }} />`;
+}
+
+function DurationInput({ value, onChange, id }) {
+  const h = Math.floor((value || 0) / 60), m = Math.round((value || 0) % 60);
+  const set = (hh, mm) => { const t = hh * 60 + mm; onChange(t > 0 ? t : null); };
+  return html`<span style=${{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+    <select class="in" id=${id && id + '-h'} aria-label="Saat" style=${{ width: 'auto' }} value=${h} onChange=${(e) => set(+e.target.value, m)}>${Array.from({ length: 24 }, (_, i) => html`<option value=${i}>${i} sa</option>`)}</select>
+    <select class="in" id=${id && id + '-m'} aria-label="Dakika" style=${{ width: 'auto' }} value=${m} onChange=${(e) => set(h, +e.target.value)}>${Array.from({ length: 60 }, (_, i) => html`<option value=${i}>${i} dk</option>`)}</select>
+  </span>`;
+}
+
+function ActivityRow({ a, showDate = false }) {
+  const t = Store.get('types', a.typeId);
+  const place = Store.get('places', a.placeId);
+  const d = Q.duration(a);
+  const parts = a.approx ? [approxLabel(a.approx)] : [F.time(a.start) + (a.end ? '–' + F.time(a.end) : '')];
+  if (!a.approx && (showDate || Q.planned(a))) parts.unshift(F.shortDate(a.start));
+  if (d) parts.push(F.dur(d));
+  if (place) parts.push(place.name);
+  const s = Q.signed(a);
+  return html`<button class="row tap" onClick=${() => Nav.push(ActivityDetail, { id: a.id })}>
+    <${Badge} emoji=${t ? t.emoji : '❔'} color=${t ? t.color : '#475569'} />
+    <div class="main"><div class="title">${Q.title(a)}${a.ticket ? ' 🎟️' : ''}</div><div class="sub">${Q.planned(a) ? html`<span class="tag plan">${untilText(a.start)}</span> ` : ''}${parts.join(' · ')}</div></div>
+    ${s !== null && html`<div class=${'end ' + (s < 0 ? 'expense' : 'income')}>${(s < 0 ? '−' : '+') + F.money(Math.abs(s))}</div>`}
+  </button>`;
+}
+
+function Tile({ k, v, cls = '' }) {
+  return html`<div class="tile"><div class="k">${k}</div><div class=${'v ' + cls}>${v}</div></div>`;
+}
+
+function Empty({ title, children }) {
+  return html`<div class="empty"><h3>${title}</h3><div>${children}</div></div>`;
+}
+
+function PickGrid({ items, value, onPick, swatch = false }) {
+  return html`<div class="grid-pick">${items.map((it) => html`<button type="button" aria-label=${it} class=${(it === value ? 'on ' : '') + (swatch ? 'swatch' : '')}
+    style=${swatch ? { background: it } : null} onClick=${() => onPick(it)}>${swatch ? '' : it}</button>`)}</div>`;
+}
+
+function untilText(t) {
+  const d = Math.round((startOfDay(t) - startOfDay(new Date())) / 86400000);
+  return d <= 0 ? 'Bugün' : d === 1 ? 'Yarın' : d + ' gün sonra';
+}
+
+/* Aktivite ekleme akışı, düzenleyici ve ayrıntı sayfası. */
+
+function AddFlow({ placeId, day }) {
+  // Geçmiş/ileri bir gün seçiliyse kayıt o güne, şimdiki saatle açılır.
+  const startAt = day && day !== dayKey(new Date()) ? (() => { const d = new Date(day + 'T00:00:00'), n = new Date(); d.setHours(n.getHours(), n.getMinutes(), 0, 0); return d.getTime(); })() : null;
+  useStore();
+  const live = (id) => { const t = Store.get('types', id); return t && !t.archived && t.mode !== 'item' ? t : null; };
+  // Sabit sıra: önce hazır liste, sonra listede olmayan diğer türler.
+  const main = ADD_ORDER.map(([id, o]) => [live(id), o || {}]).filter((x) => x[0]);
+  const inMain = new Set(ADD_ORDER.map((x) => x[0]));
+  const rest = Q.types().filter((t) => !inMain.has(t.id));
+  const itemTypes = Q.itemTypes();
+  // Ziyaret: geçmiş ziyaretleri arka arkaya eklemek için ayrı hızlı ekran.
+  const cell = (t, o = {}) => html`<button class="tcell" onClick=${() => t.visit ? Nav.push(VisitEditor, { placeId, day, closeAll: true }) : Nav.push(ActivityEditor, { typeId: t.id, placeId, startAt, closeAll: true, initValues: o.init, presetDur: o.dur })}>
+    <${Badge} emoji=${o.emoji || t.emoji} color=${t.color} size="lg" /><span>${o.label || t.name}</span>
+    ${t.usesDuration && (o.dur || t.defaultDur) ? html`<small class="muted num">${F.dur(o.dur || t.defaultDur)}</small>` : ''}</button>`;
+  return html`<${Sheet} title="Ne yaptın?">
+    <div class="section-h">Aktiviteler <span class="right muted">varsayılan süreleriyle</span></div>
+    <div class="tgrid">${main.map(([t, o]) => cell(t, o))}</div>
+    ${rest.length > 0 && html`<div class="section-h">Diğer</div><div class="tgrid">${rest.map((t) => cell(t))}</div>`}
+    <p class="note">Süre, kayıt açılınca "az önce bitti" diye dolu gelir; istersen değiştirirsin. İleri bir tarih seçersen kayıt <b>planlı</b> olur.</p>
+    ${itemTypes.length > 0 && html`<div class="section-h">Satın aldım / arşive ekle <span class="right muted">saklananlar</span></div>
+    <div class="tgrid">${itemTypes.map((t) => html`<button class="tcell" onClick=${() => Nav.push(ItemEditor, { typeId: t.id, closeAll: true })}>
+      <${Badge} emoji=${t.emoji} color=${t.color} size="lg" /><span>${t.name}</span></button>`)}
+    </div>
+    <p class="note">Kitap, dergi, oyun gibi saklananlar buradan girilir; ücreti Gelir-gider'e yazılır. Market, temizlik gibi tüketilenler için yukarıdaki <b>Alışveriş</b>'i kullan.</p>`}
+    <div style=${{ marginTop: '14px', textAlign: 'center' }}>
+      <button class="linkbtn" onClick=${() => Nav.push(TypesScreen)}>Türleri düzenle veya yeni tür ekle</button>
+    </div>
+  <//>`;
+}
+
+const QUICK = [['30 dk', 30], ['1 sa', 60], ['1,5 sa', 90], ['2 sa', 120], ['3 sa', 180], ['8 sa', 480]];
+
+/** Bu türde, bu seçimle (ör. Berberde) en son kullanılan yer. */
+function lastPlaceFor(typeId, fid, v) {
+  const a = Store.list('activities').filter((x) => x.typeId === typeId && x.placeId && x.values && x.values[fid] === v && Store.get('places', x.placeId)).sort((p, q) => q.start - p.start)[0];
+  return a ? a.placeId : null;
+}
+
+/** Okuma kaydında seçili kitabın ilerlemesi: önceki okumalar + bu kayıttaki sayfa. */
+function ReadProgress({ itemId, add, exceptId }) {
+  const it = Store.get('items', itemId);
+  if (!it) return null;
+  const pr = Q.progress(it, exceptId), plus = typeof add === 'number' ? add : 0;
+  if (!pr.total) return html`<p class="note">Kitabın sayfa sayısını girersen yüzde kaçını bitirdiğin görünür.</p>`;
+  const read = pr.read + plus, pct = Math.min(100, Math.round((read / pr.total) * 100)), left = Math.max(0, pr.total - read);
+  return html`<div class="group progress-card" style=${{ marginTop: '10px' }}><div class="field" style=${{ display: 'block' }}>
+    <div style=${{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}><span class="lbl">${it.title}</span><b class="num">%${pct}</b></div>
+    <div class="wear"><i class=${pct >= 100 ? 'over done' : ''} style=${{ width: pct + '%' }}></i></div>
+    <div class="small muted num" style=${{ marginTop: '6px' }}>${F.num(read)} / ${F.num(pr.total)} sayfa${plus ? ` (bu okumayla +${F.num(plus)})` : ''}${pct >= 100 ? ' · kaydedince kitap “Bitti” olur' : ` · ${F.num(left)} sayfa kaldı`}</div>
+  </div></div>`;
+}
+
+/** Dizi seçilince sıradaki bölüm, 1 bölüm ve son kullanılan platform gelir. */
+function nextEpValues(type, values, exceptId) {
+  const it = Store.get('items', values[type.episodes[0]]);
+  if (!it) return values;
+  const pr = Q.series(it, exceptId), v = { ...values };
+  const nx = pr.next || pr.last || { s: pr.flat ? 0 : 1, e: 1 };
+  if (!pr.flat) v.season = nx.s || 1; else delete v.season;
+  v.episode = nx.e; v.count = 1;
+  const lastW = Q.itemUses(it.id).filter((a) => a.id !== exceptId && a.values && a.values.platform).sort((a, b) => b.start - a.start)[0];
+  v.platform = (lastW && lastW.values.platform) || (it.values && it.values.platform) || v.platform;
+  return v;
+}
+
+/** Dizi izleme kaydında: hangi bölüm, sezonun ve dizinin yüzde kaçı bitti. */
+function EpisodeProgress({ type, values, exceptId, start }) {
+  const it = Store.get('items', values[type.episodes[0]]);
+  if (!it || typeof values.episode !== 'number') return null;
+  const draft = { id: '_draft', typeId: type.id, start: start || Date.now(), values };
+  const before = Q.series(it, exceptId), after = Q.series(it, exceptId, draft);
+  const keys = epKeys(draft, it), again = keys.filter((k) => before.seen.has(k));
+  const s = after.flat ? 0 : values.season || 1, sx = after.seasons.find((x) => x.n === s);
+  const bar = (label, pct, sub) => html`<div class="field" style=${{ display: 'block' }}>
+    <div style=${{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}><span class="lbl">${label}</span><b class="num">${pct === null ? '' : '%' + pct}</b></div>
+    ${pct !== null && html`<div class="wear"><i class=${pct >= 100 ? 'done' : ''} style=${{ width: pct + '%' }}></i></div>`}
+    <div class="small muted num" style=${{ marginTop: '6px' }}>${sub}</div></div>`;
+  return html`<div class="group progress-card" id="ep-progress" style=${{ marginTop: '10px' }}>
+    <div class="field"><span class="lbl">${it.title}</span><b>${epLabel(s, values.episode, keys.length)}</b></div>
+    ${!after.flat && sx && bar(s + '. sezon', sx.pct, sx.total ? `${sx.watched} / ${sx.total} bölüm` : 'Sezonun bölüm sayısını dizinin sayfasından girersen yüzdesi görünür.')}
+    ${bar(after.flat ? 'Dizi' : 'Tüm dizi', after.pct, after.total ? `${after.watched} / ${after.total} bölüm${after.pct >= 100 && it.status !== 'done' ? ' · kaydedince dizi “Bitti” olur' : ''}` : 'Bölüm sayılarını girersen dizinin yüzde kaçını bitirdiğin görünür.')}
+    ${again.length > 0 && html`<div class="field small muted">↺ Bu bölümü daha önce izledin (${F.shortDate(before.seen.get(again[0]).start)}). Tekrar izleme olarak kaydedilir.</div>`}
+  </div>`;
+}
+
+function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues, startAt, presetDur }) {
+  useStore();
+  const type = Store.get('types', typeId);
+  const existing = Store.get('activities', id);
+  const [s, setS] = useState(() => {
+    const src = existing || Store.get('activities', templateId);
+    const now = startAt || Date.now();
+    if (existing) return { ...existing, values: { ...(existing.values || {}) }, cost: existing.cost ? { ...existing.cost, catId: M.resolve(existing.cost, !!existing.cost.income) } : null, ticket: existing.ticket ? { ...existing.ticket } : null, hasEnd: !!existing.end };
+    const base = { typeId, title: '', start: now, end: null, hasEnd: false, values: { ...(initValues || {}) }, note: '', placeId: placeId || null, cost: null, ticket: null };
+    // Süreyle girilen türlerde (uyku) yeni kayıt "şimdi bitti" varsayılır.
+    if (type && type.durationInput && (presetDur || type.defaultDur) && !src) Object.assign(base, { start: now - (presetDur || type.defaultDur) * 60000, end: now, hasEnd: true });
+    if (src) {
+      const d = src.end ? src.end - src.start : 0;
+      // Tekrar: aynı süreyle, şimdi bitmiş gibi.
+      Object.assign(base, { title: src.title || '', values: { ...(src.values || {}) }, placeId: placeId || src.placeId || null, cost: src.cost ? { ...src.cost } : null });
+      if (d > 0) Object.assign(base, { start: now - d, end: now, hasEnd: true });
+    }
+    // Arşivden seçilen alanlar (fırça, başlık, okunan kitap) son kayıttan gelir; öğe bittiyse gelmez.
+    if (type) for (const f of type.fields || []) if (f.kind === 'item' && !base.values[f.id]) {
+      const last = Store.list('activities').filter((a) => a.typeId === typeId && a.values && a.values[f.id]).sort((a, b) => b.start - a.start)[0];
+      const it = last && Store.get('items', last.values[f.id]);
+      if (it && it.status !== 'done') base.values[f.id] = it.id;
+    }
+    if (type && type.episodes && base.values[type.episodes[0]] && (typeof base.values.episode !== 'number' || src)) base.values = nextEpValues(type, base.values);
+    // Hep aynı yerde, aynı ücretle yapılanlar (halısaha): yer ve ücret son kayıttan gelir.
+    if (type && type.repeatLast && !src) {
+      const last = Store.list('activities').filter((a) => a.typeId === typeId && !Q.planned(a)).sort((a, b) => b.start - a.start)[0];
+      if (last) {
+        if (!base.placeId && last.placeId && Store.get('places', last.placeId)) base.placeId = last.placeId;
+        if (last.cost && last.cost.amount > 0) base.cost = { amount: last.cost.amount, income: !!last.cost.income, catId: last.cost.catId || M.typeCat(type), accountId: last.cost.accountId || lastAccount() };
+      }
+    }
+    if (type && type.transport && !src && !base.values.from) {
+      const prev = Store.list('activities').filter((a) => !a.approx && a.start <= base.start && (a.placeId || (a.values && a.values.to))).sort((a, b) => b.start - a.start)[0];
+      const pid = prev && (prev.values && prev.values.to && Store.get('types', prev.typeId)?.transport ? prev.values.to : prev.placeId);
+      if (pid && Store.get('places', pid)) base.values.from = pid;
+    }
+    // Kalıcı alanlar (boy): son girilen değer kendiliğinden gelir.
+    if (type && type.sticky && !src) for (const k of type.sticky) if (base.values[k] == null) {
+      const last = Store.list('activities').filter((a) => a.typeId === typeId && a.values && a.values[k] != null).sort((a, b) => b.start - a.start)[0];
+      if (last) base.values[k] = last.values[k];
+    }
+    if (type && type.defaultVals && !src) for (const [k, v] of Object.entries(type.defaultVals)) if (base.values[k] == null) base.values[k] = v;
+    if (type && type.placeBy && !src) {
+      const last = Store.list('activities').filter((a) => a.typeId === typeId && a.values && a.values[type.placeBy]).sort((a, b) => b.start - a.start)[0];
+      if (last && !base.values[type.placeBy]) base.values[type.placeBy] = last.values[type.placeBy];
+      if (!base.placeId && base.values[type.placeBy]) base.placeId = lastPlaceFor(typeId, type.placeBy, base.values[type.placeBy]);
+    }
+    // Tiyatro: satın alma yeri ve tarihi her zaman sorulur; tarih, gösteri geçmişteyse gösteri günü.
+    if (type && type.ticketAlways && !base.ticket) base.ticket = { boughtAt: Math.min(Date.now(), base.start), seller: '', seat: '', code: '' };
+    if (!base.cost && type && type.usesCost) base.cost = { amount: null, income: false, catId: M.typeCat(type), accountId: lastAccount() };
+    if (base.cost && !base.cost.catId) base.cost.catId = M.resolve(base.cost, !!base.cost.income);
+    return base;
+  });
+  if (!type) return html`<${Sheet} title="Aktivite"><${Empty} title="Tür bulunamadı">Bu tür silinmiş olabilir.<//><//>`;
+  const up = (patch) => setS((x) => ({ ...x, ...patch }));
+  const setVal = (fid, v) => setS((x) => {
+    const n = { ...x, values: { ...x.values, [fid]: v } };
+    // Evde/Berberde gibi seçim değişince yer, o seçimle son kullanılan yerden gelir.
+    if (type.placeBy === fid && !existing) n.placeId = lastPlaceFor(typeId, fid, v);
+    // Branşa göre gider kategorisi (futbol → Futbol Maç Bileti).
+    if (type.catBy && fid === type.catBy[0] && x.cost && !x.cost.income) n.cost = { ...x.cost, catId: M.byPath(false, type.catBy[1][v] || type.catBy[2]) || x.cost.catId };
+    // Film: sinemada ücret "Sinema Bileti", evde/platformda "Eğlence".
+    if (type.ticketIf && fid === type.ticketIf[0] && x.cost && !x.cost.income) n.cost = { ...x.cost, catId: v === type.ticketIf[1] ? M.typeCat(type) : M.byPath(false, ['Eğlence']) || x.cost.catId };
+    if (type.episodes && fid === type.episodes[0] && v) n.values = nextEpValues(type, n.values, existing && existing.id);
+    // Art arda birkaç bölüm: süre bölüm sayısıyla orantılı büyür.
+    if (type.episodes && fid === type.episodes[3] && x.hasEnd && x.end > x.start && v > 0) {
+      const prev = x.values[fid] > 0 ? x.values[fid] : 1;
+      n.end = x.start + Math.round((x.end - x.start) / prev / 60000) * v * 60000;
+    }
+    return n;
+  });
+  const setCost = (patch) => setS((x) => ({ ...x, cost: { ...(x.cost || { amount: null, income: false, catId: M.typeCat(type), accountId: lastAccount() }), ...patch } }));
+  const setTicket = (patch) => setS((x) => ({ ...x, ticket: { ...(x.ticket || { boughtAt: Date.now(), seller: '', seat: '', code: '' }), ...patch } }));
+  const place = Store.get('places', s.placeId);
+  // Sıralı numaralanan dizide sezon sorulmaz.
+  const epItem = type.episodes && Store.get('items', s.values[type.episodes[0]]);
+  const shownFields = (type.fields || []).filter((f) => !(type.episodes && f.id === type.episodes[1] && isFlat(epItem)) && fieldShown(f, s.values));
+  const isPlanned = s.start > Date.now() + 60000;
+  // Ücret bazı türlerde bir seçime bağlı (ör. tıraşta sadece "Berberde").
+  const showCost = type.usesCost && (!type.costIf || s.values[type.costIf[0]] === type.costIf[1]);
+  // Film: yer ve bilet yalnızca "Sinema" seçilince.
+  const showPlace = type.usesPlace && (!type.placeIf || s.values[type.placeIf[0]] === type.placeIf[1]);
+  const showTicket = type.usesTicket && (!type.ticketIf || s.values[type.ticketIf[0]] === type.ticketIf[1]) && (!type.ticketUnless || s.values[type.ticketUnless[0]] !== type.ticketUnless[1]);
+  // Bitiş saati seçilirse süre ondan hesaplanır (başlangıçtan önceyse ertesi gün sayılır).
+  const setEndTime = (hm) => {
+    if (!/^\d\d:\d\d$/.test(hm)) return;
+    setS((x) => {
+      const d = new Date(x.start); const [h, m] = hm.split(':').map(Number); d.setHours(h, m, 0, 0);
+      let e = d.getTime(); if (e <= x.start) e += 86400000;
+      return { ...x, hasEnd: true, end: e };
+    });
+  };
+  // Süre modunda başlangıç değişince süre korunur, bitiş kayar.
+  const setStart = (t) => setS((x) => (type.durationInput && x.hasEnd && x.end > x.start ? { ...x, start: t, end: t + (x.end - x.start) } : { ...x, start: t }));
+
+  function save() {
+    const values = {};
+    for (const [k, v] of Object.entries(s.values)) if (v !== null && v !== undefined && v !== '' && !((type.fields || []).some((f) => f.id === k && !fieldShown(f, s.values)))) values[k] = v;
+    const rec = {
+      id: existing ? existing.id : undefined,
+      typeId, title: (s.title || '').trim(), start: s.start,
+      end: type.usesDuration && s.hasEnd && s.end > s.start ? s.end : null, // süre modunda end = start + süre
+      values, note: s.note || '',
+      placeId: showPlace ? s.placeId || null : null,
+      cost: showCost && s.cost && s.cost.amount > 0 ? { amount: s.cost.amount, income: !!s.cost.income, catId: s.cost.catId || M.other(!!s.cost.income), category: M.path(s.cost.catId), accountId: s.cost.accountId || null } : null,
+      ticket: showTicket && s.ticket ? { boughtAt: s.ticket.boughtAt || Date.now(), seller: (s.ticket.seller || '').trim(), seat: (s.ticket.seat || '').trim(), code: (s.ticket.code || '').trim() } : null,
+      createdAt: existing ? existing.createdAt || Date.now() : Date.now(),
+    };
+    Store.save('activities', rec);
+    if (rec.cost && rec.cost.accountId) touchAccount(rec.cost.accountId);
+    // Arşivden seçilen öğe "Sırada" ise artık "Devam ediyor" olur.
+    if (!Q.planned(rec)) for (const f of type.fields || []) {
+      const it = f.kind === 'item' && Store.get('items', values[f.id]);
+      if (it && (it.status || 'queue') === 'queue') Store.save('items', { ...it, status: 'active', startedAt: it.startedAt || rec.start });
+      // Değiştirilen şeylerde (diş fırçası, başlık) yenisi seçilince eskisi "Bitti" olur.
+      const it2 = it && Store.get('types', it.typeId);
+      if (it2 && (it2.replaceDays || it2.single)) for (const o of Store.list('items')) if (o.typeId === it.typeId && o.id !== it.id && o.status === 'active') Store.save('items', { ...o, status: 'done', finishedAt: rec.start });
+    }
+    // Kitap: okunan sayfalar sayfa sayısına ulaşınca kitap "Bitti" olur.
+    if (type.progress && !Q.planned(rec)) {
+      const it = Store.get('items', values[type.progress[0]]);
+      if (it && it.status !== 'done') {
+        const pr = Q.progress(it);
+        if (pr.pct === 100) { Store.save('items', { ...it, status: 'done', finishedAt: rec.end || rec.start }); setTimeout(() => toast(`“${it.title}” bitti 🎉`), 400); }
+      }
+    }
+    // Dizi: bütün bölümler izlenince "Bitti"; yeni sezon eklenip izlenmeye devam edilirse yeniden "Devam ediyor".
+    if (type.episodes && !Q.planned(rec)) {
+      const it = Store.get('items', values[type.episodes[0]]);
+      if (it) {
+        const pr = Q.series(it);
+        if (pr.pct === 100 && it.status !== 'done') { Store.save('items', { ...it, status: 'done', finishedAt: rec.end || rec.start }); setTimeout(() => toast(`“${it.title}” bitti 🎉`), 400); }
+        else if (pr.pct !== null && pr.pct < 100 && it.status === 'done') Store.save('items', { ...it, status: 'active', finishedAt: null });
+      }
+    }
+    Store.save('types', { ...type, lastUsed: Date.now() });
+    if (rec.placeId && place) Store.save('places', { ...place, lastUsed: Date.now() });
+    toast(existing ? 'Güncellendi' : rec.start > Date.now() + 60000 ? 'Planlandı' : 'Kaydedildi');
+    if (closeAll) Nav.popAll(); else Nav.pop();
+  }
+
+  return html`<${Sheet} title=${existing ? 'Düzenle' : type.name} left=${closeAll ? html`<${Back} />` : undefined}
+      right=${html`<button class="linkbtn" onClick=${save}>Kaydet</button>`}>
+    <div class="hero" style=${{ marginBottom: '12px' }}>
+      <${Badge} emoji=${type.emoji} color=${type.color} size="lg" />
+      <input class="in" id="act-title" style=${{ textAlign: 'left', fontSize: '19px', fontWeight: 700 }} placeholder=${type.name + ' (başlık isteğe bağlı)'}
+        value=${s.title} onInput=${(e) => up({ title: e.target.value })} />
+    </div>
+
+    <div class="section-h">Zaman</div>
+    <div class="group">
+      <div class="field"><label for="act-start">Başlangıç</label><div class="ctl">
+        <input class="in" id="act-start" type="datetime-local" value=${toLocalInput(s.start)} onInput=${(e) => setStart(fromLocalInput(e.target.value))} onChange=${(e) => setStart(fromLocalInput(e.target.value))} /></div></div>
+      ${type.usesDuration && type.durationInput && html`
+        <div class="field"><label>Süre</label><div class="ctl"><${DurationInput} id="act-dur" value=${s.hasEnd && s.end > s.start ? Math.round((s.end - s.start) / 60000) : null}
+          onChange=${(m) => up(m ? { hasEnd: true, end: s.start + m * 60000 } : { hasEnd: false, end: null })} /></div></div>
+        <div class="field"><div class="chips">${(type.quick || QUICK.map((q) => q[1])).map((m) => html`<button class=${'chip' + (s.hasEnd && s.end - s.start === m * 60000 ? ' on' : '')} onClick=${() => up({ hasEnd: true, end: s.start + m * 60000 })}>${F.dur(m)}</button>`)}</div></div>
+        <div class="field"><label for="act-endtime">Bitiş</label><div class="ctl">
+          ${s.hasEnd && s.end > s.start && dayKey(s.end) !== dayKey(s.start) && html`<span class="muted small" id="act-endtxt">ertesi gün</span>`}
+          <input class="in" id="act-endtime" type="time" style=${{ width: 'auto' }} value=${s.hasEnd && s.end > s.start ? F.time(s.end) : ''} onChange=${(e) => setEndTime(e.target.value)} /></div></div>`}
+      ${type.usesDuration && !type.durationInput && html`
+        <div class="field"><label for="act-hasend">Bitiş saati</label><div class="ctl">
+          <input id="act-hasend" type="checkbox" checked=${s.hasEnd} onChange=${(e) => up({ hasEnd: e.target.checked, end: s.end || s.start + 3600000 })} /></div></div>
+        ${s.hasEnd && html`<div class="field"><label for="act-end">Bitiş</label><div class="ctl">
+          <input class="in" id="act-end" type="datetime-local" value=${toLocalInput(s.end || s.start)} onInput=${(e) => up({ end: fromLocalInput(e.target.value) })} onChange=${(e) => up({ end: fromLocalInput(e.target.value) })} /></div></div>`}
+        ${s.hasEnd && s.end > s.start && html`<div class="field"><span class="lbl">Süre</span><div class="ctl num">${F.dur((s.end - s.start) / 60000)}</div></div>`}
+        <div class="field"><div class="chips">${QUICK.map(([l, m]) => html`<button class="chip" onClick=${() => up({ hasEnd: true, end: s.start + m * 60000 })}>${l}</button>`)}</div></div>`}
+    </div>
+    ${isPlanned && html`<p class="note">📅 İleri bir tarih: bu kayıt <b>planlı</b> olarak "Yaklaşanlar"da durur, zamanı gelince yapılmış sayılır.</p>`}
+
+    ${shownFields.length > 0 && html`
+      <div class="section-h">Bilgiler</div>
+      <div class="group">${shownFields.map((f) => html`<${FieldInput} f=${f} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
+    ${type.episodes && html`<${EpisodeProgress} type=${type} values=${s.values} exceptId=${existing && existing.id} start=${s.start} />`}
+    ${type.measure && bmiOf(s.values.weight, s.values.height) && html`<div class="group" id="bmi-card" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Vücut kitle endeksi</span><div class="ctl"><b class="num">${F.num(bmiOf(s.values.weight, s.values.height))}</b> <span class="muted small">${bmiLabel(bmiOf(s.values.weight, s.values.height))}</span></div></div></div>`}
+    ${type.measure && html`<p class="note">Hangisini ölçtüysen onu doldur, diğerlerini boş bırak. Boy son ölçümden gelir.</p>`}
+    ${type.progress && html`<${ReadProgress} itemId=${s.values[type.progress[0]]} add=${s.values[type.progress[1]]} exceptId=${existing && existing.id} />`}
+
+    ${showCost && html`
+      <div class="section-h">Ücret</div>
+      <div class="group">
+        <div class="field"><label for="act-amount">Tutar</label><div class="ctl">
+          <${NumInput} id="act-amount" value=${s.cost && s.cost.amount} onChange=${(v) => setCost({ amount: v })} /><span class="unit">₺</span></div></div>
+        <div class="field"><${Seg} value=${s.cost && s.cost.income ? 'in' : 'out'} options=${[['out', 'Gider'], ['in', 'Gelir']]}
+          onChange=${(v) => setCost({ income: v === 'in', catId: v === 'in' ? M.other(true) : M.typeCat(type) })} /></div>
+        <div class="field"><label for="act-cat">Kategori</label><div class="ctl">
+          <${CatButton} id="act-cat" income=${!!(s.cost && s.cost.income)} value=${s.cost && s.cost.catId} onChange=${(v) => setCost({ catId: v })} /></div></div>
+        <div class="field"><label for="act-acc">Hesap</label><div class="ctl">
+          <${AccountSelect} id="act-acc" value=${s.cost && s.cost.accountId} onChange=${(v) => setCost({ accountId: v })} /></div></div>
+      </div>`}
+
+    ${showTicket && html`
+      <div class="section-h">${type.ticketAlways ? 'Bilet ve satın alma' : 'Bilet'}</div>
+      <div class="group">
+        ${!type.ticketAlways && html`<div class="field"><label for="act-ticket">Önceden bilet aldım</label><div class="ctl">
+          <input id="act-ticket" type="checkbox" checked=${!!s.ticket} onChange=${(e) => (e.target.checked ? setTicket({}) : up({ ticket: null }))} /></div></div>`}
+        ${s.ticket && html`
+          <div class="field"><label for="tk-date">Satın alma tarihi</label><div class="ctl">
+            <input class="in" id="tk-date" type="datetime-local" value=${toLocalInput(s.ticket.boughtAt)} onInput=${(e) => setTicket({ boughtAt: fromLocalInput(e.target.value) })} onChange=${(e) => setTicket({ boughtAt: fromLocalInput(e.target.value) })} /></div></div>
+          <div class="field"><label for="tk-seller">Satın alma yeri</label><div class="ctl"><input class="in" id="tk-seller" placeholder="Biletix, gişe, uygulama…" value=${s.ticket.seller} onInput=${(e) => setTicket({ seller: e.target.value })} /></div></div>
+          <div class="field"><label for="tk-seat">Koltuk</label><div class="ctl"><input class="in" id="tk-seat" placeholder="ör. F12" value=${s.ticket.seat} onInput=${(e) => setTicket({ seat: e.target.value })} /></div></div>
+          <div class="field"><label for="tk-code">Bilet / PNR no</label><div class="ctl"><input class="in" id="tk-code" value=${s.ticket.code} onInput=${(e) => setTicket({ code: e.target.value })} /></div></div>`}
+      </div>
+      ${s.ticket && type.usesCost && html`<p class="note">Ücret, Para sekmesine bileti aldığın gün yazılır.</p>`}`}
+
+    ${showPlace && html`
+      <div class="section-h">${type.placeLabel || 'Yer'}</div>
+      <div class="group">
+        <button class="row tap" onClick=${() => Nav.push(PlacePicker, { value: s.placeId, onPick: (pid) => up({ placeId: pid }) })}>
+          <span class="badge sm" style=${{ '--c': '#c2413a' }}>📍</span>
+          <div class="main">${place ? html`<div class="title">${place.name}</div><div class="sub">${place.city || ''}</div>` : html`<div class="title">Yer seç</div><div class="sub">Kayıtlı yerlerden seç veya yenisini yaz</div>`}</div>
+          <span class="chev"><${Icon} name="right" size=${18} /></span>
+        </button>
+        ${place && html`<button class="row tap" onClick=${() => up({ placeId: null })}><span class="expense small" style=${{ fontWeight: 600 }}>Mekânı kaldır</span></button>`}
+      </div>`}
+
+    <div class="section-h">Not</div>
+    <div class="group"><div class="field stack"><textarea class="in" id="act-note" placeholder="Not ekle" value=${s.note} onInput=${(e) => up({ note: e.target.value })}></textarea></div></div>
+
+    <div style=${{ marginTop: '20px' }}><button class="btn primary block" onClick=${save}>Kaydet</button></div>
+  <//>`;
+}
+
+function FieldInput({ f, value, onChange }) {
+  const id = 'f-' + f.id;
+  let ctl;
+  switch (f.kind) {
+    case 'date': ctl = html`<input class="in" id=${id} type="date" value=${value ? dayKey(value) : ''} onChange=${(e) => onChange(e.target.value ? new Date(e.target.value + 'T12:00:00').getTime() : null)} />`; break;
+    case 'number': ctl = html`<${NumInput} id=${id} value=${value} onChange=${onChange} />${f.unit && html`<span class="unit">${f.unit}</span>`}`; break;
+    case 'money': ctl = html`<${NumInput} id=${id} value=${value} onChange=${onChange} /><span class="unit">₺</span>`; break;
+    case 'duration': ctl = html`<${DurationInput} value=${value} onChange=${onChange} />`; break;
+    case 'rating': ctl = html`<${Stars} value=${value} onChange=${onChange} />`; break;
+    case 'choice': if (f.seg) { ctl = html`<${Seg} value=${value || ''} options=${(f.options || []).map((o) => [o, o])} onChange=${(v) => onChange(v === value ? null : v)} />`; break; }
+      ctl = html`<select class="in" id=${id} value=${value || ''} onChange=${(e) => onChange(e.target.value || null)}>
+      <option value="">Seçilmedi</option>${(f.options || []).map((o) => html`<option value=${o}>${o}</option>`)}</select>`; break;
+    case 'place': {
+      const p = Store.get('places', value);
+      ctl = html`<button class="linkbtn" id=${id} onClick=${() => Nav.push(PlacePicker, { value, onPick: onChange })}>${p ? p.name : 'Seç'}</button>`; break;
+    }
+    case 'item': {
+      const it = Store.get('items', value);
+      ctl = html`<button class="linkbtn" id=${id} onClick=${() => Nav.push(ItemPicker, { itemTypes: f.itemTypes || [], value, onPick: onChange })}>${it ? it.title || 'Adsız' : 'Arşivden seç'}</button>`; break;
+    }
+    default: ctl = html`<input class="in" id=${id} value=${value || ''} placeholder=${f.name} onInput=${(e) => onChange(e.target.value)} />`;
+  }
+  return html`<div class="field"><label for=${id}>${f.name}</label><div class="ctl">${ctl}</div></div>`;
+}
+
+function ActivityDetail({ id }) {
+  useStore();
+  const a = Store.get('activities', id);
+  if (!a) return html`<${Sheet} title="Aktivite"><${Empty} title="Kayıt bulunamadı">Silinmiş olabilir.<//><//>`;
+  const t = Store.get('types', a.typeId);
+  const place = Store.get('places', a.placeId);
+  const d = Q.duration(a);
+  const fields = ((t && t.fields) || []).map((f) => [f.name, fieldDisplay(f, a.values && a.values[f.id]), f]).filter((x) => x[1]);
+  const del = () => askConfirm('Bu aktivite silinsin mi?', 'Sil', () => {
+    Nav.pop(); Store.remove('activities', id);
+    toast('Silindi');
+  });
+  return html`<${Sheet} title=${t ? t.name : 'Aktivite'} right=${t && html`<button class="linkbtn" onClick=${() => (t.visit || a.approx ? Nav.push(VisitEditor, { id }) : Nav.push(ActivityEditor, { typeId: a.typeId, id }))}>Düzenle</button>`}>
+    <div class="hero"><${Badge} emoji=${t && t.emoji} color=${t && t.color} size="lg" /><div><h2>${Q.title(a)}</h2><div class="muted">${a.approx ? approxLabel(a.approx) : F.dayTitle(a.start)}${Q.planned(a) ? html` · <span class="tag plan">Planlı</span>` : ''}${(() => { // Tekrar izlenen film: kaçıncı izleyiş.
+      const fi = ((t && t.fields) || []).find((f) => f.kind === 'item' && a.values && a.values[f.id]), it = fi && Store.get('items', a.values[fi.id]), it2 = it && Store.get('types', it.typeId);
+      if (!it2 || !it2.useLabel || Q.planned(a)) return '';
+      const uses = Q.itemUses(it.id).filter((x) => !Q.planned(x)), n = uses.length - uses.findIndex((x) => x.id === a.id);
+      return uses.length > 1 && n <= uses.length ? html` · <span class="tag">${n}. izleyiş</span>` : '';
+    })()}</div></div></div>
+    <div class="section-h">Zaman</div>
+    ${a.approx ? html`<div class="group"><div class="field"><span class="lbl">Tarih</span><div class="ctl">${approxLabel(a.approx)}</div></div></div>` : html`<div class="group">
+      <div class="field"><span class="lbl">Başlangıç</span><div class="ctl">${F.dateTime(a.start)}</div></div>
+      ${a.end && html`<div class="field"><span class="lbl">Bitiş</span><div class="ctl">${F.dateTime(a.end)}</div></div>`}
+      ${d && html`<div class="field"><span class="lbl">Süre</span><div class="ctl num">${F.dur(d)}</div></div>`}
+    </div>`}
+    ${fields.length > 0 && html`<div class="section-h">Bilgiler</div><div class="group">${fields.map(([k, v, f]) => f.kind === 'item'
+      ? html`<button class="row tap" onClick=${() => Nav.push(ItemDetail, { id: a.values[f.id] })}><div class="main"><div class="sub">${k}</div><div class="title">${v}</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`
+      : html`<div class="field"><span class="lbl">${k}</span><div class="ctl" style=${{ textAlign: 'right' }}>${v}</div></div>`)}</div>`}
+    ${a.ticket && html`<div class="section-h">Bilet</div><div class="group">
+      <div class="field"><span class="lbl">Satın alındı</span><div class="ctl">${F.dateTime(a.ticket.boughtAt)}</div></div>
+      ${a.ticket.seller && html`<div class="field"><span class="lbl">Satın alma yeri</span><div class="ctl">${a.ticket.seller}</div></div>`}
+      ${a.ticket.seat && html`<div class="field"><span class="lbl">Koltuk</span><div class="ctl">${a.ticket.seat}</div></div>`}
+      ${a.ticket.code && html`<div class="field"><span class="lbl">Bilet / PNR no</span><div class="ctl">${a.ticket.code}</div></div>`}</div>`}
+    ${a.cost && html`<div class="section-h">Ücret</div><div class="group">
+      <div class="field"><span class="lbl">${a.cost.income ? 'Gelir' : 'Gider'}</span><div class=${'ctl num ' + (a.cost.income ? 'income' : 'expense')}>${F.money(a.cost.amount)}</div></div>
+      <div class="field"><span class="lbl">Kategori</span><div class="ctl">${M.path(M.resolve(a.cost, !!a.cost.income))}</div></div>
+      ${a.cost.accountId && Store.get('accounts', a.cost.accountId) && html`<div class="field"><span class="lbl">Hesap</span><div class="ctl">${Store.get('accounts', a.cost.accountId).name}</div></div>`}</div>`}
+    ${place && html`<div class="section-h">Mekân</div>
+      <${MiniMap} lat=${place.lat} lon=${place.lon} emoji=${t && t.emoji} color=${t && t.color} />
+      <div class="group" style=${{ marginTop: '10px' }}><button class="row tap" onClick=${() => Nav.push(PlaceSummary, { id: place.id })}>
+        <div class="main"><div class="title">${place.name}</div><div class="sub">${place.city || ''}</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`}
+    ${a.note && html`<div class="section-h">Not</div><div class="group"><div class="field" style=${{ whiteSpace: 'pre-wrap' }}>${a.note}</div></div>`}
+    <div style=${{ display: 'grid', gap: '10px', marginTop: '22px' }}>
+      ${!(t && t.visit) && html`<button class="btn block" onClick=${() => Nav.push(ActivityEditor, { typeId: a.typeId, templateId: id, closeAll: true })}>Tekrarla (şimdi)</button>`}
+      <button class="btn danger block" onClick=${del}>Aktiviteyi sil</button>
+    </div>
+  <//>`;
+}
+
+/* Arşivim: satın alınıp sonra tekrar tekrar kullanılan şeyler (kitap, dergi, oyun, dizi…). */
+
+const ACQ = [['buy', 'Satın aldım'], ['gift', 'Hediye'], ['free', 'Ücretsiz']];
+const statusesOf = (t) => (t && t.statuses) || ITEM_STATUS;
+const statusLabel = (k, t) => (statusesOf(t).find((x) => x[0] === k) || [null, ''])[1];
+
+function ItemRow({ it, onClick }) {
+  const t = Store.get('types', it.typeId);
+  const uses = Q.itemUses(it.id).length;
+  const rep = t && (t.replaceDays || t.single) && it.status === 'active';
+  const pr = t && t.shelf ? Q.progress(it) : t && t.episodic ? Q.series(it) : null;
+  const sub = [t && t.name, t && t.instant ? t.doneLabel || 'Okundu' : statusLabel(it.status, t), pr && pr.pct !== null && it.status === 'active' ? '%' + pr.pct : null, uses ? uses + ' ' + ((t && t.useLabel) || 'kullanım').toLocaleLowerCase(TR) : null, rep ? 'kullanımda ' + F.age(Q.itemAgeDays(it)) : it.buy && it.buy.date ? F.shortDate(it.buy.date) : null].filter(Boolean).join(' · ');
+  return html`<button class="row tap" onClick=${onClick || (() => Nav.push(ItemDetail, { id: it.id }))}>
+    <${Badge} emoji=${t ? t.emoji : '📦'} color=${t ? t.color : '#475569'} />
+    <div class="main"><div class="title">${it.title || 'Adsız'}</div><div class="sub">${sub}</div></div>
+    ${it.buy && it.buy.amount > 0 && html`<div class="end expense">${F.money(it.buy.amount)}</div>`}
+  </button>`;
+}
+
+/** Arşiv listesi: arama, tür ve durum filtresi. Arşiv ve istatistik ekranının Arşiv bölümünde durur. */
+function ItemsList() {
+  useStore();
+  const [tf, setTf] = useState('');
+  const [sf, setSf] = useState('');
+  const [q, setQ] = useState('');
+  const [view, setView] = useState('shelf');
+  const types = Q.itemTypes(true).filter((t) => Store.list('items').some((i) => i.typeId === t.id));
+  const all = Q.items();
+  const items = all.filter((i) => (!tf || i.typeId === tf) && (!sf || i.status === sf) &&
+    (!q || ((i.title || '') + ' ' + Object.values(i.values || {}).join(' ')).toLocaleLowerCase(TR).includes(q.toLocaleLowerCase(TR))));
+  const spent = items.reduce((s, i) => s + (i.buy && i.buy.amount > 0 ? i.buy.amount : 0), 0);
+  // Sadece kitaplar listeleniyorsa kitaplık (raf) görünümü.
+  const shelfOk = items.length > 0 && items.every((i) => (Store.get('types', i.typeId) || {}).shelf);
+  return html`
+    <div class="group" style=${{ marginTop: '12px' }}><div class="field"><span class="muted"><${Icon} name="search" size=${18} /></span>
+      <input class="in" id="items-q" style=${{ textAlign: 'left' }} placeholder="Kitap, film, dizi, oyun ara" value=${q} onInput=${(e) => setQ(e.target.value)} /></div></div>
+    ${types.length > 1 && html`<div class="chips" style=${{ marginTop: '10px' }}>
+      <button class=${'chip' + (!tf ? ' on' : '')} onClick=${() => setTf('')}>Hepsi</button>
+      ${types.map((t) => html`<button class=${'chip' + (tf === t.id ? ' on' : '')} onClick=${() => setTf(tf === t.id ? '' : t.id)}>${t.emoji} ${t.name}</button>`)}
+    </div>`}
+    <div class="chips" style=${{ marginTop: '8px' }}>
+      ${ITEM_STATUS.map(([k, l]) => html`<button class=${'chip' + (sf === k ? ' on' : '')} onClick=${() => setSf(sf === k ? '' : k)}>${l}</button>`)}
+    </div>
+    ${items.length > 0 && html`<div class="tiles" style=${{ marginTop: '12px' }}>
+      <${Tile} k="Öğe" v=${items.length} />
+      <${Tile} k="Bitti" v=${items.filter((i) => i.status === 'done').length} />
+      <${Tile} k="Harcanan" v=${F.money(spent)} cls=${spent ? 'expense' : ''} />
+    </div>`}
+    ${shelfOk && html`<div style=${{ marginTop: '12px' }}><${Seg} value=${view} options=${[['shelf', '📚 Kitaplık'], ['list', 'Liste']]} onChange=${setView} /></div>`}
+    ${shelfOk && view === 'shelf' ? html`<${Bookshelf} items=${items} />`
+      : items.length > 0
+      ? html`<div class="group" style=${{ marginTop: '12px' }}>${items.map((it) => html`<${ItemRow} it=${it} />`)}</div>`
+      : all.length > 0 ? html`<${Empty} title="Eşleşen öğe yok">Filtreyi veya aramayı değiştir.<//>`
+      : html`<${Empty} title="Arşivin boş">Aldığın kitapları, dergileri, oyunları, izlediğin filmleri ve dizileri buraya ekle. Sonra "Kitap okuma", "Oyun oynama" gibi aktivitelerde listeden seçersin; her öğenin kaç kez kullanıldığı birikir.<//>`}
+    <p class="note">Anında tüketilen alışverişleri (market, kahve…) aktivite olarak ekle. Arşiv, saklanan ve tekrar kullanılan şeyler içindir.</p>
+  `;
+}
+
+/** Kitaplık görünümü: her kitap rafta bir sırt; kalınlığı sayfa sayısından, rengi addan. */
+const SPINE_COLORS = ['#7c2d12', '#1e3a8a', '#14532d', '#581c87', '#831843', '#0f766e', '#92400e', '#334155', '#9f1239', '#3f6212', '#1d4ed8', '#a16207'];
+function spineColor(s) { let h = 0; for (const ch of s || '') h = (h * 31 + ch.charCodeAt(0)) >>> 0; return SPINE_COLORS[h % SPINE_COLORS.length]; }
+function Bookshelf({ items }) {
+  const sorted = [...items].sort((a, b) => (a.status === 'active' ? -1 : 0) - (b.status === 'active' ? -1 : 0) || Q.itemGot(b) - Q.itemGot(a));
+  const rows = [];
+  for (let i = 0; i < sorted.length; i += 9) rows.push(sorted.slice(i, i + 9));
+  return html`<div class="shelf" role="list">${rows.map((row) => html`<div class="shelf-row">${row.map((it) => {
+    const pages = it.values && typeof it.values.pages === 'number' ? it.values.pages : 250;
+    const w = Math.max(26, Math.min(48, 20 + pages / 25)), h = 120 + ((it.title || '').length * 7) % 34;
+    const pr = Q.progress(it), pct = it.status === 'done' ? 100 : pr.pct;
+    const author = it.values && it.values.author;
+    return html`<button role="listitem" class=${'spine' + (it.status === 'queue' ? ' queue' : '')} style=${{ width: w + 'px', height: h + 'px', '--c': spineColor(it.title) }}
+        title=${it.title} aria-label=${it.title + (author ? ', ' + author : '') + ', ' + statusLabel(it.status)} onClick=${() => Nav.push(ItemDetail, { id: it.id })}>
+      <span class="spine-t">${it.title}</span>
+      ${author && html`<span class="spine-a">${author}</span>`}
+      ${it.status === 'done' ? html`<i class="spine-done">✓</i>` : pct ? html`<i class="spine-bar" style=${{ height: pct + '%' }}></i>` : ''}
+    </button>`;
+  })}</div>`)}
+  <div class="shelf-key small muted">✓ okundu · sarı çizgi okunan kısım · soluk = sırada</div></div>`;
+}
+
+/** Değiştirme zamanı gelen öğeler için uyarı (ör. 6 ayı dolduran diş fırçası). */
+function WearWarn() {
+  useStore();
+  const worn = Q.wornItems();
+  if (!worn.length) return null;
+  return html`${worn.map((it) => {
+    const t = Store.get('types', it.typeId);
+    return html`<button class="banner warn tap" onClick=${() => Nav.push(ItemDetail, { id: it.id })}>
+      <b>⚠️ ${t.name} değiştirme zamanı</b><br />“${it.title}” kullanımda: ${F.shortDate(Q.itemSince(it))} başladın, ${F.age(Q.itemAgeDays(it))} oldu. Yenisini alınca bir sonraki fırçalamada seçmen yeter.</button>`;
+  })}`;
+}
+
+function ItemTypePick({ onSaved }) {
+  useStore();
+  return html`<${Sheet} title="Arşive ne ekliyorsun?" left=${html`<${Back} />`}>
+    <div class="tgrid">${Q.itemTypes().map((t) => html`<button class="tcell" onClick=${() => { Nav.pop(); Nav.push(ItemEditor, { typeId: t.id, onSaved }); }}>
+      <${Badge} emoji=${t.emoji} color=${t.color} size="lg" /><span>${t.name}</span></button>`)}</div>
+  <//>`;
+}
+
+function ItemEditor({ typeId, id, closeAll, onSaved, initialTitle = '' }) {
+  useStore();
+  const existing = Store.get('items', id);
+  const type = Store.get('types', existing ? existing.typeId : typeId);
+  const [s, setS] = useState(() => existing
+    ? { ...existing, values: { ...(existing.values || {}) }, buy: existing.buy ? { ...existing.buy, catId: M.resolve(existing.buy, false) } : null }
+    : { typeId, title: initialTitle, status: type && type.defaultStatus ? type.defaultStatus : type && (type.replaceDays || type.single) ? 'active' : 'queue', startedAt: type && (type.replaceDays || type.single) ? Date.now() : null, values: { ...Object.fromEntries(((type && type.fields) || []).filter((f) => f.kind === 'date' && type.instant && !type.noAutoDate).map((f) => [f.id, Date.now()])), ...(type && type.episodic ? { numbering: 'Sezon ve bölüm' } : {}) }, seasons: [], note: '', buy: type && type.usesCost && !type.noBuy ? { amount: null, date: Date.now(), seller: '', catId: M.typeCat(type), accountId: lastAccount() } : null });
+  if (!type) return html`<${Sheet} title="Arşiv"><${Empty} title="Tür bulunamadı">Bu tür silinmiş olabilir.<//><//>`;
+  const up = (p) => setS((x) => ({ ...x, ...p }));
+  const setVal = (fid, v) => setS((x) => {
+    const n = { ...x, values: { ...x.values, [fid]: v } };
+    // Türe göre gider kategorisi (giyside Ayakkabı → Giyim › Ayakkabı).
+    if (type.catBy && fid === type.catBy[0] && x.buy) n.buy = { ...x.buy, catId: M.byPath(false, type.catBy[1][v] || type.catBy[2]) || x.buy.catId };
+    return n;
+  });
+  const setBuy = (p) => setS((x) => ({ ...x, buy: { ...(x.buy || { amount: null, date: Date.now(), seller: '', catId: M.typeCat(type), accountId: lastAccount() }), ...p } }));
+  const ok = (s.title || '').trim().length > 0;
+  function save() {
+    if (!ok) { toast('Önce adını yaz'); return; }
+    const values = {};
+    for (const [k, v] of Object.entries(s.values)) if (v !== null && v !== undefined && v !== '') values[k] = v;
+    const bought = !type.acquire || (s.acq || 'buy') === 'buy';
+    const b = bought && !type.noBuy ? s.buy : null;
+    const seasons = type.episodic && !isFlat(s) ? (s.seasons || []).map((n) => (n > 0 ? Math.round(n) : 0)) : undefined;
+    // Yeni sezon/bölüm eklenince biten dizi yeniden "Devam ediyor" olur.
+    let status = type.instant ? 'done' : s.status || 'queue';
+    if (type.episodic && existing && status === 'done' && existing.status === 'done') { const pr = Q.series({ ...existing, values, seasons }); if (pr.pct !== null && pr.pct < 100 && pr.watched > 0) status = 'active'; }
+    const rec = {
+      id: existing ? existing.id : undefined, typeId: type.id, title: s.title.trim(), status, values, seasons, note: s.note || '',
+      finishedAt: type.instant ? (b && b.date) || (existing && existing.finishedAt) || Date.now() : status === 'done' ? (existing && existing.status === 'done' && existing.finishedAt) || Date.now() : null,
+      startedAt: s.startedAt || (s.status !== 'queue' && existing && existing.startedAt) || (s.status === 'active' ? Date.now() : null),
+      buy: b && (b.amount > 0 || b.seller) ? { amount: b.amount > 0 ? b.amount : null, date: b.date || Date.now(), seller: (b.seller || '').trim(), catId: b.catId || M.typeCat(type), category: M.path(b.catId || M.typeCat(type)), accountId: b.accountId || null } : null,
+      acq: type.acquire ? s.acq || 'buy' : undefined,
+      gotAt: type.acquire && !bought ? s.gotAt || Date.now() : null,
+      giftFrom: type.acquire && s.acq === 'gift' ? (s.giftFrom || '').trim() : '',
+      createdAt: existing ? existing.createdAt || Date.now() : Date.now(),
+    };
+    const nid = Store.save('items', rec);
+    toast(existing ? 'Güncellendi' : 'Arşive eklendi');
+    if (closeAll) Nav.popAll(); else Nav.pop();
+    if (onSaved) onSaved(nid);
+  }
+  return html`<${Sheet} title=${existing ? 'Düzenle' : type.name} left=${closeAll ? html`<${Back} />` : undefined}
+      right=${html`<button class="linkbtn" onClick=${save}>Kaydet</button>`}>
+    <div class="hero" style=${{ marginBottom: '12px' }}>
+      <${Badge} emoji=${type.emoji} color=${type.color} size="lg" />
+      <input class="in" id="item-title" style=${{ textAlign: 'left', fontSize: '19px', fontWeight: 700 }} placeholder=${type.name + ' adı'}
+        value=${s.title} onInput=${(e) => up({ title: e.target.value })} />
+    </div>
+    ${!type.instant && html`<${Seg} value=${s.status || 'queue'} options=${statusesOf(type)} onChange=${(v) => up({ status: v })} />`}
+    ${(type.replaceDays || type.single) && s.status !== 'queue' && html`<div class="group" style=${{ marginTop: '12px' }}>
+      <div class="field"><label for="item-start">Kullanmaya başladım</label><div class="ctl">
+        <input class="in" id="item-start" type="date" value=${s.startedAt ? dayKey(s.startedAt) : ''} onChange=${(e) => e.target.value && up({ startedAt: new Date(e.target.value + 'T12:00:00').getTime() })} /></div></div></div>
+      <p class="note">${type.replaceDays ? Math.round(type.replaceDays / 30) + ' ay dolunca uyarırım. ' : ''}Yenisini seçtiğinde bu otomatik "Bitti" olur.</p>`}
+    ${(type.fields || []).length > 0 && html`
+      <div class="section-h">Bilgiler</div>
+      <div class="group">${type.fields.filter((f) => fieldShown(f, s.values)).map((f) => html`<${FieldInput} f=${f} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
+    ${type.episodic && !isFlat(s) && html`<${SeasonEditor} seasons=${s.seasons || []} onChange=${(v) => up({ seasons: v })} />`}
+    ${type.episodic && isFlat(s) && html`<p class="note">Sıralı bölümde sezon sorulmaz; bölümler 1'den başlayıp sırayla gider. Toplam bölüm bilinmiyorsa boş bırak.</p>`}
+    ${type.acquire && html`<div class="section-h">Nasıl edindin?</div>
+      <${Seg} value=${s.acq || 'buy'} options=${ACQ} onChange=${(v) => up(v === 'buy' ? { acq: v, buy: s.buy || { amount: null, date: s.gotAt || Date.now(), seller: '', catId: M.typeCat(type), accountId: lastAccount() } } : { acq: v, gotAt: s.gotAt || (s.buy && s.buy.date) || Date.now() })} />`}
+    ${type.acquire && (s.acq || 'buy') !== 'buy' ? html`<div class="group" style=${{ marginTop: '12px' }}>
+        <div class="field"><label for="got-date">${s.acq === 'gift' ? 'Hediye edildiği tarih' : 'Edinme tarihi'}</label><div class="ctl">
+          <input class="in" id="got-date" type="date" value=${dayKey(s.gotAt || Date.now())} onChange=${(e) => e.target.value && up({ gotAt: new Date(e.target.value + 'T12:00:00').getTime() })} /></div></div>
+        ${s.acq === 'gift' && html`<div class="field"><label for="got-from">Kimden</label><div class="ctl"><input class="in" id="got-from" placeholder="ör. annem" value=${s.giftFrom || ''} onInput=${(e) => up({ giftFrom: e.target.value })} /></div></div>`}
+      </div><p class="note">Ücret yok, Para sekmesine bir şey yazılmaz.</p>`
+    : type.noBuy ? null : html`<div class="section-h">Satın alma <span class="right muted">${type.usesCost ? '' : 'isteğe bağlı'}</span></div>
+    ${s.buy ? html`<div class="group">
+        <div class="field"><label for="buy-amount">Ücret</label><div class="ctl"><${NumInput} id="buy-amount" value=${s.buy.amount} onChange=${(v) => setBuy({ amount: v })} /><span class="unit">₺</span></div></div>
+        <div class="field"><label for="buy-date">Satın alma tarihi</label><div class="ctl">
+          <input class="in" id="buy-date" type="datetime-local" value=${toLocalInput(s.buy.date)} onInput=${(e) => setBuy({ date: fromLocalInput(e.target.value) })} onChange=${(e) => setBuy({ date: fromLocalInput(e.target.value) })} /></div></div>
+        <div class="field"><label for="buy-seller">Satın alma yeri</label><div class="ctl"><input class="in" id="buy-seller" placeholder="D&R, PlayStation Store, Steam…" value=${s.buy.seller} onInput=${(e) => setBuy({ seller: e.target.value })} /></div></div>
+        <div class="field"><label for="buy-cat">Kategori</label><div class="ctl"><${CatButton} id="buy-cat" income=${false} value=${s.buy.catId} onChange=${(v) => setBuy({ catId: v })} /></div></div>
+        <div class="field"><label for="buy-acc">Hesap</label><div class="ctl"><${AccountSelect} id="buy-acc" value=${s.buy.accountId} onChange=${(v) => setBuy({ accountId: v })} /></div></div>
+        <button class="row tap" onClick=${() => up({ buy: null })}><span class="expense small" style=${{ fontWeight: 600 }}>Satın alma bilgisini kaldır</span></button>
+      </div>
+      <p class="note">Ücret, Para sekmesine satın alma tarihinde gider olarak yazılır.</p>`
+    : html`<div class="group"><button class="row tap" onClick=${() => setBuy({})}><span style=${{ color: 'var(--accent)', fontWeight: 700 }}>+ Satın alma bilgisi ekle</span></button></div>`}`}
+    <div class="section-h">Not</div>
+    <div class="group"><div class="field stack"><textarea class="in" id="item-note" placeholder="Not ekle" value=${s.note} onInput=${(e) => up({ note: e.target.value })}></textarea></div></div>
+    <div style=${{ marginTop: '20px' }}><button class="btn primary block" onClick=${save}>Kaydet</button></div>
+  <//>`;
+}
+
+/** Sezonlar ve her sezonun bölüm sayısı (yayında olan sezonda bilinen kadarı). */
+function SeasonEditor({ seasons, onChange }) {
+  const set = (i, v) => onChange(seasons.map((x, j) => (j === i ? v : x)));
+  return html`<div class="section-h">Sezonlar <span class="right muted">${seasons.length ? seasons.length + ' sezon · ' + seasons.reduce((t, n) => t + (n || 0), 0) + ' bölüm' : ''}</span></div>
+    <div class="group">
+      ${seasons.map((n, i) => html`<div class="field"><label for=${'season-' + (i + 1)}>${i + 1}. sezon</label><div class="ctl">
+        <${NumInput} id=${'season-' + (i + 1)} value=${n || null} onChange=${(v) => set(i, v || 0)} /><span class="unit">bölüm</span></div></div>`)}
+      <div class="field" style=${{ gap: '14px' }}>
+        <button class="linkbtn" id="season-add" onClick=${() => onChange([...seasons, seasons.length ? seasons[seasons.length - 1] : 0])}>+ Sezon ekle</button>
+        ${seasons.length > 0 && html`<button class="linkbtn expense" id="season-del" onClick=${() => onChange(seasons.slice(0, -1))}>Son sezonu sil</button>`}
+      </div>
+    </div>
+    <p class="note">Her sezonun bölüm sayısını yaz; izledikçe sezonun ve dizinin yüzde kaçı bittiği hesaplanır. Yeni sezon çıkınca buradan eklersin.</p>`;
+}
+
+/** TV Time gibi: sezon sezon bölüm kutuları; izlenen dolu (platform rengiyle), boşa dokununca o bölüm kaydedilir. */
+const PLAT_COLORS = { TV: '#475569', Netflix: '#e50914', 'Amazon Prime Video': '#00a8e1', 'Disney+': '#113ccf', Exxen: '#f6b800', 'HBO Max': '#5822b4', Tabii: '#0f766e', YouTube: '#ff0000', 'IP TV': '#ea580c', 'Diğer': '#64748b' };
+function SeasonGrid({ it, type }) {
+  const pr = Q.series(it);
+  const wt = usageTypesFor(it.typeId).find(([ut]) => ut.episodes);
+  const open = (s, e) => {
+    const a = pr.seen.get(s + ':' + e);
+    if (a) Nav.push(ActivityDetail, { id: a.id });
+    else if (wt) Nav.push(ActivityEditor, { typeId: wt[0].id, initValues: { ...nextEpValues(wt[0], { series: it.id }, null), season: s || undefined, episode: e, count: 1 } });
+  };
+  const plats = Object.entries(pr.plat).sort((a, b) => b[1] - a[1]);
+  return html`
+    <div class="tiles" style=${{ marginTop: '12px' }}>
+      <${Tile} k="İzlenen bölüm" v=${pr.watched} />
+      <${Tile} k="Toplam" v=${pr.total || '–'} />
+      <${Tile} k="Bitti" v=${pr.pct === null ? '–' : '%' + pr.pct} cls=${pr.pct === 100 ? 'income' : ''} />
+    </div>
+    ${wt && pr.next && it.status !== 'done' && html`<button class="btn primary block" id="ep-next" style=${{ marginTop: '10px' }} onClick=${() => Nav.push(ActivityEditor, { typeId: wt[0].id, initValues: nextEpValues(wt[0], { series: it.id }, null) })}>▶ ${epLabel(pr.next.s, pr.next.e)} izledim</button>`}
+    ${pr.seasons.map((x) => {
+      const n = Math.max(x.total, ...[...pr.seen.keys()].filter((k) => +k.split(':')[0] === x.n).map((k) => +k.split(':')[1]), 0);
+      return html`<div class="section-h"><span>${pr.flat ? 'Bölümler' : x.n + '. sezon'}</span><span class="right muted num">${x.total ? `${x.watched}/${x.total} · %${x.pct}` : x.watched ? x.watched + ' bölüm' : ''}</span></div>
+        ${x.total > 0 && html`<div class="wear" style=${{ margin: '0 0 8px' }}><i class=${x.pct >= 100 ? 'done' : ''} style=${{ width: x.pct + '%' }}></i></div>`}
+        <div class="eps" role="list">${Array.from({ length: n }, (_, i) => {
+          const a = pr.seen.get(x.n + ':' + (i + 1)), pf = a && a.values && a.values.platform;
+          return html`<button role="listitem" class=${'ep' + (a ? ' on' : '')} style=${pf ? { '--c': PLAT_COLORS[pf] || type.color } : { '--c': type.color }}
+            title=${epLabel(x.n, i + 1) + (a ? ' · ' + F.shortDate(a.start) + (pf ? ' · ' + pf : '') : ' · izlenmedi')} aria-label=${epLabel(x.n, i + 1) + (a ? ', izlendi' : ', izlenmedi')} onClick=${() => open(x.n, i + 1)}>${i + 1}</button>`;
+        })}${!x.total && html`<button class="ep add" aria-label="Sonraki bölüm" onClick=${() => open(x.n, n + 1)}>+</button>`}</div>`;
+    })}
+    ${!pr.seasons.length && html`<p class="note">Dizinin sezonlarını “Düzenle”den ekle.</p>`}
+    ${plats.length > 0 && html`<div class="section-h">Hangi platformdan izledim?</div>
+      <${HBars} rows=${plats.map(([name, value]) => ({ name, value }))} fmt=${(v) => v + ' bölüm'} />`}
+    <p class="note">Dolu kutular izlenen bölümler; rengi izlediğin platform. Boş kutuya dokununca o bölümü kaydedersin.</p>`;
+}
+
+/** Bu arşiv türünü seçebilen aktivite türleri (ör. Kitap → Kitap okuma). */
+function usageTypesFor(itemTypeId) {
+  const out = [];
+  for (const t of Q.types()) for (const f of t.fields || []) if (f.kind === 'item' && (f.itemTypes || []).includes(itemTypeId)) { out.push([t, f]); break; }
+  return out;
+}
+
+function ItemDetail({ id }) {
+  useStore();
+  const it = Store.get('items', id);
+  if (!it) return html`<${Sheet} title="Arşiv"><${Empty} title="Öğe bulunamadı">Silinmiş olabilir.<//><//>`;
+  const t = Store.get('types', it.typeId);
+  const fields = ((t && t.fields) || []).map((f) => [f.name, fieldDisplay(f, it.values && it.values[f.id])]).filter((x) => x[1]);
+  const uses = Q.itemUses(id);
+  const done = uses.filter((a) => !Q.planned(a));
+  const dur = done.reduce((s, a) => s + (Q.duration(a) || 0), 0);
+  // Kullanım kayıtlarındaki sayı alanlarının toplamı (ör. okunan sayfa).
+  const sums = {};
+  for (const a of done) {
+    const at = Store.get('types', a.typeId);
+    for (const f of (at && at.fields) || []) if (f.kind === 'number' && a.values && typeof a.values[f.id] === 'number' && !/sezon|bölüm/i.test(f.name)) {
+      const k = f.name;
+      sums[k] = (sums[k] || 0) + a.values[f.id];
+    }
+  }
+  const usage = usageTypesFor(it.typeId);
+  const since = Q.itemSince(it), age = Q.itemAgeDays(it);
+  const worn = t && t.replaceDays && it.status === 'active' && age >= t.replaceDays;
+  const del = () => askConfirm(`“${it.title}” arşivden silinsin mi? ${uses.length ? 'Kullanım kayıtları kalır ama bu öğeye bağlantıları kopar.' : ''}`, 'Sil', () => { Nav.pop(); Store.remove('items', id); toast('Silindi'); });
+  const setStatus = (v) => Store.save('items', { ...it, status: v, finishedAt: v === 'done' ? it.finishedAt || Date.now() : null, startedAt: it.startedAt || (v === 'active' ? Date.now() : null) });
+  return html`<${Sheet} title=${t ? t.name : 'Arşiv'} right=${html`<button class="linkbtn" onClick=${() => Nav.push(ItemEditor, { id })}>Düzenle</button>`}>
+    <div class="hero"><${Badge} emoji=${t && t.emoji} color=${t && t.color} size="lg" /><div><h2>${it.title || 'Adsız'}</h2><div class="muted">${t ? t.name : ''}</div></div></div>
+    ${!(t && t.instant) && html`<div style=${{ marginTop: '12px' }}><${Seg} value=${it.status || 'queue'} options=${statusesOf(t)} onChange=${setStatus} /></div>`}
+    ${worn && html`<div class="banner warn">⚠️ ${F.age(age)} oldu. ${Math.round(t.replaceDays / 30)} ayı geçti, değiştirme zamanı.</div>`}
+    ${t && (t.replaceDays || t.single) && since && it.status !== 'queue' && html`<div class="group" style=${{ marginTop: '12px' }}>
+      <div class="field"><span class="lbl">Ne zamandan beri</span><div class="ctl">${F.shortDate(since)}</div></div>
+      <div class="field"><span class="lbl">${it.status === 'done' ? 'Kullanım süresi' : 'Kullanılıyor'}</span><div class="ctl num">${F.age(Math.floor((((it.status === 'done' && it.finishedAt) || Date.now()) - since) / 86400000))}</div></div>
+      ${it.status === 'done' && it.finishedAt && html`<div class="field"><span class="lbl">Bıraktım</span><div class="ctl">${F.shortDate(it.finishedAt)}</div></div>`}
+    </div>`}
+    ${usage.length > 0 && !(t && t.episodic) && html`<div style=${{ display: 'grid', gap: '8px', marginTop: '12px' }}>${usage.map(([ut, f]) => html`
+      <button class="btn primary block" onClick=${() => Nav.push(ActivityEditor, { typeId: ut.id, initValues: { [f.id]: id }, closeAll: false })}>${ut.emoji} ${ut.name} ekle</button>`)}</div>`}
+    ${t && t.episodic && html`<${SeasonGrid} it=${it} type=${t} />`}
+    ${!(t && t.wardrobe) && html`<div class="tiles" style=${{ marginTop: '12px' }}>
+      <${Tile} k=${t && t.episodic ? 'İzleme' : (t && t.useLabel) || 'Kullanım'} v=${done.length} />
+      <${Tile} k="Süre" v=${dur ? F.dur(dur) : '–'} />
+      <${Tile} k="Son" v=${done.length ? F.shortDate(done[0].start) : '–'} />
+    </div>`}
+    ${(() => { // İzleyiş/kullanım puanları: son puan ve birden çoksa ortalama.
+      const rs = []; for (const a of done) { const at = Store.get('types', a.typeId); const rf = ((at && at.fields) || []).find((f) => f.kind === 'rating'); const r = rf && a.values && a.values[rf.id]; if (r > 0) rs.push(r); }
+      if (!rs.length) return null;
+      const avg = rs.reduce((x, y) => x + y, 0) / rs.length;
+      return html`<div class="group" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Puanım</span><div class="ctl">${'★'.repeat(rs[0]) + '☆'.repeat(Math.max(0, 5 - rs[0]))}${rs.length > 1 ? html` <span class="muted small num">ort. ${F.num(Math.round(avg * 10) / 10)}</span>` : ''}</div></div></div>`;
+    })()}
+    ${Object.keys(sums).length > 0 && html`<div class="group" style=${{ marginTop: '10px' }}>${Object.entries(sums).map(([k, v]) => html`<div class="field"><span class="lbl">Toplam ${k.toLocaleLowerCase(TR)}</span><div class="ctl num">${F.num(v)}</div></div>`)}</div>`}
+    ${fields.length > 0 && html`<div class="section-h">Bilgiler</div><div class="group">${fields.map(([k, v]) => html`<div class="field"><span class="lbl">${k}</span><div class="ctl" style=${{ textAlign: 'right' }}>${v}</div></div>`)}</div>`}
+    ${t && t.shelf && (() => { const pr = Q.progress(it); return pr.total ? html`<div class="group" style=${{ marginTop: '10px' }}><div class="field" style=${{ display: 'block' }}>
+      <div style=${{ display: 'flex', justifyContent: 'space-between' }}><span class="lbl">Okunan</span><b class="num">%${it.status === 'done' ? 100 : pr.pct}</b></div>
+      <div class="wear"><i style=${{ width: (it.status === 'done' ? 100 : pr.pct) + '%' }}></i></div>
+      <div class="small muted num" style=${{ marginTop: '6px' }}>${F.num(pr.read)} / ${F.num(pr.total)} sayfa</div></div></div>` : null; })()}
+    ${(it.acq === 'gift' || it.acq === 'free') && html`<div class="section-h">Edinme</div><div class="group">
+      <div class="field"><span class="lbl">${it.acq === 'gift' ? 'Hediye' : 'Ücretsiz'}</span><div class="ctl">${F.shortDate(it.gotAt || it.createdAt)}</div></div>
+      ${it.giftFrom && html`<div class="field"><span class="lbl">Kimden</span><div class="ctl">${it.giftFrom}</div></div>`}</div>`}
+    ${it.buy && html`<div class="section-h">Satın alma</div><div class="group">
+      ${it.buy.amount > 0 && html`<div class="field"><span class="lbl">Ücret</span><div class="ctl num expense">${F.money(it.buy.amount)}</div></div>`}
+      <div class="field"><span class="lbl">Tarih</span><div class="ctl">${F.shortDate(it.buy.date)}</div></div>
+      ${it.buy.seller && html`<div class="field"><span class="lbl">Yer</span><div class="ctl">${it.buy.seller}</div></div>`}</div>`}
+    ${uses.length > 0 && html`<div class="section-h">${t && t.useLabel ? t.useLabel + " geçmişi" : "Kullanım geçmişi"}</div><div class="group">${uses.map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>`}
+    ${it.note && html`<div class="section-h">Not</div><div class="group"><div class="field" style=${{ whiteSpace: 'pre-wrap' }}>${it.note}</div></div>`}
+    <div style=${{ marginTop: '22px' }}><button class="btn danger block" onClick=${del}>Arşivden sil</button></div>
+  <//>`;
+}
+
+function ItemPicker({ itemTypes, value, onPick }) {
+  useStore();
+  const [q, setQ] = useState('');
+  const allowed = (itemTypes || []).length ? itemTypes : Q.itemTypes(true).map((t) => t.id);
+  const items = Q.items().filter((i) => allowed.includes(i.typeId) && (!q || (i.title || '').toLocaleLowerCase(TR).includes(q.toLocaleLowerCase(TR))))
+    .sort((a, b) => (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1));
+  const pick = (id) => { onPick(id); Nav.pop(); };
+  const types = allowed.map((id) => Store.get('types', id)).filter(Boolean);
+  return html`<${Sheet} title="Arşivden seç" left=${html`<${Back} />`}>
+    <div class="group"><div class="field"><span class="muted"><${Icon} name="search" size=${18} /></span>
+      <input class="in" id="ip-q" style=${{ textAlign: 'left' }} placeholder="Ara" value=${q} onInput=${(e) => setQ(e.target.value)} /></div></div>
+    <div style=${{ display: 'grid', gap: '8px', marginTop: '12px' }}>${types.map((t) => html`
+      <button class="btn primary block" onClick=${() => Nav.push(ItemEditor, { typeId: t.id, initialTitle: q, onSaved: (nid) => pick(nid) })}>+ Yeni ${t.name.toLocaleLowerCase(TR)}${q ? `: “${q}”` : ''}</button>`)}</div>
+    ${value && html`<div style=${{ marginTop: '8px', textAlign: 'center' }}><button class="linkbtn" onClick=${() => pick(null)}>Seçimi kaldır</button></div>`}
+    ${items.length > 0 ? html`<div class="section-h">Arşivim</div>
+      <div class="group">${items.map((it) => html`<div style=${{ position: 'relative' }}><${ItemRow} it=${it} onClick=${() => pick(it.id)} />${it.id === value && html`<span class="income" style=${{ position: 'absolute', right: '14px', top: '14px', fontWeight: 800 }}>✓</span>`}</div>`)}</div>`
+      : !q && html`<${Empty} title="Henüz yok">Yukarıdan yenisini ekle; bir kere ekleyince sonraki seferlerde listeden seçersin.<//>`}
+  <//>`;
+}
+
+/* Gelir-gider: hesaplar, iki seviyeli kategoriler, hareketler, transferler. */
+
+// ---------- Hazır kategoriler ve hesaplar ----------
+const trSlug = (s) => s.toLocaleLowerCase(TR).replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ı/g, 'i').replace(/ö/g, 'o').replace(/ş/g, 's').replace(/ü/g, 'u').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const catId = (income, main, sub) => (income ? 'ci-' : 'ce-') + trSlug(main) + (sub ? '--' + trSlug(sub) : '');
+const DEFAULT_CATS = {
+  expense: [
+    ['Araba', '🚗', ['Bakım Onarım', 'Benzin', 'LPG', 'Aksesuar', 'Yedek Parça']],
+    ['Giyim', '👕', ['Ayakkabı', 'Üst Giyim', 'Alt Giyim', 'İç Giyim', 'Aksesuar']],
+    ['Yeme-İçme', '🍽️', ['Kahvaltı', 'Öğle Yemeği', 'Akşam Yemeği', 'Atıştırmalıklar', 'İçecekler', 'Mutfak Alışverişi']],
+    ['Eğlence', '🎟️', ['Sinema Bileti', 'Tiyatro Bileti', 'Konser Bileti', 'Futbol Maç Bileti', 'Basketbol Maç Bileti', 'Müzekart Yıllık Ücreti', 'Gazete', 'Dergi']],
+    ['Faturalar', '🧾', ['Elektrik Faturası', 'Su Faturası', 'Doğalgaz Faturası', 'İnternet Faturası', 'Telefon Faturası']],
+    ['Ev', '🏠', ['Ev Eşyası', 'Tadilat', 'Usta İşçilik']],
+    ['Seyahat', '✈️', ['Uçak Bileti', 'Otobüs Bileti', 'Tren Bileti', 'Taksi Ücreti', 'Ankara Kart Dolum']],
+    // Hazır aktivite türlerinin ihtiyaç duyduğu ek ana kategoriler (silinebilir).
+    ['Spor', '⚽', []],
+    ['Kişisel Bakım', '💈', []],
+    ['Sağlık', '🏥', []],
+    ['Eğitim', '🎓', ['Kitap']],
+    ['Kitap ve Oyun', '📚', ['PS5 Oyunu', 'PC Oyunu']],
+    ['Diğer', '📦', []],
+  ],
+  income: [
+    ['Maaş', '💼', []],
+    ['Maaş Kıst Ödemesi', '💼', []],
+    ['Harcırah', '🧳', []],
+    ['Harcırah Avansı', '🧳', []],
+    ['Aileden Gelen Bağışlar', '👨‍👩‍👧', []],
+    ['Karımdan Gelen Bağışlar', '❤️', []],
+    ['Diğer Gelir', '💰', []],
+  ],
+};
+const ACCOUNT_KINDS = { bank: 'Vadesiz hesap', card: 'Kredi kartı', loan: 'Kredi', cash: 'Nakit', other: 'Diğer' };
+const ACCOUNT_EMOJI = { bank: '🏦', card: '💳', loan: '🏠', cash: '💵', other: '👛' };
+const CURRENCIES = { TRY: '₺', EUR: '€', USD: '$' };
+const DEFAULT_ACCOUNTS = [
+  ['halk', 'Halkbank Vadesiz Hesap', 'bank'], ['ziraat', 'Ziraat Bankası Vadesiz Hesap', 'bank'], ['vakif', 'Vakıfbank Vadesiz Hesap', 'bank'],
+  ['is', 'İş Bankası Vadesiz Hesap', 'bank'], ['halk-eur', 'Halkbank Euro Hesabı', 'bank', 'EUR'], ['halk-kk', 'Halkbank Kredi Kartı', 'card'],
+  ['is-kk', 'İş Bankası Kredi Kartı', 'card'], ['vakif-kk', 'Vakıfbank Kredi Kartı', 'card'], ['vakif-sanal', 'Vakıfbank Sanal Kart', 'card'],
+  ['is-konut', 'İş Bankası Konut Kredisi Hesabı', 'loan'], ['nakit', 'Nakit', 'cash'],
+];
+// Hazır türlerin varsayılan kategorisi.
+const TYPE_CAT = {
+  haircut: ['Kişisel Bakım'], football: ['Spor'], gym: ['Spor'], film: ['Eğlence', 'Sinema Bileti'], theatre: ['Eğlence', 'Tiyatro Bileti'],
+  concert: ['Eğlence', 'Konser Bileti'], match: ['Eğlence'], travel: ['Seyahat'], hospital: ['Sağlık'], education: ['Eğitim'], exam: ['Eğitim'], shopping: ['Diğer'],
+  food: ['Yeme-İçme'], coffee: ['Yeme-İçme', 'İçecekler'], i_book: ['Eğitim', 'Kitap'], i_magazine: ['Eğlence', 'Dergi'], i_newspaper: ['Eğlence', 'Gazete'],
+  i_ps5: ['Kitap ve Oyun', 'PS5 Oyunu'], i_pc: ['Kitap ve Oyun', 'PC Oyunu'], i_series: ['Eğlence'], i_clothes: ['Giyim'],
+  i_toothbrush: ['Kişisel Bakım'], i_cleats: ['Spor'], transport: ['Seyahat'], i_brushhead: ['Kişisel Bakım'],
+};
+// Eski sürümdeki düz kategori adlarının yeni karşılığı.
+const LEGACY_EXP = { 'Spor': ['Spor'], 'Eğlence': ['Eğlence'], 'Yemek': ['Yeme-İçme'], 'Kafe': ['Yeme-İçme', 'İçecekler'], 'Market': ['Yeme-İçme', 'Mutfak Alışverişi'],
+  'Ulaşım': ['Seyahat'], 'Seyahat': ['Seyahat'], 'Kişisel bakım': ['Kişisel Bakım'], 'Sağlık': ['Sağlık'], 'Fatura': ['Faturalar'], 'Kira': ['Ev'], 'Alışveriş': ['Diğer'], 'Eğitim': ['Eğitim'], 'Diğer': ['Diğer'] };
+const LEGACY_INC = { 'Maaş': ['Maaş'] };
+
+function seedMoney() {
+  if (Store.data.cats.size === 0) {
+    for (const income of [false, true]) {
+      (income ? DEFAULT_CATS.income : DEFAULT_CATS.expense).forEach(([name, emoji, subs], i) => {
+        const pid = catId(income, name);
+        Store.save('cats', { id: pid, name, emoji, income, parentId: null, order: i });
+        subs.forEach((sn, j) => Store.save('cats', { id: catId(income, name, sn), name: sn, income, parentId: pid, order: j }));
+      });
+    }
+  }
+  if (Store.data.accounts.size === 0) {
+    DEFAULT_ACCOUNTS.forEach(([id, name, kind, cur], i) => Store.save('accounts', { id: 'acc-' + id, name, kind, currency: cur || 'TRY', opening: 0, order: i }));
+  }
+}
+
+// ---------- Sorgular ----------
+const M = {
+  cats: (income) => Store.list('cats').filter((c) => !!c.income === !!income),
+  mains: (income) => M.cats(income).filter((c) => !c.parentId).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+  subs: (pid) => Store.list('cats').filter((c) => c.parentId === pid).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+  accounts: (all = false) => Store.list('accounts').filter((a) => all || !a.archived).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+  /** Ad yolundan kategori kimliği (varsa). */
+  byPath(income, path) { if (!path) return null; const id = catId(income, path[0], path[1]); return Store.get('cats', id) ? id : (Store.get('cats', catId(income, path[0])) ? catId(income, path[0]) : null); },
+  other(income) { return M.byPath(income, [income ? 'Diğer Gelir' : 'Diğer']) || (M.mains(income)[0] || {}).id || null; },
+  /** Bir ücret/hareketin kategorisi: yeni kimlik, yoksa eski düz addan eşleme. */
+  resolve(x, income) {
+    if (x && x.catId && Store.get('cats', x.catId)) return x.catId;
+    const name = x && x.category;
+    if (name) {
+      const byName = M.cats(income).find((c) => c.name === name);
+      if (byName) return byName.id;
+      // "Ana › Alt" yazılmış ama alt kategori silinmişse ana kategoriye düş.
+      const [pn, sn] = name.split(' › ');
+      const pm = M.mains(income).find((c) => c.name === pn);
+      if (pm) { const sc = sn && M.subs(pm.id).find((c) => c.name === sn); return sc ? sc.id : pm.id; }
+      const p = (income ? LEGACY_INC : LEGACY_EXP)[name];
+      const id = M.byPath(income, p);
+      if (id) return id;
+    }
+    return M.other(income);
+  },
+  typeCat(type) { return (type && type.catId && Store.get('cats', type.catId)) ? type.catId : M.byPath(false, TYPE_CAT[type && type.id]) || M.resolve({ category: type && type.category }, false); },
+  main(id) { const c = Store.get('cats', id); return c ? (c.parentId ? c.parentId : c.id) : null; },
+  path(id) { const c = Store.get('cats', id); if (!c) return 'Kategorisiz'; const p = c.parentId && Store.get('cats', c.parentId); return p ? `${p.name} › ${c.name}` : c.name; },
+  emoji(id) { const c = Store.get('cats', id); if (!c) return '🧾'; const p = c.parentId && Store.get('cats', c.parentId); return (p || c).emoji || '🧾'; },
+  cur: (accId) => { const a = Store.get('accounts', accId); return (a && a.currency) || 'TRY'; },
+  fmt(v, cur = 'TRY') { return cur === 'TRY' ? F.money(v) : new Intl.NumberFormat(TR, { style: 'currency', currency: cur, maximumFractionDigits: 2 }).format(v || 0); },
+  /** Bugüne kadarki bakiye: açılış + gelirler − giderler ± transferler. */
+  balance(accId, until = Date.now()) {
+    const a = Store.get('accounts', accId);
+    let b = (a && a.opening) || 0;
+    for (const m of Q.moneyMoves()) {
+      if (m.date > until) continue;
+      if (m.kind === 'transfer') { if (m.accountId === accId) b -= m.amount; if (m.toAccountId === accId) b += (m.toAmount || m.amount); }
+      else if (m.accountId === accId) b += m.income ? m.amount : -m.amount;
+    }
+    return b;
+  },
+};
+
+// ---------- Ortak giriş parçaları ----------
+function CatButton({ income, value, onChange, id }) {
+  return html`<button class="linkbtn" id=${id} onClick=${() => Nav.push(CatPicker, { income, value, onPick: onChange })}>${value ? M.path(value) : 'Seç'}</button>`;
+}
+function AccountSelect({ value, onChange, id, exclude }) {
+  const accs = M.accounts().filter((a) => a.id !== exclude || a.id === value);
+  return html`<select class="in" id=${id} value=${value || ''} onChange=${(e) => onChange(e.target.value || null)}>
+    <option value="">Hesap seçilmedi</option>
+    ${accs.map((a) => html`<option value=${a.id}>${a.name}${a.currency && a.currency !== 'TRY' ? ' (' + a.currency + ')' : ''}</option>`)}
+  </select>`;
+}
+/** En son kullanılan hesap (yeni kayıtlarda varsayılan). */
+function lastAccount() { return (M.accounts().slice().sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0))[0] || {}).id || null; }
+function touchAccount(id) { const a = Store.get('accounts', id); if (a) Store.save('accounts', { ...a, lastUsed: Date.now() }); }
+
+function CatPicker({ income, value, onPick }) {
+  useStore();
+  const [open, setOpen] = useState(() => M.main(value));
+  const [q, setQ] = useState('');
+  const pick = (id) => { onPick(id); Nav.pop(); };
+  const mains = M.mains(income);
+  const ql = q.toLocaleLowerCase(TR);
+  const hits = q ? M.cats(income).filter((c) => M.path(c.id).toLocaleLowerCase(TR).includes(ql)) : null;
+  return html`<${Sheet} title=${income ? 'Gelir kategorisi' : 'Gider kategorisi'} left=${html`<${Back} />`} right=${html`<button class="linkbtn" onClick=${() => Nav.push(CategoriesScreen, { income })}>Düzenle</button>`}>
+    <div class="group"><div class="field"><span class="muted"><${Icon} name="search" size=${18} /></span>
+      <input class="in" id="cat-q" style=${{ textAlign: 'left' }} placeholder="Kategori ara" value=${q} onInput=${(e) => setQ(e.target.value)} /></div></div>
+    ${hits ? html`<div class="group" style=${{ marginTop: '12px' }}>${hits.map((c) => html`<button class="row tap" onClick=${() => pick(c.id)}>
+        <span class="badge sm">${M.emoji(c.id)}</span><div class="main"><div class="title">${M.path(c.id)}</div></div>${c.id === value && html`<span class="income">✓</span>`}</button>`)}
+        ${hits.length === 0 && html`<div class="row muted">Bulunamadı</div>`}</div>`
+    : html`<div class="group" style=${{ marginTop: '12px' }}>${mains.map((c) => {
+        const subs = M.subs(c.id), isOpen = open === c.id;
+        return html`<div class="catblock">
+          <div class="row">
+            <button class="main rowbtn" onClick=${() => pick(c.id)}><span class="badge sm">${c.emoji || '🧾'}</span><span class="title">${c.name}</span>${c.id === value && html`<span class="income"> ✓</span>`}</button>
+            ${subs.length > 0 && html`<button class="iconbtn" aria-label=${c.name + ' alt kategorileri'} aria-expanded=${isOpen} onClick=${() => setOpen(isOpen ? null : c.id)}>${isOpen ? '▴' : '▾'}</button>`}
+          </div>
+          ${isOpen && subs.map((sc) => html`<button class="row tap sub" onClick=${() => pick(sc.id)}><div class="main"><div class="title">${sc.name}</div></div>${sc.id === value && html`<span class="income">✓</span>`}</button>`)}
+        </div>`;
+      })}</div>`}
+    <p class="note">Ana kategoriye dokunursan ana kategori, oka dokunup alt kategoriyi seçersen alt kategori yazılır.</p>
+  <//>`;
+}
+
+// ---------- Sekme ----------
+function FinanceTab() {
+  useStore();
+  const [month, setMonth] = useState(startOfMonth(new Date()));
+  const [openCat, setOpenCat] = useState(null);
+  const [accFilter, setAccFilter] = useState('');
+  const first = startOfMonth(month), next = addMonths(first, 1);
+  const monthMoves = Q.moneyMoves().filter((m) => m.date >= first.getTime() && m.date < next.getTime());
+  const moves = monthMoves.filter((m) => !accFilter || m.accountId === accFilter || m.toAccountId === accFilter);
+  const tl = moves.filter((m) => m.kind !== 'transfer' && M.cur(m.accountId) === 'TRY');
+  const income = tl.filter((m) => m.income).reduce((s, m) => s + m.amount, 0);
+  const expense = tl.filter((m) => !m.income).reduce((s, m) => s + m.amount, 0);
+  const byMain = {}, bySub = {};
+  for (const m of tl) if (!m.income) {
+    const mid = M.main(m.catId) || 'none';
+    byMain[mid] = (byMain[mid] || 0) + m.amount;
+    (bySub[mid] = bySub[mid] || {})[m.catId] = (bySub[mid][m.catId] || 0) + m.amount;
+  }
+  const mains = Object.entries(byMain).sort((a, b) => b[1] - a[1]);
+  const groups = [];
+  for (const m of moves) {
+    const k = dayKey(m.date);
+    if (!groups.length || groups[groups.length - 1].k !== k) groups.push({ k, d: m.date, items: [] });
+    groups[groups.length - 1].items.push(m);
+  }
+  const accs = M.accounts();
+  const total = accs.filter((a) => (a.currency || 'TRY') === 'TRY').reduce((s, a) => s + M.balance(a.id), 0);
+  const fa = accFilter && Store.get('accounts', accFilter);
+  return html`<div class="screen">
+    <${TopBar} title="Gelir-Gider"><button class="iconbtn" aria-label="Hesaplar ve kategoriler" onClick=${() => Nav.push(MoneySettings)}><${Icon} name="edit" size=${18} /></button><//>
+    <div class="wrap">
+      <div class="money-actions">
+        <button class="btn" onClick=${() => Nav.push(MoneyEditor, { kind: 'expense', accountId: accFilter || undefined })}><b class="expense">−</b> Gider</button>
+        <button class="btn" onClick=${() => Nav.push(MoneyEditor, { kind: 'income', accountId: accFilter || undefined })}><b class="income">+</b> Gelir</button>
+        <button class="btn" onClick=${() => Nav.push(MoneyEditor, { kind: 'transfer', accountId: accFilter || undefined })}>⇄ Transfer</button>
+      </div>
+      <div class="section-h"><span>Hesaplar</span><span class="right num">Toplam ${F.money(total)}</span></div>
+      <div class="accs">${accs.map((a) => {
+        const b = M.balance(a.id);
+        return html`<button class=${'acc' + (accFilter === a.id ? ' on' : '')} onClick=${() => setAccFilter(accFilter === a.id ? '' : a.id)}>
+          <span class="acc-k">${ACCOUNT_EMOJI[a.kind] || '👛'} ${ACCOUNT_KINDS[a.kind] || ''}</span>
+          <span class="acc-n">${a.name}</span>
+          <span class=${'acc-b num ' + (b < 0 ? 'expense' : '')}>${M.fmt(b, a.currency)}</span>
+        </button>`;
+      })}
+        <button class="acc add" onClick=${() => Nav.push(AccountEditor, {})}><span class="acc-n">+ Hesap ekle</span></button>
+      </div>
+      ${fa && html`<div class="banner" style=${{ display: 'flex', alignItems: 'center', gap: '8px' }}><span style=${{ flex: 1 }}>Sadece <b>${fa.name}</b> gösteriliyor</span>
+        <button class="btn small" onClick=${() => Nav.push(AccountDetail, { id: fa.id })}>Hesap</button><button class="btn small" onClick=${() => setAccFilter('')}>Tümü</button></div>`}
+      <div class="cal-h" style=${{ margin: '16px 0 10px' }}>
+        <button class="iconbtn" aria-label="Önceki ay" onClick=${() => setMonth(addMonths(first, -1))}><${Icon} name="back" size=${18} /></button>
+        <h2 style=${{ fontSize: '18px' }}>${F.monthTitle(first)}</h2>
+        <button class="iconbtn" aria-label="Sonraki ay" onClick=${() => setMonth(addMonths(first, 1))}><${Icon} name="right" size=${18} /></button>
+      </div>
+      <div class="tiles">
+        <${Tile} k="Gelir" v=${F.money(income)} cls="income" />
+        <${Tile} k="Gider" v=${F.money(expense)} cls="expense" />
+        <${Tile} k="Net" v=${F.money(income - expense)} cls=${income - expense >= 0 ? 'income' : 'expense'} />
+      </div>
+      ${mains.length > 0 && html`<div class="section-h">Giderler, kategoriye göre</div>
+        <div class="group">${mains.map(([mid, v]) => {
+          const c = Store.get('cats', mid), subs = Object.entries(bySub[mid] || {}).sort((a, b) => b[1] - a[1]);
+          const isOpen = openCat === mid;
+          return html`<button class="row tap" style=${{ display: 'block' }} onClick=${() => setOpenCat(isOpen ? null : mid)} aria-expanded=${isOpen}>
+            <div style=${{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>${c ? (c.emoji || '🧾') + ' ' + c.name : 'Kategorisiz'} <span class="muted small">${subs.length > 1 || (subs[0] && subs[0][0] !== mid) ? (isOpen ? '▴' : '▾') : ''}</span></span><span class="num">${F.money(v)}</span></div>
+            <div class="bar"><i style=${{ width: Math.max(2, (v / mains[0][1]) * 100) + '%' }}></i></div>
+            ${isOpen && html`<div class="subcats">${subs.map(([sid, sv]) => html`<div><span>${sid === mid ? 'Genel' : (Store.get('cats', sid) || {}).name}</span><span class="num">${F.money(sv)}</span></div>`)}</div>`}
+          </button>`;
+        })}</div>`}
+      ${groups.map((g) => html`<div class="section-h">${F.dayTitle(g.d)}</div>
+        <div class="group">${g.items.map((m) => html`<${MoveRow} m=${m} />`)}</div>`)}
+      ${moves.length === 0 && html`<${Empty} title="Bu ay hareket yok">Ücretli aktiviteler buraya kendiliğinden düşer. Maaş, fatura gibi hareketleri yukarıdaki düğmelerle ekleyebilirsin.<//>`}
+      ${monthMoves.some((m) => M.cur(m.accountId) !== 'TRY') && html`<p class="note">Döviz hesaplarındaki hareketler TL toplamlarına katılmaz.</p>`}
+    </div>
+  </div>`;
+}
+
+function MoveRow({ m }) {
+  const a = m.activityId && Store.get('activities', m.activityId);
+  const it = m.itemId && Store.get('items', m.itemId);
+  const t = (a || it) && Store.get('types', (a || it).typeId);
+  const acc = Store.get('accounts', m.accountId), to = Store.get('accounts', m.toAccountId);
+  const open = () => m.activityId ? Nav.push(ActivityDetail, { id: m.activityId }) : m.itemId ? Nav.push(ItemDetail, { id: m.itemId }) : Nav.push(MoneyEditor, { id: m.id });
+  const cur = M.cur(m.accountId);
+  if (m.kind === 'transfer') {
+    return html`<button class="row tap" onClick=${open}>
+      <${Badge} emoji="⇄" color="#475569" />
+      <div class="main"><div class="title">${m.note || 'Transfer'}</div><div class="sub">${(acc ? acc.name : '?') + ' → ' + (to ? to.name : '?')} · ${F.time(m.date)}</div></div>
+      <div class="end">${M.fmt(m.amount, cur)}</div></button>`;
+  }
+  return html`<button class="row tap" onClick=${open}>
+    <${Badge} emoji=${t ? t.emoji : M.emoji(m.catId)} color=${t ? t.color : m.income ? '#1f8a4c' : '#b4452f'} />
+    <div class="main"><div class="title">${m.title}</div><div class="sub">${[M.path(m.catId), acc && acc.name, F.time(m.date)].filter(Boolean).join(' · ')}</div></div>
+    <div class=${'end num ' + (m.income ? 'income' : '')}>${(m.income ? '+' : '−') + M.fmt(m.amount, cur)}</div>
+  </button>`;
+}
+
+function MoneyEditor({ id, kind, accountId }) {
+  useStore();
+  const existing = Store.get('money', id);
+  const [s, setS] = useState(() => {
+    if (existing) {
+      const k = existing.kind || (existing.income ? 'income' : 'expense');
+      return { ...existing, kind: k, catId: k === 'transfer' ? null : M.resolve(existing, k === 'income') };
+    }
+    const k = kind || 'expense';
+    return { kind: k, amount: null, catId: k === 'transfer' ? null : M.other(k === 'income'), accountId: accountId || lastAccount(), toAccountId: null, toAmount: null, date: Date.now(), note: '' };
+  });
+  const up = (p) => setS((x) => ({ ...x, ...p }));
+  const isT = s.kind === 'transfer';
+  const cross = isT && s.toAccountId && M.cur(s.accountId) !== M.cur(s.toAccountId);
+  const ok = s.amount > 0 && (!isT || (s.accountId && s.toAccountId && s.accountId !== s.toAccountId));
+  const save = () => {
+    if (!ok) return;
+    const rec = { id: existing ? existing.id : undefined, kind: s.kind, income: s.kind === 'income', amount: s.amount, date: s.date, note: (s.note || '').trim(), accountId: s.accountId || null };
+    if (isT) Object.assign(rec, { toAccountId: s.toAccountId, toAmount: cross && s.toAmount > 0 ? s.toAmount : null });
+    else Object.assign(rec, { catId: s.catId, category: M.path(s.catId) });
+    Store.save('money', rec);
+    if (s.accountId) touchAccount(s.accountId);
+    toast('Kaydedildi'); Nav.pop();
+  };
+  const del = () => askConfirm('Bu hareket silinsin mi?', 'Sil', () => { Store.remove('money', id); Nav.pop(); });
+  const cur = CURRENCIES[M.cur(s.accountId)] || '₺';
+  const title = existing ? 'Hareketi düzenle' : isT ? 'Transfer' : s.kind === 'income' ? 'Gelir ekle' : 'Gider ekle';
+  return html`<${Sheet} title=${title} right=${html`<button class="linkbtn" disabled=${!ok} onClick=${save}>Kaydet</button>`}>
+    <${Seg} value=${s.kind} options=${[['expense', 'Gider'], ['income', 'Gelir'], ['transfer', 'Transfer']]}
+      onChange=${(v) => up({ kind: v, catId: v === 'transfer' ? null : M.other(v === 'income') })} />
+    <div class="group" style=${{ marginTop: '12px' }}>
+      <div class="field"><label for="m-amount">Tutar</label><div class="ctl"><${NumInput} id="m-amount" value=${s.amount} onChange=${(v) => up({ amount: v })} /><span class="unit">${cur}</span></div></div>
+      ${!isT && html`<div class="field"><label for="m-cat">Kategori</label><div class="ctl"><${CatButton} id="m-cat" income=${s.kind === 'income'} value=${s.catId} onChange=${(v) => up({ catId: v })} /></div></div>`}
+      <div class="field"><label for="m-acc">${isT ? 'Nereden' : 'Hesap'}</label><div class="ctl"><${AccountSelect} id="m-acc" value=${s.accountId} onChange=${(v) => up({ accountId: v })} /></div></div>
+      ${isT && html`<div class="field"><label for="m-to">Nereye</label><div class="ctl"><${AccountSelect} id="m-to" value=${s.toAccountId} exclude=${s.accountId} onChange=${(v) => up({ toAccountId: v })} /></div></div>`}
+      ${cross && html`<div class="field"><label for="m-toamt">Geçen tutar</label><div class="ctl"><${NumInput} id="m-toamt" value=${s.toAmount} onChange=${(v) => up({ toAmount: v })} /><span class="unit">${CURRENCIES[M.cur(s.toAccountId)]}</span></div></div>`}
+      <div class="field"><label for="m-date">Tarih</label><div class="ctl"><input class="in" id="m-date" type="datetime-local" value=${toLocalInput(s.date)} onInput=${(e) => up({ date: fromLocalInput(e.target.value) })} onChange=${(e) => up({ date: fromLocalInput(e.target.value) })} /></div></div>
+      <div class="field"><label for="m-note">Açıklama</label><div class="ctl"><input class="in" id="m-note" placeholder=${isT ? 'ör. Kredi kartı ödemesi' : 'ör. Ekim maaşı'} value=${s.note} onInput=${(e) => up({ note: e.target.value })} /></div></div>
+    </div>
+    ${isT && html`<p class="note">Kredi kartı borcu ödemesi, kredi taksiti, hesaplar arası para aktarımı ve bankamatikten nakit çekme transferdir. Gelir veya gider sayılmaz, sadece bakiyeleri değiştirir.</p>`}
+    <div style=${{ display: 'grid', gap: '10px', marginTop: '20px' }}>
+      <button class="btn primary block" disabled=${!ok} onClick=${save}>Kaydet</button>
+      ${existing && html`<button class="btn danger block" onClick=${del}>Hareketi sil</button>`}
+    </div>
+  <//>`;
+}
+
+// ---------- Ayarlar: hesaplar ve kategoriler ----------
+function MoneySettings() {
+  useStore();
+  return html`<${Sheet} title="Hesaplar ve kategoriler">
+    <div class="group">
+      <button class="row tap" onClick=${() => Nav.push(AccountsScreen)}><${Badge} emoji="🏦" color="#2563eb" size="sm" /><div class="main"><div class="title">Hesaplar</div><div class="sub">${M.accounts().length} hesap</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>
+      <button class="row tap" onClick=${() => Nav.push(CategoriesScreen, { income: false })}><${Badge} emoji="🧾" color="#b4452f" size="sm" /><div class="main"><div class="title">Gider kategorileri</div><div class="sub">${M.mains(false).length} ana, ${M.cats(false).filter((c) => c.parentId).length} alt kategori</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>
+      <button class="row tap" onClick=${() => Nav.push(CategoriesScreen, { income: true })}><${Badge} emoji="💰" color="#1f8a4c" size="sm" /><div class="main"><div class="title">Gelir kategorileri</div><div class="sub">${M.mains(true).length} kategori</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>
+    </div>
+  <//>`;
+}
+
+function AccountsScreen() {
+  useStore();
+  const accs = M.accounts(true);
+  return html`<${Sheet} title="Hesaplar" left=${html`<${Back} />`} right=${html`<button class="linkbtn" onClick=${() => Nav.push(AccountEditor, {})}>Ekle</button>`}>
+    <div class="group">${accs.map((a) => {
+      const b = M.balance(a.id);
+      return html`<button class="row tap" style=${{ opacity: a.archived ? 0.5 : 1 }} onClick=${() => Nav.push(AccountDetail, { id: a.id })}>
+        <span class="badge sm">${ACCOUNT_EMOJI[a.kind] || '👛'}</span>
+        <div class="main"><div class="title">${a.name}${a.archived ? ' (gizli)' : ''}</div><div class="sub">${ACCOUNT_KINDS[a.kind] || ''}${a.currency && a.currency !== 'TRY' ? ' · ' + a.currency : ''}</div></div>
+        <div class=${'end num ' + (b < 0 ? 'expense' : '')}>${M.fmt(b, a.currency)}</div></button>`;
+    })}</div>
+    <p class="note">Bakiyeler, her hesabın açılış bakiyesine o hesaptan yapılan gelir, gider ve transferler eklenerek hesaplanır. Doğru görünmesi için her hesabın bugünkü bakiyesini bir kere "Açılış bakiyesi" olarak gir.</p>
+  <//>`;
+}
+
+function AccountDetail({ id }) {
+  useStore();
+  const a = Store.get('accounts', id);
+  if (!a) return html`<${Sheet} title="Hesap"><${Empty} title="Hesap bulunamadı">Silinmiş olabilir.<//><//>`;
+  const moves = Q.moneyMoves().filter((m) => m.accountId === id || m.toAccountId === id);
+  const b = M.balance(id);
+  const groups = [];
+  for (const m of moves.slice(0, 150)) {
+    const k = dayKey(m.date);
+    if (!groups.length || groups[groups.length - 1].k !== k) groups.push({ k, d: m.date, items: [] });
+    groups[groups.length - 1].items.push(m);
+  }
+  return html`<${Sheet} title=${a.name} left=${html`<${Back} />`} right=${html`<button class="linkbtn" onClick=${() => Nav.push(AccountEditor, { id })}>Düzenle</button>`}>
+    <div class="hero"><span class="badge lg">${ACCOUNT_EMOJI[a.kind] || '👛'}</span><div><div class="muted">${ACCOUNT_KINDS[a.kind]}${a.kind === 'card' || a.kind === 'loan' ? ' · borç eksi görünür' : ''}</div><h2 class=${'num ' + (b < 0 ? 'expense' : '')}>${M.fmt(b, a.currency)}</h2></div></div>
+    <div class="money-actions" style=${{ marginTop: '12px' }}>
+      <button class="btn" onClick=${() => Nav.push(MoneyEditor, { kind: 'expense', accountId: id })}>− Gider</button>
+      <button class="btn" onClick=${() => Nav.push(MoneyEditor, { kind: 'income', accountId: id })}>+ Gelir</button>
+      <button class="btn" onClick=${() => Nav.push(MoneyEditor, { kind: 'transfer', accountId: id })}>⇄ Transfer</button>
+    </div>
+    ${groups.map((g) => html`<div class="section-h">${F.dayTitle(g.d)}</div><div class="group">${g.items.map((m) => html`<${MoveRow} m=${m} />`)}</div>`)}
+    ${moves.length === 0 && html`<${Empty} title="Bu hesapta hareket yok">Gider, gelir veya aktivite ücreti eklerken bu hesabı seçince burada görünür.<//>`}
+  <//>`;
+}
+
+function AccountEditor({ id }) {
+  const ex = Store.get('accounts', id);
+  const [s, setS] = useState(ex ? { ...ex } : { name: '', kind: 'bank', currency: 'TRY', opening: 0, archived: false, order: Store.list('accounts').length });
+  const up = (p) => setS((x) => ({ ...x, ...p }));
+  const used = ex && Q.moneyMoves().some((m) => m.accountId === id || m.toAccountId === id);
+  const save = () => { if (!s.name.trim()) return; Store.save('accounts', { ...s, name: s.name.trim(), opening: s.opening || 0 }); Nav.pop(); };
+  const move = (dir) => {
+    const list = M.accounts(true), i = list.findIndex((x) => x.id === id), j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    list.forEach((x, k) => Store.save('accounts', { ...x, order: k }));
+    up({ order: j });
+  };
+  const del = () => askConfirm(used ? 'Bu hesabın hareketleri var. Hesap silinirse hareketler "Hesap seçilmedi" olur. Gizlemeyi düşün.' : 'Hesap silinsin mi?', 'Sil', () => { Store.remove('accounts', id); Nav.pop(); Nav.pop(); });
+  return html`<${Sheet} title=${ex ? 'Hesabı düzenle' : 'Yeni hesap'} left=${html`<${Back} />`} right=${html`<button class="linkbtn" disabled=${!s.name.trim()} onClick=${save}>Kaydet</button>`}>
+    <div class="group">
+      <div class="field"><label for="ac-name">Ad</label><div class="ctl"><input class="in" id="ac-name" placeholder="ör. Garanti Vadesiz" value=${s.name} onInput=${(e) => up({ name: e.target.value })} /></div></div>
+      <div class="field"><label for="ac-kind">Tür</label><div class="ctl"><select class="in" id="ac-kind" value=${s.kind} onChange=${(e) => up({ kind: e.target.value })}>${Object.entries(ACCOUNT_KINDS).map(([k, l]) => html`<option value=${k}>${ACCOUNT_EMOJI[k]} ${l}</option>`)}</select></div></div>
+      <div class="field"><label for="ac-cur">Para birimi</label><div class="ctl"><select class="in" id="ac-cur" value=${s.currency || 'TRY'} onChange=${(e) => up({ currency: e.target.value })}>${Object.entries(CURRENCIES).map(([k, l]) => html`<option value=${k}>${k} (${l})</option>`)}</select></div></div>
+      <div class="field"><label for="ac-open">Açılış bakiyesi</label><div class="ctl"><${NumInput} id="ac-open" value=${s.opening} onChange=${(v) => up({ opening: v || 0 })} /><span class="unit">${CURRENCIES[s.currency || 'TRY']}</span></div></div>
+      ${(s.kind === 'card' || s.kind === 'loan') && html`<p class="note" style=${{ padding: '4px 14px 10px' }}>Kredi kartı ve kredilerde borcu eksi yaz (ör. −12.500).</p>`}
+      ${ex && html`<div class="field"><span class="lbl">Sıra</span><div class="ctl"><button class="btn small" onClick=${() => move(-1)}>Yukarı</button><button class="btn small" onClick=${() => move(1)}>Aşağı</button></div></div>`}
+      ${ex && html`<div class="field"><label for="ac-arch">Gizle</label><div class="ctl"><input type="checkbox" id="ac-arch" checked=${!!s.archived} onChange=${(e) => up({ archived: e.target.checked })} /></div></div>`}
+    </div>
+    <div style=${{ display: 'grid', gap: '10px', marginTop: '20px' }}>
+      <button class="btn primary block" disabled=${!s.name.trim()} onClick=${save}>Kaydet</button>
+      ${ex && html`<button class="btn danger block" onClick=${del}>Hesabı sil</button>`}
+    </div>
+  <//>`;
+}
+
+function catUseCount(id) {
+  const ids = new Set([id, ...M.subs(id).map((c) => c.id)]);
+  return Q.moneyMoves().filter((m) => ids.has(m.catId)).length;
+}
+
+function CategoriesScreen({ income }) {
+  useStore();
+  const [inc, setInc] = useState(!!income);
+  const mains = M.mains(inc);
+  return html`<${Sheet} title="Kategoriler" left=${html`<${Back} />`} right=${html`<button class="linkbtn" onClick=${() => Nav.push(CategoryEditor, { income: inc })}>Ana ekle</button>`}>
+    <${Seg} value=${inc ? 'in' : 'out'} options=${[['out', 'Gider'], ['in', 'Gelir']]} onChange=${(v) => setInc(v === 'in')} />
+    <div class="group" style=${{ marginTop: '12px' }}>${mains.map((c) => html`<div class="catblock">
+      <button class="row tap" onClick=${() => Nav.push(CategoryEditor, { id: c.id })}><span class="badge sm">${c.emoji || '🧾'}</span><div class="main"><div class="title">${c.name}</div></div><span class="chev"><${Icon} name="edit" size=${16} /></span></button>
+      ${M.subs(c.id).map((sc) => html`<button class="row tap sub" onClick=${() => Nav.push(CategoryEditor, { id: sc.id })}><div class="main"><div class="title">${sc.name}</div></div><span class="chev"><${Icon} name="edit" size=${14} /></span></button>`)}
+      <button class="row tap sub" onClick=${() => Nav.push(CategoryEditor, { income: inc, parentId: c.id })}><span style=${{ color: 'var(--accent)', fontWeight: 700, fontSize: '14px' }}>+ ${c.name} altına ekle</span></button>
+    </div>`)}</div>
+    <p class="note">İstediğin kadar ana ve alt kategori ekleyebilirsin. Adını değiştirdiğin kategori, eski kayıtlarda da yeni adıyla görünür.</p>
+  <//>`;
+}
+
+function CategoryEditor({ id, income, parentId }) {
+  useStore();
+  const ex = Store.get('cats', id);
+  const [s, setS] = useState(ex ? { ...ex } : { name: '', emoji: '🧾', income: !!income, parentId: parentId || null, order: (parentId ? M.subs(parentId) : M.mains(!!income)).length });
+  const up = (p) => setS((x) => ({ ...x, ...p }));
+  const parent = s.parentId && Store.get('cats', s.parentId);
+  const n = ex ? catUseCount(ex.id) : 0;
+  const save = () => { if (!s.name.trim()) return; Store.save('cats', { ...s, name: s.name.trim(), id: ex ? ex.id : 'c-' + newId().slice(0, 8) }); Nav.pop(); };
+  const move = (dir) => {
+    const list = s.parentId ? M.subs(s.parentId) : M.mains(s.income), i = list.findIndex((x) => x.id === id), j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    list.forEach((x, k) => Store.save('cats', { ...x, order: k }));
+    up({ order: j });
+  };
+  const del = () => askConfirm(n ? `Bu kategoride ${n} kayıt var. Silinirse bu kayıtlar "${s.parentId ? parent.name : 'Diğer'}" altında görünür.` : 'Kategori silinsin mi?', 'Sil', () => {
+    M.subs(id).forEach((c) => Store.remove('cats', c.id));
+    Store.remove('cats', id); Nav.pop();
+  });
+  return html`<${Sheet} title=${ex ? 'Kategoriyi düzenle' : parent ? parent.name + ' › yeni' : 'Yeni ana kategori'} left=${html`<${Back} />`} right=${html`<button class="linkbtn" disabled=${!s.name.trim()} onClick=${save}>Kaydet</button>`}>
+    <div class="group">
+      <div class="field"><label for="ce-name">Ad</label><div class="ctl"><input class="in" id="ce-name" value=${s.name} placeholder="ör. Otopark" onInput=${(e) => up({ name: e.target.value })} /></div></div>
+      ${!s.parentId && html`<div class="field"><label for="ce-emoji">Simge</label><div class="ctl"><input class="in" id="ce-emoji" maxlength="4" value=${s.emoji || ''} onInput=${(e) => e.target.value && up({ emoji: e.target.value })} /></div></div>`}
+      ${ex && html`<div class="field"><span class="lbl">Sıra</span><div class="ctl"><button class="btn small" onClick=${() => move(-1)}>Yukarı</button><button class="btn small" onClick=${() => move(1)}>Aşağı</button></div></div>`}
+      ${ex && html`<div class="field"><span class="lbl">Kayıt sayısı</span><div class="ctl num">${n}</div></div>`}
+    </div>
+    ${!s.parentId && html`<div class="group" style=${{ marginTop: '12px' }}><${PickGrid} items=${EMOJIS} value=${s.emoji} onPick=${(v) => up({ emoji: v })} /></div>`}
+    <div style=${{ display: 'grid', gap: '10px', marginTop: '20px' }}>
+      <button class="btn primary block" disabled=${!s.name.trim()} onClick=${save}>Kaydet</button>
+      ${ex && html`<button class="btn danger block" onClick=${del}>Kategoriyi sil</button>`}
+    </div>
+  <//>`;
+}
+
+/* İstatistikler: dönemler arası gezinme, grafikler, tablolar. */
+
+const MONTHS_SHORT = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+const UNITS = [['week', 'Hafta'], ['month', 'Ay'], ['year', 'Yıl'], ['all', 'Tümü']];
+
+/** Bir dönemin başı-sonu ve adı. off: 0 = içinde bulunduğumuz, -1 = bir önceki… */
+function period(unit, off) {
+  const now = new Date();
+  if (unit === 'week') {
+    const s = addDays(startOfWeek(now), 7 * off), e = addDays(s, 7);
+    const l = off === 0 ? 'Bu hafta' : off === -1 ? 'Geçen hafta' : `${s.getDate()} ${MONTHS_SHORT[s.getMonth()]} – ${addDays(e, -1).getDate()} ${MONTHS_SHORT[addDays(e, -1).getMonth()]} ${addDays(e, -1).getFullYear()}`;
+    return { s: s.getTime(), e: e.getTime(), label: l };
+  }
+  if (unit === 'month') {
+    const s = addMonths(startOfMonth(now), off), e = addMonths(s, 1);
+    return { s: s.getTime(), e: e.getTime(), label: F.monthTitle(s) };
+  }
+  if (unit === 'year') {
+    const y = now.getFullYear() + off;
+    return { s: new Date(y, 0, 1).getTime(), e: new Date(y + 1, 0, 1).getTime(), label: String(y) };
+  }
+  return { s: -Infinity, e: Infinity, label: 'Tüm zamanlar' };
+}
+
+function firstUseTime() {
+  let t = Date.now();
+  for (const a of Store.list('activities')) if (!a.approx && a.start < t) t = a.start;
+  for (const m of Store.list('money')) if (m.date < t) t = m.date;
+  for (const i of Store.list('items')) { const d = (i.buy && i.buy.date) || i.createdAt; if (d && d < t) t = d; }
+  return t;
+}
+
+/** Grafik kovaları: hafta → gün, ay → gün, yıl → ay, tümü → ay (2 yıldan uzunsa yıl). */
+function buckets(unit, p) {
+  const out = [];
+  if (unit === 'week') for (let i = 0; i < 7; i++) { const d = addDays(new Date(p.s), i); out.push({ s: d.getTime(), e: addDays(d, 1).getTime(), label: ['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pz'][i], long: F.shortDate(d) }); }
+  else if (unit === 'month') { for (let d = new Date(p.s); d.getTime() < p.e; d = addDays(d, 1)) out.push({ s: d.getTime(), e: addDays(d, 1).getTime(), label: String(d.getDate()), long: F.shortDate(d) }); }
+  else if (unit === 'year') for (let m = 0; m < 12; m++) { const d = addMonths(new Date(p.s), m); out.push({ s: d.getTime(), e: addMonths(d, 1).getTime(), label: MONTHS_SHORT[m], long: F.monthTitle(d) }); }
+  else {
+    const f = startOfMonth(firstUseTime()), now = new Date();
+    const months = (now.getFullYear() - f.getFullYear()) * 12 + now.getMonth() - f.getMonth() + 1;
+    if (months <= 24) for (let i = 0; i < Math.max(months, 6); i++) { const d = addMonths(f, i - Math.max(0, 6 - months)); out.push({ s: d.getTime(), e: addMonths(d, 1).getTime(), label: MONTHS_SHORT[d.getMonth()], long: F.monthTitle(d) }); }
+    else for (let y = f.getFullYear(); y <= now.getFullYear(); y++) out.push({ s: new Date(y, 0, 1).getTime(), e: new Date(y + 1, 0, 1).getTime(), label: String(y), long: String(y) });
+  }
+  return out;
+}
+function fill(bks, list, timeOf, valueOf) {
+  const v = bks.map(() => 0);
+  for (const x of list) { const t = timeOf(x); const i = bks.findIndex((b) => t >= b.s && t < b.e); if (i >= 0) v[i] += valueOf(x); }
+  return bks.map((b, i) => ({ ...b, value: v[i] }));
+}
+
+/** Tek seriden sütun grafiği. Dokununca değeri gösterir. */
+function BarChart({ data, fmt, label, height = 150 }) {
+  const [sel, setSel] = useState(null);
+  const W = 340, H = height, top = 8, bottom = 20, n = data.length;
+  const max = Math.max(1, ...data.map((d) => d.value));
+  const gap = n > 20 ? 2 : 4;
+  const bw = Math.max(2, (W - gap * (n - 1)) / n);
+  const step = Math.ceil(n / (n > 20 ? 8 : 12));
+  const total = data.reduce((s, d) => s + d.value, 0);
+  const pick = sel !== null && data[sel];
+  const y = (v) => top + (H - top - bottom) * (1 - v / max);
+  const r = Math.min(4, bw / 2);
+  return html`<div class="chart">
+    <div class="chart-h"><span>${pick ? pick.long : label}</span><b class="num">${fmt(pick ? pick.value : total)}</b></div>
+    <svg viewBox=${`0 0 ${W} ${H}`} role="img" aria-label=${label + ': ' + fmt(total)} onMouseLeave=${() => setSel(null)}>
+      <line x1="0" x2=${W} y1=${H - bottom} y2=${H - bottom} class="axis" />
+      <line x1="0" x2=${W} y1=${y(max)} y2=${y(max)} class="grid" />
+      <text x=${W} y=${y(max) - 2} class="tick" text-anchor="end">${fmt(max)}</text>
+      ${data.map((d, i) => {
+        const x = i * (bw + gap), yy = y(d.value), h = H - bottom - yy;
+        return html`<g>
+          ${d.value > 0 && html`<path class=${'bar' + (sel !== null && sel !== i ? ' dim' : '')}
+            d=${`M${x},${H - bottom} V${yy + Math.min(r, h)} Q${x},${yy} ${x + Math.min(r, h)},${yy} H${x + bw - Math.min(r, h)} Q${x + bw},${yy} ${x + bw},${yy + Math.min(r, h)} V${H - bottom} Z`} />`}
+          <rect x=${x - gap / 2} y="0" width=${bw + gap} height=${H} fill="transparent" onClick=${() => setSel(sel === i ? null : i)} onMouseEnter=${() => setSel(i)} />
+          ${i % step === 0 && html`<text x=${x + bw / 2} y=${H - 5} class="tick" text-anchor="middle">${d.label}</text>`}
+        </g>`;
+      })}
+    </svg>
+  </div>`;
+}
+
+/** Yatay çubuk listesi (en büyükten küçüğe). */
+function HBars({ rows, fmt, onPick, tone = 'neutral' }) {
+  const max = Math.max(1, ...rows.map((r) => r.value));
+  return html`<div class=${'group hbars ' + tone}>${rows.map((r) => html`<button class=${'row' + (onPick ? ' tap' : '')} style=${{ display: 'block' }} onClick=${onPick ? () => onPick(r) : undefined}>
+    <div style=${{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>${r.icon ? r.icon + ' ' : ''}${r.name}</span><span class="num">${fmt(r.value)}${r.extra ? html` <span class="muted small">${r.extra}</span>` : ''}</span></div>
+    <div class="bar"><i style=${{ width: Math.max(2, (r.value / max) * 100) + '%' }}></i></div></button>`)}</div>`;
+}
+
+function Delta({ cur, prev }) {
+  if (prev === null || prev === undefined) return '';
+  if (!prev && !cur) return html`<span class="delta">–</span>`;
+  if (!prev) return html`<span class="delta up">yeni</span>`;
+  const d = Math.round(((cur - prev) / prev) * 100);
+  if (d === 0) return html`<span class="delta">=</span>`;
+  return html`<span class=${'delta ' + (d > 0 ? 'up' : 'down')}>${d > 0 ? '▲' : '▼'}${Math.abs(d)}%</span>`;
+}
+
+const fmtHours = (m) => (m >= 600 ? F.num(Math.round(m / 60)) + ' sa' : F.dur(m));
+const actSpent = (a) => (a.cost && !a.cost.income ? a.cost.amount : 0);
+
+function StatsScreen({ section = 'acts', asTab = false }) {
+  useStore();
+  const [sec, setSec] = useState(section);
+  const [unit, setUnit] = useState('month');
+  const [off, setOff] = useState(0);
+  const p = period(unit, off);
+  // Önceki dönem, uygulamayı kullanmaya başlamadan önceyse karşılaştırma yapma.
+  const pp = unit === 'all' ? null : period(unit, off - 1);
+  const prev = pp && pp.e > firstUseTime() ? pp : null;
+  const firstYear = new Date(firstUseTime()).getFullYear();
+  const canBack = unit !== 'all' && p.s > firstUseTime() - 1;
+  const changeUnit = (u) => { setUnit(u); setOff(0); };
+  const acts = Store.list('activities');
+  // Kaydı olmayan bölümler görünmez.
+  const secs = [['acts', '📊 Aktivite', true], ['sleep', '😴 Uyku', acts.some((a) => a.typeId === 'sleep')],
+    ['shower', '🚿 Duş', acts.some((a) => a.typeId === 'shower')],
+    ['haircut', '💈 Tıraş', acts.some((a) => a.typeId === 'haircut')],
+    ['book', '📚 Kitap', acts.some((a) => a.typeId === 'book') || Store.list('items').some((i) => i.typeId === 'i_book')],
+    ['series', '📺 Dizi', acts.some((a) => a.typeId === 'series_watch') || Store.list('items').some((i) => i.typeId === 'i_series')],
+    ['football', '⚽ Futbol', acts.some((a) => a.typeId === 'football')],
+    ['intimacy', '❤️ Cinsel', acts.some((a) => a.typeId === 'intimacy')],
+    ['wardrobe', '👕 Gardırop', Store.list('items').some((i) => i.typeId === 'i_clothes')],
+    ['health', '🩺 Sağlık', acts.some((a) => a.typeId === 'measure')],
+    ['brush', '🪥 Diş', acts.some((a) => a.typeId === 'brush') || Store.list('items').some((i) => i.typeId === 'i_toothbrush' || i.typeId === 'i_brushhead')],
+    ['money', '💰 Para', Q.moneyMoves().length > 0], ['items', '🗄️ Arşiv', Store.list('items').length > 0]].filter((x) => x[2]);
+  const cur = secs.some((x) => x[0] === sec) ? sec : 'acts';
+  const Body = { acts: ActStats, money: MoneyStats, items: ItemStats }[cur];
+  const periodBar = html`<div class="period">
+      <div class="chips">${UNITS.map(([k, l]) => html`<button class=${'chip' + (unit === k ? ' on' : '')} onClick=${() => changeUnit(k)}>${l}</button>`)}</div>
+      ${unit !== 'all' && html`<div class="cal-h" style=${{ margin: '8px 0 0' }}>
+        <button class="iconbtn" aria-label="Önceki dönem" disabled=${!canBack} onClick=${() => setOff(off - 1)}><${Icon} name="back" size=${16} /></button>
+        <h2 style=${{ fontSize: '17px' }}>${p.label}</h2>
+        <button class="iconbtn" aria-label="Sonraki dönem" disabled=${off >= 0} onClick=${() => setOff(off + 1)}><${Icon} name="right" size=${16} /></button>
+      </div>`}
+    </div>`;
+  const body = html`
+    ${secs.length > 1 && html`<div class="chips sections">${secs.map(([k, l]) => html`<button class=${'chip' + (cur === k ? ' on' : '')} onClick=${() => setSec(k)}>${l}</button>`)}</div>`}
+    ${cur === 'sleep' ? html`<${SleepStats} />` : cur === 'brush' ? html`<${BrushStats} />` : cur === 'shower' ? html`<${ShowerStats} />` : cur === 'intimacy' ? html`<${IntimacyStats} />` : cur === 'haircut' ? html`<${HaircutStats} />` : cur === 'football' ? html`<${FootballStats} />` : cur === 'book' ? html`<${BookStats} />` : cur === 'series' ? html`<${SeriesStats} />` : cur === 'health' ? html`<${HealthStats} />` : cur === 'wardrobe' ? html`<${Wardrobe} />`
+      : cur === 'items' ? html`<${ItemsList} /><div class="section-h" style=${{ marginTop: '22px' }}>Dönem istatistikleri</div>${periodBar}<${ItemStats} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`
+      : html`${periodBar}<${Body} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`}`;
+  const addBtn = html`<button class="linkbtn" onClick=${() => Nav.push(ItemTypePick)}>Arşive ekle</button>`;
+  if (asTab) return html`<div class="screen"><${TopBar} title="Arşiv">${addBtn}<//><div class="wrap">${body}</div></div>`;
+  return html`<${Sheet} title="Arşiv ve istatistik" right=${addBtn}>${body}<//>`;
+}
+
+// ---------- Aktiviteler ----------
+function ActStats({ unit, p, prev }) {
+  const [metric, setMetric] = useState('count');
+  const done = Q.activities().filter((a) => !Q.planned(a));
+  const acts = done.filter((a) => a.start >= p.s && a.start < p.e);
+  const pacts = prev ? done.filter((a) => a.start >= prev.s && a.start < prev.e) : null;
+  const sum = (l, f) => l.reduce((s, a) => s + (f(a) || 0), 0);
+  const val = { count: () => 1, dur: (a) => Q.duration(a) || 0, spent: actSpent }[metric];
+  const fmt = { count: (v) => F.num(v) + ' kayıt', dur: fmtHours, spent: F.money }[metric];
+  const series = fill(buckets(unit, p), acts, (a) => a.start, val);
+  const byType = {};
+  for (const a of acts) (byType[a.typeId] = byType[a.typeId] || []).push(a);
+  const pByType = {};
+  if (pacts) for (const a of pacts) pByType[a.typeId] = (pByType[a.typeId] || 0) + 1;
+  const rows = Object.entries(byType).sort((a, b) => b[1].length - a[1].length);
+  const byPlace = {};
+  for (const a of acts) if (a.placeId && Store.get('places', a.placeId)) byPlace[a.placeId] = (byPlace[a.placeId] || 0) + 1;
+  const places = Object.entries(byPlace).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  return html`
+    <div class="tiles" style=${{ marginTop: '12px' }}>
+      <${Tile} k=${html`Kayıt <${Delta} cur=${acts.length} prev=${pacts && pacts.length} />`} v=${acts.length} />
+      <${Tile} k="Süre" v=${sum(acts, Q.duration) ? fmtHours(sum(acts, Q.duration)) : '–'} />
+      <${Tile} k=${html`Harcama <${Delta} cur=${sum(acts, actSpent)} prev=${pacts && sum(pacts, actSpent)} />`} v=${F.money(sum(acts, actSpent))} cls=${sum(acts, actSpent) ? 'expense' : ''} />
+    </div>
+    <div class="chips" style=${{ marginTop: '14px' }}>${[['count', 'Kayıt'], ['dur', 'Süre'], ['spent', 'Harcama']].map(([k, l]) => html`<button class=${'chip' + (metric === k ? ' on' : '')} onClick=${() => setMetric(k)}>${l}</button>`)}</div>
+    <${BarChart} data=${series} fmt=${fmt} label=${{ count: 'Toplam kayıt', dur: 'Toplam süre', spent: 'Toplam harcama' }[metric]} />
+    ${rows.length > 0 ? html`<div class="section-h">Türlere göre <span class="right muted">dokun: ayrıntı</span></div>
+      <div class="group tablewrap"><table class="tbl">
+        <thead><tr><th>Tür</th><th>Kayıt</th><th>Süre</th><th>Harcama</th></tr></thead>
+        <tbody>${rows.map(([tid, list]) => {
+          const t = Store.get('types', tid) || { name: 'Silinmiş tür', emoji: '❔' };
+          return html`<tr class="tap" onClick=${() => Nav.push(TypeStats, { typeId: tid })}>
+            <td><span class="tname">${t.emoji} ${t.name}</span></td>
+            <td class="num">${list.length} ${pacts ? html`<${Delta} cur=${list.length} prev=${pByType[tid] || 0} />` : ''}</td>
+            <td class="num">${sum(list, Q.duration) ? fmtHours(sum(list, Q.duration)) : '–'}</td>
+            <td class="num">${sum(list, actSpent) ? F.money(sum(list, actSpent)) : '–'}</td></tr>`;
+        })}</tbody></table></div>
+      ${prev && html`<p class="note">Oklar bir önceki döneme (${prev.label}) göre değişimi gösterir.</p>`}`
+    : html`<${Empty} title="Bu dönemde kayıt yok">Okla önceki dönemlere bakabilir veya Tümü'nü seçebilirsin.<//>`}
+    ${places.length > 0 && html`<div class="section-h">En çok gidilen mekânlar</div>
+      <${HBars} rows=${places.map(([pid, n]) => ({ id: pid, name: Store.get('places', pid).name, value: n }))} fmt=${(v) => v + ' kez'} onPick=${(r) => Nav.push(PlaceSummary, { id: r.id })} />`}
+  `;
+}
+
+/** Bir türün bütün geçmişi: 12 aylık grafik, alan toplamları, kayıt listesi. */
+function TypeStats({ typeId }) {
+  useStore();
+  if (typeId === 'sleep') return html`<${Sheet} title="😴 Uyku" left=${html`<${Back} />`}><${SleepStats} /><//>`;
+  if (typeId === 'book') return html`<${Sheet} title="📖 Kitap okuma" left=${html`<${Back} />`}><${BookStats} /><//>`;
+  if (typeId === 'series_watch') return html`<${Sheet} title="📺 Dizi izleme" left=${html`<${Back} />`}><${SeriesStats} /><//>`;
+  if (typeId === 'measure') return html`<${Sheet} title="🩺 Sağlık ölçümleri" left=${html`<${Back} />`}><${HealthStats} /><//>`;
+  if (typeId === 'football') return html`<${Sheet} title="⚽ Futbol oynama" left=${html`<${Back} />`}><${FootballStats} /><//>`;
+  if (typeId === 'haircut') return html`<${Sheet} title="💈 Saç / sakal tıraşı" left=${html`<${Back} />`}><${HaircutStats} /><//>`;
+  if (typeId === 'intimacy') return html`<${Sheet} title="❤️ Cinsel aktivite" left=${html`<${Back} />`}><${IntimacyStats} /><//>`;
+  if (typeId === 'shower') return html`<${Sheet} title="🚿 Duş" left=${html`<${Back} />`}><${ShowerStats} /><//>`;
+  if (typeId === 'brush') return html`<${Sheet} title="🪥 Diş fırçalama" left=${html`<${Back} />`}><${BrushStats} /><//>`;
+  const [metric, setMetric] = useState('count');
+  const t = Store.get('types', typeId) || { name: 'Tür', emoji: '❔', fields: [] };
+  const all = Q.activities().filter((a) => a.typeId === typeId && !Q.planned(a));
+  const now = new Date();
+  const p = { s: addMonths(startOfMonth(now), -11).getTime(), e: addMonths(startOfMonth(now), 1).getTime() };
+  const bks = []; for (let i = 0; i < 12; i++) { const d = addMonths(new Date(p.s), i); bks.push({ s: d.getTime(), e: addMonths(d, 1).getTime(), label: MONTHS_SHORT[d.getMonth()], long: F.monthTitle(d) }); }
+  const val = { count: () => 1, dur: (a) => Q.duration(a) || 0, spent: actSpent }[metric];
+  const fmt = { count: (v) => F.num(v) + ' kayıt', dur: fmtHours, spent: F.money }[metric];
+  const durs = all.map(Q.duration).filter(Boolean);
+  const rows = [['Toplam kayıt', all.length]];
+  if (durs.length) { const tot = durs.reduce((a, b) => a + b, 0); rows.push(['Toplam süre', fmtHours(tot)], ['Ortalama süre', F.dur(tot / durs.length)]); }
+  const spent = all.reduce((s, a) => s + actSpent(a), 0);
+  if (spent) rows.push(['Toplam harcama', F.money(spent)], ['Kayıt başına', F.money(spent / all.filter(actSpent).length)]);
+  for (const f of t.fields || []) {
+    const vals = all.map((a) => a.values && a.values[f.id]).filter((v) => v !== undefined && v !== null && v !== '');
+    if (!vals.length) continue;
+    if (f.kind === 'number' && !/sezon|bölüm|yıl|puan|sıra/i.test(f.name)) rows.push([`${f.name} (toplam)`, F.num(vals.reduce((a, b) => a + b, 0)) + (f.unit ? ' ' + f.unit : '')]);
+    else if (f.kind === 'number') rows.push([`${f.name} (ortalama)`, F.num(vals.reduce((a, b) => a + b, 0) / vals.length)]);
+    else if (f.kind === 'rating') rows.push([`${f.name} (ortalama)`, F.num(vals.reduce((a, b) => a + b, 0) / vals.length) + ' / 5']);
+    else if (f.kind === 'choice' || f.kind === 'item') {
+      const c = {}; vals.forEach((v) => { const k = fieldDisplay(f, v); if (k) c[k] = (c[k] || 0) + 1; });
+      const top = Object.entries(c).sort((a, b) => b[1] - a[1])[0];
+      if (top) rows.push([`En sık ${f.name.toLocaleLowerCase(TR)}`, `${top[0]} (${top[1]})`]);
+    }
+  }
+  if (all.length) rows.push(['İlk kayıt', F.shortDate(all[all.length - 1].start)], ['Son kayıt', F.shortDate(all[0].start)]);
+  const groups = [];
+  for (const a of all.slice(0, 200)) {
+    const k = F.monthTitle(a.start);
+    if (!groups.length || groups[groups.length - 1].k !== k) groups.push({ k, items: [] });
+    groups[groups.length - 1].items.push(a);
+  }
+  return html`<${Sheet} title=${t.emoji + ' ' + t.name} left=${html`<${Back} />`}>
+    <div class="chips">${[['count', 'Kayıt'], ['dur', 'Süre'], ['spent', 'Harcama']].map(([k, l]) => html`<button class=${'chip' + (metric === k ? ' on' : '')} onClick=${() => setMetric(k)}>${l}</button>`)}</div>
+    <${BarChart} data=${fill(bks, all, (a) => a.start, val)} fmt=${fmt} label="Son 12 ay" />
+    <div class="section-h">Tüm zamanlar</div>
+    <div class="group">${rows.map(([k, v]) => html`<div class="field"><span class="lbl">${k}</span><div class="ctl num" style=${{ textAlign: 'right' }}>${v}</div></div>`)}</div>
+    ${groups.map((g) => html`<div class="section-h"><span>${g.k}</span><span class="right muted">${g.items.length} kayıt</span></div><div class="group">${g.items.map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>`)}
+    ${all.length === 0 && html`<${Empty} title="Henüz kayıt yok">Bu türden kayıt ekledikçe geçmişi burada birikir.<//>`}
+  <//>`;
+}
+
+// ---------- Para ----------
+function MoneyStats({ unit, p, prev }) {
+  const [kind, setKind] = useState('expense');
+  const moves = Q.moneyMoves().filter((m) => m.kind !== 'transfer' && M.cur(m.accountId) === 'TRY');
+  const inP = moves.filter((m) => m.date >= p.s && m.date < p.e);
+  const inPrev = prev ? moves.filter((m) => m.date >= prev.s && m.date < prev.e) : null;
+  const tot = (l, inc) => l.filter((m) => m.income === inc).reduce((s, m) => s + m.amount, 0);
+  const inc = tot(inP, true), exp = tot(inP, false);
+  const series = fill(buckets(unit, p), inP.filter((m) => m.income === (kind === 'income')), (m) => m.date, (m) => m.amount);
+  const byMain = {};
+  for (const m of inP) if (m.income === (kind === 'income')) { const k = M.main(m.catId) || 'none'; byMain[k] = (byMain[k] || 0) + m.amount; }
+  const pByMain = {};
+  if (inPrev) for (const m of inPrev) if (m.income === (kind === 'income')) { const k = M.main(m.catId) || 'none'; pByMain[k] = (pByMain[k] || 0) + m.amount; }
+  const cats = Object.entries(byMain).sort((a, b) => b[1] - a[1]);
+  // Ay ay tablo (yıl ve tümü için).
+  const table = unit === 'year' || unit === 'all' ? fill(buckets(unit, p), inP, (m) => m.date, () => 0).map((b) => {
+    const l = inP.filter((m) => m.date >= b.s && m.date < b.e);
+    return { ...b, inc: tot(l, true), exp: tot(l, false) };
+  }).filter((r) => r.s <= Date.now() && r.e > firstUseTime()).reverse() : null;
+  return html`
+    <div class="tiles" style=${{ marginTop: '12px' }}>
+      <${Tile} k=${html`Gelir <${Delta} cur=${inc} prev=${inPrev && tot(inPrev, true)} />`} v=${F.money(inc)} cls="income" />
+      <${Tile} k=${html`Gider <${Delta} cur=${exp} prev=${inPrev && tot(inPrev, false)} />`} v=${F.money(exp)} cls="expense" />
+      <${Tile} k="Net" v=${F.money(inc - exp)} cls=${inc - exp >= 0 ? 'income' : 'expense'} />
+    </div>
+    <div style=${{ marginTop: '14px' }}><${Seg} value=${kind} options=${[['expense', 'Gider'], ['income', 'Gelir']]} onChange=${setKind} /></div>
+    <${BarChart} data=${series} fmt=${F.money} label=${kind === 'income' ? 'Toplam gelir' : 'Toplam gider'} />
+    ${cats.length > 0 && html`<div class="section-h">${kind === 'income' ? 'Gelir' : 'Gider'} kategorileri</div>
+      <${HBars} rows=${cats.map(([cid, v]) => { const c = Store.get('cats', cid); return { name: c ? c.name : 'Kategorisiz', icon: c && c.emoji, value: v, extra: pByMain[cid] !== undefined || inPrev ? html`<${Delta} cur=${v} prev=${inPrev ? pByMain[cid] || 0 : null} />` : '' }; })} fmt=${F.money} tone=${kind === 'income' ? 'income' : 'expense'} />`}
+    ${table && table.length > 0 && html`<div class="section-h">${unit === 'year' ? 'Aylara göre' : 'Dönemlere göre'}</div>
+      <div class="group tablewrap"><table class="tbl">
+        <thead><tr><th>Dönem</th><th>Gelir</th><th>Gider</th><th>Net</th></tr></thead>
+        <tbody>${table.map((r) => html`<tr><td>${r.long}</td><td class="num income">${r.inc ? F.money(r.inc) : '–'}</td><td class="num expense">${r.exp ? F.money(r.exp) : '–'}</td>
+          <td class=${'num ' + (r.inc - r.exp >= 0 ? 'income' : 'expense')}>${r.inc || r.exp ? F.money(r.inc - r.exp) : '–'}</td></tr>`)}</tbody></table></div>`}
+    <p class="note">Transferler ve döviz hesapları bu toplamlara katılmaz.</p>
+  `;
+}
+
+// ---------- Arşiv ----------
+function ItemStats({ unit, p }) {
+  const items = Store.list('items');
+  const added = items.filter((i) => { const d = Q.itemGot(i); return d >= p.s && d < p.e; });
+  const finishedAt = (i) => i.status === 'done' ? i.finishedAt || i.updatedAt : null;
+  const finished = items.filter((i) => { const d = finishedAt(i); return d && d >= p.s && d < p.e; }).sort((a, b) => finishedAt(b) - finishedAt(a));
+  const spent = added.reduce((s, i) => s + (i.buy && i.buy.amount > 0 ? i.buy.amount : 0), 0);
+  // Arşive bağlı kullanım kayıtları (okuma, izleme, oynama).
+  const uses = [];
+  for (const a of Q.activities()) {
+    if (Q.planned(a) || a.start < p.s || a.start >= p.e) continue;
+    const t = Store.get('types', a.typeId);
+    for (const f of (t && t.fields) || []) if (f.kind === 'item' && a.values && a.values[f.id] && Store.get('items', a.values[f.id])) uses.push({ a, itemId: a.values[f.id] });
+  }
+  const byItem = {};
+  for (const u of uses) { const r = byItem[u.itemId] = byItem[u.itemId] || { n: 0, dur: 0 }; r.n++; r.dur += Q.duration(u.a) || 0; }
+  const top = Object.entries(byItem).sort((a, b) => b[1].dur - a[1].dur || b[1].n - a[1].n).slice(0, 6);
+  const types = Q.itemTypes(true).map((t) => {
+    const ad = added.filter((i) => i.typeId === t.id), fi = finished.filter((i) => i.typeId === t.id);
+    const us = uses.filter((u) => Store.get('items', u.itemId).typeId === t.id);
+    return { t, ad: ad.length, fi: fi.length, sp: ad.reduce((s, i) => s + (i.buy && i.buy.amount > 0 ? i.buy.amount : 0), 0), dur: us.reduce((s, u) => s + (Q.duration(u.a) || 0), 0), all: items.filter((i) => i.typeId === t.id).length };
+  }).filter((r) => r.all > 0);
+  const series = fill(buckets(unit, p), uses, (u) => u.a.start, (u) => Q.duration(u.a) || 0);
+  return html`
+    <div class="tiles" style=${{ marginTop: '12px' }}>
+      <${Tile} k="Eklenen" v=${added.length} />
+      <${Tile} k="Biten" v=${finished.length} />
+      <${Tile} k="Harcanan" v=${F.money(spent)} cls=${spent ? 'expense' : ''} />
+    </div>
+    ${uses.length > 0 && html`<${BarChart} data=${series} fmt=${fmtHours} label="Okuma, izleme, oynama süresi" />`}
+    ${types.length > 0 && html`<div class="section-h">Türlere göre</div>
+      <div class="group tablewrap"><table class="tbl">
+        <thead><tr><th>Tür</th><th>Eklenen</th><th>Biten</th><th>Süre</th><th>Harcanan</th></tr></thead>
+        <tbody>${types.map((r) => html`<tr><td><span class="tname">${r.t.emoji} ${r.t.name}</span></td><td class="num">${r.ad}</td><td class="num">${r.fi}</td>
+          <td class="num">${r.dur ? fmtHours(r.dur) : '–'}</td><td class="num">${r.sp ? F.money(r.sp) : '–'}</td></tr>`)}</tbody></table></div>`}
+    ${top.length > 0 && html`<div class="section-h">En çok vakit ayırdıkların</div>
+      <${HBars} rows=${top.map(([id, r]) => { const it = Store.get('items', id), t = Store.get('types', it.typeId); return { id, icon: t && t.emoji, name: it.title, value: r.dur || r.n, extra: r.n + ' kez' }; })}
+        fmt=${(v) => (top.some(([, r]) => r.dur) ? fmtHours(v) : v + ' kez')} onPick=${(r) => Nav.push(ItemDetail, { id: r.id })} />`}
+    ${finished.length > 0 && html`<div class="section-h">Bu dönemde bitenler</div>
+      <div class="group">${finished.map((it) => html`<${ItemRow} it=${it} />`)}</div>`}
+    ${added.length > 0 && html`<div class="section-h">Bu dönemde eklenenler</div>
+      <div class="group">${added.sort((a, b) => ((b.buy && b.buy.date) || b.createdAt) - ((a.buy && a.buy.date) || a.createdAt)).map((it) => html`<${ItemRow} it=${it} />`)}</div>`}
+    ${!added.length && !finished.length && !uses.length && html`<${Empty} title="Bu dönemde arşiv hareketi yok">Arşive kitap, oyun, dizi ekledikçe ve onları kullandıkça burada görünür.<//>`}
+  `;
+}
+
+// ---------- Uyku ----------
+/** Her gün için toplam uyku (dakika). Uyku, uyanılan güne yazılır. */
+function sleepNights() {
+  const m = {};
+  for (const a of Store.list('activities')) {
+    if (a.typeId !== 'sleep' || !a.end || a.end <= a.start || a.end > Date.now()) continue;
+    const k = dayKey(a.end);
+    m[k] = (m[k] || 0) + (a.end - a.start) / 60000;
+  }
+  return m;
+}
+/** Her günün ana uykusunun (en uzun; tamamı gündüz olanlar hariç) yatış ve kalkış saatlerinin ortalaması. Saatler gece yarısını aşabildiği için dairesel ortalama alınır. */
+function sleepClock(s, e) {
+  const main = {};
+  for (const a of Store.list('activities')) {
+    if (a.typeId !== 'sleep' || !a.end || a.end <= a.start || a.end > Date.now() || a.end < s || a.end >= e) continue;
+    const b = new Date(a.start), h = b.getHours();
+    if (h >= 8 && h < 19 && dayKey(a.start) === dayKey(a.end)) continue; // gündüz uykusu: süreye eklenir, yatış saatini bozmaz
+    const k = dayKey(a.end);
+    if (!main[k] || a.end - a.start > main[k].end - main[k].start) main[k] = a;
+  }
+  const v = Object.values(main);
+  if (!v.length) return null;
+  const circ = (mins) => {
+    let x = 0, y = 0;
+    for (const m of mins) { const r = (m / 1440) * 2 * Math.PI; x += Math.cos(r); y += Math.sin(r); }
+    const m = Math.round(((Math.atan2(y, x) / (2 * Math.PI)) * 1440 + 1440)) % 1440;
+    return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  };
+  const hm = (t) => { const d = new Date(t); return d.getHours() * 60 + d.getMinutes(); };
+  return { bed: circ(v.map((a) => hm(a.start))), wake: circ(v.map((a) => hm(a.end))), n: v.length };
+}
+function sleepAvg(nights, s, e) {
+  const v = Object.entries(nights).filter(([k]) => { const t = new Date(k + 'T12:00:00').getTime(); return t >= s && t < e; }).map((x) => x[1]);
+  return v.length ? { avg: v.reduce((a, b) => a + b, 0) / v.length, n: v.length } : null;
+}
+function sleepExtreme(nights, s, e, dir) {
+  let best = null;
+  for (const [k, v] of Object.entries(nights)) {
+    const t = new Date(k + 'T12:00:00').getTime();
+    if (t < s || t >= e) continue;
+    if (!best || (dir > 0 ? v > best.v : v < best.v)) best = { k, v };
+  }
+  return best;
+}
+
+function SleepStats() {
+  useStore();
+  const [off, setOff] = useState(0);
+  const nights = sleepNights();
+  const now = new Date();
+  const ms = addMonths(startOfMonth(now), off), me = addMonths(ms, 1);
+  const y0 = new Date(ms.getFullYear(), 0, 1), y1 = new Date(ms.getFullYear() + 1, 0, 1);
+  // Hafta: içinde bulunulan ay ise bu hafta, geçmiş ay ise o ayın son haftası.
+  const wEnd = off === 0 ? now : addDays(me, -1);
+  const ws = startOfWeek(wEnd), we = addDays(ws, 7);
+  const w = sleepAvg(nights, ws.getTime(), we.getTime()), mo = sleepAvg(nights, ms.getTime(), me.getTime()), yr = sleepAvg(nights, y0.getTime(), y1.getTime());
+  const lo = sleepExtreme(nights, y0.getTime(), y1.getTime(), -1), hi = sleepExtreme(nights, y0.getTime(), y1.getTime(), 1);
+  const cM = sleepClock(ms.getTime(), me.getTime()), cY = sleepClock(y0.getTime(), y1.getTime());
+  const first = Object.keys(nights).sort()[0];
+  const canBack = first && new Date(first + 'T12:00:00') < ms;
+  const days = [];
+  for (let d = new Date(ms); d < me; d = addDays(d, 1)) days.push({ d, v: nights[dayKey(d)] || 0 });
+  const list = Q.activities().filter((a) => a.typeId === 'sleep' && a.end && a.end >= ms.getTime() && a.end < me.getTime());
+  const avgTxt = (x) => (x ? F.dur(x.avg) : '–');
+  const dShort = (k) => { const d = new Date(k + 'T12:00:00'); return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`; };
+  return html`
+    <div class="cal-h" style=${{ margin: '12px 0 0' }}>
+      <button class="iconbtn" aria-label="Önceki ay" disabled=${!canBack} onClick=${() => setOff(off - 1)}><${Icon} name="back" size=${16} /></button>
+      <h2 style=${{ fontSize: '17px' }}>${F.monthTitle(ms)}</h2>
+      <button class="iconbtn" aria-label="Sonraki ay" disabled=${off >= 0} onClick=${() => setOff(off + 1)}><${Icon} name="right" size=${16} /></button>
+    </div>
+    <div class="tiles" style=${{ marginTop: '10px' }}>
+      <${Tile} k=${off === 0 ? 'Bu hafta ort.' : 'Ayın son haftası'} v=${avgTxt(w)} />
+      <${Tile} k="Aylık ort." v=${avgTxt(mo)} />
+      <${Tile} k=${ms.getFullYear() + ' ort.'} v=${avgTxt(yr)} />
+    </div>
+    <div class="tiles two" style=${{ marginTop: '8px' }}>
+      <${Tile} k=${'En uzun uyku · ' + ms.getFullYear()} v=${hi ? html`${F.dur(hi.v)} <small class="muted">${dShort(hi.k)}</small>` : '–'} />
+      <${Tile} k=${'En kısa uyku · ' + ms.getFullYear()} v=${lo ? html`${F.dur(lo.v)} <small class="muted">${dShort(lo.k)}</small>` : '–'} />
+    </div>
+    <div class="tiles two" id="sl-clock" style=${{ marginTop: '8px' }}>
+      <${Tile} k=${'Ort. yatış · ' + MONTHS_SHORT[ms.getMonth()]} v=${cM ? html`${cM.bed}${cY ? html` <small class="muted">${ms.getFullYear()}: ${cY.bed}</small>` : ''}` : '–'} />
+      <${Tile} k=${'Ort. uyanma · ' + MONTHS_SHORT[ms.getMonth()]} v=${cM ? html`${cM.wake}${cY ? html` <small class="muted">${ms.getFullYear()}: ${cY.wake}</small>` : ''}` : '–'} />
+    </div>
+    <${SleepChart} days=${days} title=${F.monthTitle(ms)} />
+    ${list.length > 0 ? html`<div class="section-h"><span>Bu ayki uykular</span><span class="right muted">${list.length} kayıt</span></div>
+      <div class="group">${list.map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>`
+      : html`<${Empty} title="Bu ay uyku kaydı yok">+ → Uyku ile başlangıç saatini ve süreyi gir.<//>`}
+    <p class="note">Uyku, uyandığın güne yazılır. Gündüz uyuduysan o günün toplam uykusuna eklenir. Ortalama yatış ve uyanma saati gece uykusundan hesaplanır. Ortalamalar sadece kayıt olan günlerden hesaplanır.</p>
+  `;
+}
+
+/** Ayın günleri boyunca tek seri sütun grafik; hedefte kesik çizgi. v ham değer, scale ile eksen birimine çevrilir. */
+function DayChart({ days, title, yMin, step, scale = 1, target, targetLabel, fmt, avgLabel = 'ort.', cls = '' }) {
+  const [sel, setSel] = useState(null);
+  const W = 340, H = 210, L = 24, B = 20, T = 10;
+  const maxY = Math.max(yMin, Math.ceil(Math.max(0, ...days.map((d) => d.v / scale)) / step) * step);
+  const n = days.length, cw = (W - L) / n, bw = Math.max(3, cw - 3);
+  const y = (h) => T + (H - T - B) * (1 - h / maxY);
+  const ticks = []; for (let h = 0; h <= maxY; h += step) ticks.push(h);
+  const pick = sel !== null && days[sel];
+  const withV = days.filter((d) => d.v);
+  const avg = withV.length ? withV.reduce((s, d) => s + d.v, 0) / withV.length : 0;
+  return html`<div class="chart">
+    <div class="chart-h"><span>${pick ? F.shortDate(pick.d) : title}</span><b class="num">${pick ? (pick.v ? fmt(pick.v) : 'kayıt yok') : avg ? avgLabel + ' ' + fmt(avg) : ''}</b></div>
+    <svg viewBox=${`0 0 ${W} ${H}`} role="img" aria-label=${title} onMouseLeave=${() => setSel(null)}>
+      ${ticks.map((h) => html`<g><line x1=${L} x2=${W} y1=${y(h)} y2=${y(h)} class=${h === 0 ? 'axis' : 'grid-soft'} />
+        <text x=${L - 5} y=${y(h) + 3.5} class="tick" text-anchor="end">${h}</text></g>`)}
+      ${days.map((d, i) => {
+        const x = L + i * cw + (cw - bw) / 2, yy = y(d.v / scale), r = Math.min(3, bw / 2, (H - B - yy) / 2);
+        return html`<g>
+          ${d.v > 0 && html`<path class=${'bar ' + cls + (sel !== null && sel !== i ? ' dim' : '')}
+            d=${`M${x},${H - B} V${yy + r} Q${x},${yy} ${x + r},${yy} H${x + bw - r} Q${x + bw},${yy} ${x + bw},${yy + r} V${H - B} Z`} />`}
+          <rect x=${L + i * cw} y="0" width=${cw} height=${H} fill="transparent" onClick=${() => setSel(sel === i ? null : i)} onMouseEnter=${() => setSel(i)} />
+          ${(i === 0 || (i + 1) % 5 === 0) && html`<text x=${L + i * cw + cw / 2} y=${H - 5} class="tick" text-anchor="middle">${i + 1}</text>`}
+        </g>`;
+      })}
+      ${target && html`<line x1=${L} x2=${W} y1=${y(target)} y2=${y(target)} class="target" />
+      <text x=${W} y=${y(target) - 4} class="tick strong" text-anchor="end">${targetLabel}</text>`}
+    </svg>
+  </div>`;
+}
+const SleepChart = ({ days, title }) => html`<${DayChart} days=${days} title=${title + ' · günlük uyku'} yMin=${12} step=${2} scale=${60} target=${8} targetLabel="8 sa" fmt=${F.dur} cls="sleep" />`;
+
+// ---------- Diş fırçalama ----------
+/** "2 dk 15 sn" gibi. */
+const fmtMS = (m) => { const t = Math.round(m * 60), mm = Math.floor(t / 60), ss = t % 60; return mm ? (ss ? `${mm} dk ${ss} sn` : `${mm} dk`) : `${ss} sn`; };
+/** Şu an kullanılan fırça/başlık kartı: ne zamandan beri, 6 aya ne kadar kaldı. */
+function WearCard({ typeId, label }) {
+  const t = Store.get('types', typeId);
+  const it = Store.list('items').filter((i) => i.typeId === typeId && i.status === 'active').sort((a, b) => Q.itemSince(b) - Q.itemSince(a))[0];
+  if (!t) return null;
+  if (!it) return html`<button class="row tap" onClick=${() => Nav.push(ItemEditor, { typeId })}><${Badge} emoji=${t.emoji} color=${t.color} size="sm" />
+    <div class="main"><div class="title">${label}</div><div class="sub">Kullandığın ${t.name.toLocaleLowerCase(TR)} yok. Eklemek için dokun.</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`;
+  const age = Q.itemAgeDays(it), lim = t.replaceDays || 180, pct = Math.min(1, age / lim), left = lim - age;
+  return html`<button class="row tap" style=${{ display: 'block' }} onClick=${() => Nav.push(ItemDetail, { id: it.id })}>
+    <div style=${{ display: 'flex', alignItems: 'center', gap: '10px' }}><${Badge} emoji=${t.emoji} color=${t.color} size="sm" />
+      <div class="main"><div class="title">${label}: ${it.title}</div><div class="sub">${F.age(age)} oldu · ${Q.itemUses(it.id).length} fırçalama</div></div>
+      <b class=${'num' + (left <= 0 ? ' expense' : '')}>${left > 0 ? left + ' gün kaldı' : 'Değiştir'}</b></div>
+    <div class="wear" aria-label=${'6 ayın %' + Math.round(pct * 100) + 'i doldu'}><i class=${left <= 0 ? 'over' : ''} style=${{ width: Math.round(pct * 100) + '%' }}></i></div>
+  </button>`;
+}
+
+function BrushStats() {
+  useStore();
+  const [off, setOff] = useState(0);
+  const now = new Date();
+  const all = Store.list('activities').filter((a) => a.typeId === 'brush' && a.start <= Date.now());
+  const sess = all.filter((a) => a.end && a.end > a.start).map((a) => ({ a, m: (a.end - a.start) / 60000 }));
+  const avgIn = (s, e) => { const v = sess.filter((x) => x.a.start >= s && x.a.start < e); return v.length ? v.reduce((t, x) => t + x.m, 0) / v.length : null; };
+  const ms = addMonths(startOfMonth(now), off), me = addMonths(ms, 1);
+  const y0 = new Date(ms.getFullYear(), 0, 1).getTime(), y1 = new Date(ms.getFullYear() + 1, 0, 1).getTime();
+  const wEnd = off === 0 ? now : addDays(me, -1);
+  const ws = startOfWeek(wEnd).getTime(), we = addDays(startOfWeek(wEnd), 7).getTime();
+  const yearS = sess.filter((x) => x.a.start >= y0 && x.a.start < y1);
+  const hi = yearS.reduce((b, x) => (!b || x.m > b.m ? x : b), null), lo = yearS.reduce((b, x) => (!b || x.m < b.m ? x : b), null);
+  const perDay = {};
+  for (const a of all) { const k = dayKey(a.start); perDay[k] = (perDay[k] || 0) + 1; }
+  const countOn = (k) => perDay[k] || 0;
+  const firstK = Object.keys(perDay).sort()[0];
+  // Son 30 gün (bugün dahil), kullanmaya başlamadan önceki günler sayılmaz.
+  const last30 = Array.from({ length: 30 }, (_, i) => dayKey(addDays(now, -i))).filter((k) => firstK && k >= firstK);
+  const missed = last30.filter((k) => !countOn(k)).length;
+  const goal = last30.filter((k) => countOn(k) >= 2).length;
+  const perDayAvg = last30.length ? last30.reduce((t, k) => t + countOn(k), 0) / last30.length : 0;
+  const recent = sess.filter((x) => x.a.start >= addDays(now, -30).getTime());
+  const short = recent.filter((x) => x.m < 2).length;
+  const parts = [['🌅 Sabah', 5, 12], ['☀️ Öğle', 12, 17], ['🌆 Akşam', 17, 22], ['🌙 Gece', 22, 29]];
+  const part = (h) => parts.find(([, a, b]) => (h >= a && h < b) || (h + 24 >= a && h + 24 < b));
+  const byPart = parts.map(([n]) => ({ name: n, value: 0 }));
+  for (const a of all) if (a.start >= addDays(now, -30).getTime()) { const p = part(new Date(a.start).getHours()); if (p) byPart[parts.indexOf(p)].value++; }
+  const days = [];
+  for (let d = new Date(ms); d < me; d = addDays(d, 1)) days.push({ d, v: d > now ? 0 : countOn(dayKey(d)) });
+  const canBack = firstK && new Date(firstK + 'T12:00:00') < ms;
+  const list = all.filter((a) => a.start >= ms.getTime() && a.start < me.getTime()).sort((a, b) => b.start - a.start);
+  const dShort = (t) => { const d = new Date(t); return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`; };
+  const past = Store.list('items').filter((i) => (i.typeId === 'i_toothbrush' || i.typeId === 'i_brushhead') && i.status === 'done').sort((a, b) => (b.finishedAt || 0) - (a.finishedAt || 0));
+  return html`
+    <${WearWarn} />
+    <div class="cal-h" style=${{ margin: '12px 0 0' }}>
+      <button class="iconbtn" aria-label="Önceki ay" disabled=${!canBack} onClick=${() => setOff(off - 1)}><${Icon} name="back" size=${16} /></button>
+      <h2 style=${{ fontSize: '17px' }}>${F.monthTitle(ms)}</h2>
+      <button class="iconbtn" aria-label="Sonraki ay" disabled=${off >= 0} onClick=${() => setOff(off + 1)}><${Icon} name="right" size=${16} /></button>
+    </div>
+    <div class="section-h">Ortalama fırçalama süresi</div>
+    <div class="tiles">
+      <${Tile} k=${off === 0 ? 'Bu hafta' : 'Ayın son haftası'} v=${avgIn(ws, we) ? fmtMS(avgIn(ws, we)) : '–'} />
+      <${Tile} k="Bu ay" v=${avgIn(ms.getTime(), me.getTime()) ? fmtMS(avgIn(ms.getTime(), me.getTime())) : '–'} />
+      <${Tile} k=${String(ms.getFullYear())} v=${avgIn(y0, y1) ? fmtMS(avgIn(y0, y1)) : '–'} />
+    </div>
+    <div class="tiles two" style=${{ marginTop: '8px' }}>
+      <${Tile} k=${'En uzun · ' + ms.getFullYear()} v=${hi ? html`${fmtMS(hi.m)} <small class="muted">${dShort(hi.a.start)}</small>` : '–'} />
+      <${Tile} k=${'En kısa · ' + ms.getFullYear()} v=${lo ? html`${fmtMS(lo.m)} <small class="muted">${dShort(lo.a.start)}</small>` : '–'} />
+    </div>
+    <div class="section-h"><span>Son 30 gün</span><span class="right muted">${last30.length} gün</span></div>
+    <div class="tiles">
+      <${Tile} k="Fırçalanmayan gün" v=${last30.length ? missed : '–'} cls=${missed ? 'expense' : 'income'} />
+      <${Tile} k="Günde ortalama" v=${last30.length ? F.num(Math.round(perDayAvg * 10) / 10) + ' kez' : '–'} />
+      <${Tile} k="2+ kez olan gün" v=${last30.length ? '%' + Math.round((goal / last30.length) * 100) : '–'} />
+    </div>
+    ${recent.length > 0 && html`<p class="note">Son 30 günde süresi girilen ${recent.length} fırçalamanın ${short} tanesi 2 dakikadan kısa sürdü (diş hekimleri en az 2 dakika öneriyor).</p>`}
+    <${DayChart} days=${days} title=${F.monthTitle(ms) + ' · günde kaç kez'} yMin=${3} step=${1} target=${2} targetLabel="hedef 2" fmt=${(v) => F.num(Math.round(v * 10) / 10) + ' kez'} cls="brush" />
+    ${byPart.some((x) => x.value) && html`<div class="section-h">Günün hangi saatinde? <span class="right muted">son 30 gün</span></div>
+      <${HBars} rows=${byPart} fmt=${(v) => v + ' kez'} />`}
+    ${list.length > 0 && html`<div class="section-h"><span>Bu ayki kayıtlar</span><span class="right muted">${list.length}</span></div>
+      <div class="group">${list.slice(0, 60).map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>`}
+    <div class="section-h">Fırçalarım</div>
+    <div class="group"><${WearCard} typeId="i_toothbrush" label="Fırça" /><${WearCard} typeId="i_brushhead" label="Başlık" /></div>
+    ${past.length > 0 && html`<div class="section-h"><span>Eskiler</span><span class="right muted">${past.length}</span></div>
+      <div class="group">${past.map((it) => html`<${ItemRow} it=${it} />`)}</div>`}
+    <p class="note">Diş hekimleri fırçayı ya da başlığı en geç 3 ila 6 ayda bir değiştirmeyi öneriyor. 6 ay dolunca Zaman sekmesinde uyarı çıkar.</p>
+  `;
+}
+
+// ---------- Duş ----------
+const DAY_NAMES = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+/** Gün listesindeki ardışık iki duş günü arasındaki ortalama gün. */
+function avgGap(keys) {
+  if (keys.length < 2) return null;
+  const t = keys.map((k) => new Date(k + 'T12:00:00').getTime());
+  return Math.round((t[t.length - 1] - t[0]) / 86400000) / (keys.length - 1);
+}
+const fmtGap = (g) => (g === null ? '–' : g <= 1.05 ? 'her gün' : F.num(Math.round(g * 10) / 10) + ' günde 1');
+
+const RHYTHM = {
+  shower: { avg: 'Ortalama duş süresi', since: 'Son duştan beri', chart: 'duş alınan günler', total: 'Duşta geçen', month: (n, t) => `Bu ay ${n} gün duş alındı, toplam ${t}. Sütun olan günler duş alınan günler; yüksekliği o günkü süre.`, none: 'Bu ay duş kaydı yok.', cls: 'shower' },
+  haircut: { avg: 'Ortalama tıraş süresi', since: 'Son tıraştan beri', chart: 'tıraş olunan günler', total: 'Tıraşta geçen', month: (n, t) => `Bu ay ${n} gün tıraş olundu, toplam ${t}. Sütun olan günler tıraş günleri; yüksekliği o günkü süre.`, none: 'Bu ay tıraş kaydı yok.', cls: 'haircut' },
+  book: { avg: 'Ortalama okuma süresi', since: 'Son okumadan beri', chart: 'okuma yapılan günler', total: 'Okumaya ayrılan', month: (n, t) => `Bu ay ${n} gün kitap okundu, toplam ${t}. Sütun olan günler okuma günleri; yüksekliği o günkü süre.`, none: 'Bu ay okuma kaydı yok.', cls: 'book', yMin: 2, step: 1, scale: 60 },
+  series_watch: { avg: 'Ortalama izleme süresi', since: 'Son izlemeden beri', chart: 'dizi izlenen günler', total: 'Dizi izlemeye ayrılan', month: (n, t) => `Bu ay ${n} gün dizi izlendi, toplam ${t}. Sütun olan günler izleme günleri; yüksekliği o günkü süre.`, none: 'Bu ay dizi izleme kaydı yok.', cls: 'series', yMin: 2, step: 1, scale: 60 },
+  football: { avg: 'Ortalama maç süresi', since: 'Son maçtan beri', chart: 'maç yapılan günler', total: 'Sahada geçen', month: (n, t) => `Bu ay ${n} gün maç yapıldı, toplam ${t}. Sütun olan günler maç günleri; yüksekliği o günkü süre.`, none: 'Bu ay maç kaydı yok.', cls: 'football', yMin: 2, step: 1, scale: 60 },
+  intimacy: { avg: 'Ortalama süre', since: 'Sonuncudan beri', chart: 'cinsel aktivite olan günler', total: 'Toplam süre', month: (n, t) => `Bu ay ${n} gün cinsel aktivite oldu, toplam ${t}. Sütun olan günler o günler; yüksekliği o günkü süre.`, none: 'Bu ay kayıt yok.', cls: 'intimacy' },
+};
+/** Korunma alanı girilmiş kayıtlarda "Var" oranı. */
+function protPct(list) {
+  const v = list.map((a) => a.values && a.values.protection).filter(Boolean);
+  return v.length ? '%' + Math.round((v.filter((x) => x === 'Var').length / v.length) * 100) : '–';
+}
+const ShowerStats = () => html`<${RhythmStats} typeId="shower" />`;
+const HaircutStats = () => html`<${RhythmStats} typeId="haircut" />`;
+const FootballStats = () => html`<${RhythmStats} typeId="football" />`;
+const BookStats = () => html`<${BookLibrary} /><${RhythmStats} typeId="book" />`;
+const SeriesStats = () => html`<${SeriesLibrary} /><${RhythmStats} typeId="series_watch" />`;
+const IntimacyStats = () => html`<${RhythmStats} typeId="intimacy" />`;
+
+/** Süreli, ara sıra yapılan türler (duş, cinsel aktivite): ortalama süre, kaç günde bir, aylık grafik. */
+function RhythmStats({ typeId }) {
+  useStore();
+  const L = RHYTHM[typeId];
+  const [off, setOff] = useState(0);
+  const now = new Date();
+  const all = Store.list('activities').filter((a) => a.typeId === typeId && !a.approx && a.start <= Date.now());
+  const sess = all.filter((a) => a.end && a.end > a.start).map((a) => ({ a, m: (a.end - a.start) / 60000 }));
+  const avgIn = (s, e) => { const v = sess.filter((x) => x.a.start >= s && x.a.start < e); return v.length ? v.reduce((t, x) => t + x.m, 0) / v.length : null; };
+  const sumIn = (s, e) => sess.filter((x) => x.a.start >= s && x.a.start < e).reduce((t, x) => t + x.m, 0);
+  const ms = addMonths(startOfMonth(now), off), me = addMonths(ms, 1);
+  const y0 = new Date(ms.getFullYear(), 0, 1).getTime(), y1 = new Date(ms.getFullYear() + 1, 0, 1).getTime();
+  const wEnd = off === 0 ? now : addDays(me, -1);
+  const ws = startOfWeek(wEnd).getTime(), we = addDays(startOfWeek(wEnd), 7).getTime();
+  const yearS = sess.filter((x) => x.a.start >= y0 && x.a.start < y1);
+  const hi = yearS.reduce((b, x) => (!b || x.m > b.m ? x : b), null), lo = yearS.reduce((b, x) => (!b || x.m < b.m ? x : b), null);
+  const perDay = {};
+  for (const x of all) { const k = dayKey(x.start); perDay[k] = (perDay[k] || 0) + (x.end && x.end > x.start ? (x.end - x.start) / 60000 : 0.001); }
+  const keys = Object.keys(perDay).sort();
+  const firstK = keys[0], lastK = keys[keys.length - 1];
+  // Kaç günde bir: son 30 gün, bu ay ve seçili yıl içindeki duş günlerinden.
+  const keysIn = (s, e) => keys.filter((k) => { const t = new Date(k + 'T12:00:00').getTime(); return t >= s && t < e; });
+  const k30 = keysIn(addDays(startOfDay(now), -29).getTime(), addDays(startOfDay(now), 1).getTime());
+  const last30 = Array.from({ length: 30 }, (_, i) => dayKey(addDays(now, -i))).filter((k) => firstK && k >= firstK);
+  const gap30 = last30.length >= 2 && k30.length ? last30.length / k30.length : null;
+  const yearGap = avgGap(keysIn(y0, y1));
+  const sinceLast = lastK ? Math.round((startOfDay(now) - new Date(lastK + 'T00:00:00')) / 86400000) : null;
+  // Yıl içindeki en uzun duşsuz ara.
+  let maxGap = null;
+  const yk = keysIn(y0, y1);
+  for (let i = 1; i < yk.length; i++) { const g = Math.round((new Date(yk[i] + 'T12:00:00') - new Date(yk[i - 1] + 'T12:00:00')) / 86400000) - 1; if (!maxGap || g > maxGap.g) maxGap = { g, from: yk[i - 1], to: yk[i] }; }
+  const parts = [['🌅 Sabah', 5, 12], ['☀️ Öğle', 12, 17], ['🌆 Akşam', 17, 22], ['🌙 Gece', 22, 29]];
+  const part = (h) => parts.find(([, a, b]) => (h >= a && h < b) || (h + 24 >= a && h + 24 < b));
+  const byPart = parts.map(([n]) => ({ name: n, value: 0 }));
+  const byDow = DAY_NAMES.map((n) => ({ name: n, value: 0 }));
+  for (const a of all) if (a.start >= y0 && a.start < y1) {
+    const p = part(new Date(a.start).getHours()); if (p) byPart[parts.indexOf(p)].value++;
+    byDow[(new Date(a.start).getDay() + 6) % 7].value++;
+  }
+  const days = [];
+  for (let d = new Date(ms); d < me; d = addDays(d, 1)) days.push({ d, v: d > now ? 0 : perDay[dayKey(d)] || 0 });
+  const monthDays = days.filter((x) => x.v > 0).length;
+  const canBack = firstK && new Date(firstK + 'T12:00:00') < ms;
+  const list = all.filter((a) => a.start >= ms.getTime() && a.start < me.getTime()).sort((a, b) => b.start - a.start);
+  const dShort = (t) => { const d = new Date(t); return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`; };
+  const yr = ms.getFullYear();
+  const ySum = sumIn(y0, y1), mSum = sumIn(ms.getTime(), me.getTime());
+  return html`
+    <div class="cal-h" style=${{ margin: '12px 0 0' }}>
+      <button class="iconbtn" aria-label="Önceki ay" disabled=${!canBack} onClick=${() => setOff(off - 1)}><${Icon} name="back" size=${16} /></button>
+      <h2 style=${{ fontSize: '17px' }}>${F.monthTitle(ms)}</h2>
+      <button class="iconbtn" aria-label="Sonraki ay" disabled=${off >= 0} onClick=${() => setOff(off + 1)}><${Icon} name="right" size=${16} /></button>
+    </div>
+    <div class="section-h">${L.avg}</div>
+    <div class="tiles">
+      <${Tile} k=${off === 0 ? 'Bu hafta' : 'Ayın son haftası'} v=${avgIn(ws, we) ? F.dur(avgIn(ws, we)) : '–'} />
+      <${Tile} k="Bu ay" v=${avgIn(ms.getTime(), me.getTime()) ? F.dur(avgIn(ms.getTime(), me.getTime())) : '–'} />
+      <${Tile} k=${String(yr)} v=${avgIn(y0, y1) ? F.dur(avgIn(y0, y1)) : '–'} />
+    </div>
+    <div class="tiles two" style=${{ marginTop: '8px' }}>
+      <${Tile} k=${'En uzun · ' + yr} v=${hi ? html`${F.dur(hi.m)} <small class="muted">${dShort(hi.a.start)}</small>` : '–'} />
+      <${Tile} k=${'En kısa · ' + yr} v=${lo ? html`${F.dur(lo.m)} <small class="muted">${dShort(lo.a.start)}</small>` : '–'} />
+    </div>
+    <div class="section-h">Kaç günde bir?</div>
+    <div class="tiles">
+      <${Tile} k="Son 30 gün" v=${fmtGap(gap30)} />
+      <${Tile} k=${String(yr)} v=${fmtGap(yearGap)} />
+      <${Tile} k=${L.since} v=${sinceLast === null ? '–' : sinceLast === 0 ? 'bugün' : sinceLast + ' gün'} />
+    </div>
+    <div class="tiles two" style=${{ marginTop: '8px' }}>
+      <${Tile} k=${'En uzun ara · ' + yr} v=${maxGap && maxGap.g > 0 ? html`${maxGap.g} gün <small class="muted">${dShort(new Date(maxGap.from + 'T12:00:00'))}–${dShort(new Date(maxGap.to + 'T12:00:00'))}</small>` : '–'} />
+      <${Tile} k=${L.total + ' · ' + yr} v=${ySum ? fmtHours(ySum) : '–'} />
+    </div>
+    ${typeId === 'book' && html`<${BookExtra} all=${all} y0=${y0} y1=${y1} ms=${ms} me=${me} yr=${yr} />`}
+    ${typeId === 'series_watch' && html`<${SeriesExtra} all=${all} y0=${y0} y1=${y1} ms=${ms} me=${me} yr=${yr} />`}
+    ${typeId === 'football' && html`<${FootballExtra} all=${all} y0=${y0} y1=${y1} ms=${ms} me=${me} yr=${yr} />`}
+    ${typeId === 'haircut' && html`<${GroomExtra} all=${all} y0=${y0} y1=${y1} ms=${ms} me=${me} yr=${yr} />`}
+    ${typeId === 'intimacy' && html`<div class="section-h">Kaç kez, korunma</div>
+    <div class="tiles">
+      <${Tile} k="Bu ay" v=${all.filter((a) => a.start >= ms.getTime() && a.start < me.getTime()).length + ' kez'} />
+      <${Tile} k=${String(yr)} v=${all.filter((a) => a.start >= y0 && a.start < y1).length + ' kez'} />
+      <${Tile} k=${'Korunmalı · ' + yr} v=${protPct(all.filter((a) => a.start >= y0 && a.start < y1))} />
+    </div>`}
+    <${DayChart} days=${days} title=${F.monthTitle(ms) + ' · ' + L.chart} yMin=${L.yMin || 20} step=${L.step || 5} scale=${L.scale || 1} target=${null} fmt=${F.dur} cls=${L.cls} />
+    <p class="note">${monthDays ? L.month(monthDays, F.dur(mSum)) : L.none}</p>
+    ${byPart.some((x) => x.value) && html`<div class="section-h">Günün hangi saatinde? <span class="right muted">${yr}</span></div>
+      <${HBars} rows=${byPart} fmt=${(v) => v + ' kez'} />`}
+    ${byDow.some((x) => x.value) && html`<div class="section-h">Haftanın hangi günü? <span class="right muted">${yr}</span></div>
+      <${HBars} rows=${byDow} fmt=${(v) => v + ' kez'} />`}
+    ${list.length > 0 && html`<div class="section-h"><span>Bu ayki kayıtlar</span><span class="right muted">${list.length}</span></div>
+      <div class="group">${list.slice(0, 60).map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>`}
+  `;
+}
+
+/** Tıraşa özel: saç ve sakal ayrı ayrı kaç günde bir, evde/berberde, berber harcaması. */
+function GroomExtra({ all, y0, y1, ms, me, yr }) {
+  const now = new Date();
+  const has = (a, w) => { const v = a.values && a.values.what; return v === w || v === 'Saç + sakal'; };
+  const one = (w) => {
+    const ks = [...new Set(all.filter((a) => has(a, w)).map((a) => dayKey(a.start)))].sort();
+    const yk = ks.filter((k) => { const t = new Date(k + 'T12:00:00').getTime(); return t >= y0 && t < y1; });
+    const last = ks[ks.length - 1];
+    return { gap: avgGap(yk.length >= 2 ? yk : ks), since: last ? Math.round((startOfDay(now) - new Date(last + 'T00:00:00')) / 86400000) : null, n: yk.length };
+  };
+  const hair = one('Saç'), beard = one('Sakal');
+  const yAll = all.filter((a) => a.start >= y0 && a.start < y1);
+  const home = yAll.filter((a) => a.values && a.values.where === 'Evde').length, shop = yAll.filter((a) => a.values && a.values.where === 'Berberde').length;
+  const paid = (l) => l.filter((a) => a.cost && !a.cost.income && a.cost.amount > 0);
+  const ySpend = paid(yAll).reduce((t, a) => t + a.cost.amount, 0);
+  const mSpend = paid(all.filter((a) => a.start >= ms.getTime() && a.start < me.getTime())).reduce((t, a) => t + a.cost.amount, 0);
+  const shopPaid = paid(yAll.filter((a) => a.values && a.values.where === 'Berberde'));
+  const avgPrice = shopPaid.length ? shopPaid.reduce((t, a) => t + a.cost.amount, 0) / shopPaid.length : null;
+  const byPlace = {};
+  for (const a of yAll) if (a.placeId && Store.get('places', a.placeId)) { const p = Store.get('places', a.placeId); byPlace[p.id] = byPlace[p.id] || { name: p.name, value: 0 }; byPlace[p.id].value++; }
+  const places = Object.values(byPlace).sort((a, b) => b.value - a.value).slice(0, 5);
+  const sinceTxt = (d) => (d === null ? '–' : d === 0 ? 'bugün' : d + ' gün önce');
+  return html`
+    <div class="section-h">Saç ve sakal</div>
+    <div class="tiles two">
+      <${Tile} k="✂️ Saç kaç günde bir" v=${fmtGap(hair.gap)} />
+      <${Tile} k="🧔 Sakal kaç günde bir" v=${fmtGap(beard.gap)} />
+      <${Tile} k="Son saç kesimi" v=${sinceTxt(hair.since)} />
+      <${Tile} k="Son sakal tıraşı" v=${sinceTxt(beard.since)} />
+    </div>
+    <div class="section-h"><span>Evde mi, berberde mi?</span><span class="right muted">${yr}</span></div>
+    <div class="tiles">
+      <${Tile} k="🏠 Evde" v=${home + ' kez'} />
+      <${Tile} k="💈 Berberde" v=${shop + ' kez'} />
+      <${Tile} k="Berber oranı" v=${home + shop ? '%' + Math.round((shop / (home + shop)) * 100) : '–'} />
+    </div>
+    <div class="section-h">Harcama</div>
+    <div class="tiles">
+      <${Tile} k="Bu ay" v=${mSpend ? F.money(mSpend) : '–'} cls=${mSpend ? 'expense' : ''} />
+      <${Tile} k=${String(yr)} v=${ySpend ? F.money(ySpend) : '–'} cls=${ySpend ? 'expense' : ''} />
+      <${Tile} k="Ort. berber ücreti" v=${avgPrice ? F.money(avgPrice) : '–'} />
+    </div>
+    ${places.length > 0 && html`<div class="section-h"><span>En çok gidilen yerler</span><span class="right muted">${yr}</span></div>
+      <${HBars} rows=${places} fmt=${(v) => v + ' kez'} />`}
+  `;
+}
+
+/** Futbola özel: galibiyet/beraberlik/mağlubiyet, son maçlar, goller, saha ücreti. */
+function FootballExtra({ all, y0, y1, ms, me, yr }) {
+  const res = (a) => a.values && a.values.result;
+  const inY = all.filter((a) => a.start >= y0 && a.start < y1), inM = all.filter((a) => a.start >= ms.getTime() && a.start < me.getTime());
+  const tally = (l) => ({ w: l.filter((a) => res(a) === 'Galibiyet').length, d: l.filter((a) => res(a) === 'Beraberlik').length, l: l.filter((a) => res(a) === 'Mağlubiyet').length });
+  const ty = tally(inY), tm = tally(inM);
+  const played = ty.w + ty.d + ty.l;
+  const wl = (t) => `${t.w}G ${t.d}B ${t.l}M`;
+  const sorted = all.filter((a) => res(a)).sort((a, b) => b.start - a.start);
+  const form = sorted.slice(0, 5);
+  let unbeaten = 0; for (const a of sorted) { if (res(a) === 'Mağlubiyet') break; unbeaten++; }
+  const goalsOf = (l) => l.reduce((t, a) => t + (a.values && typeof a.values.goals === 'number' ? a.values.goals : 0), 0);
+  const withGoals = inY.filter((a) => a.values && typeof a.values.goals === 'number');
+  const paid = (l) => l.filter((a) => a.cost && !a.cost.income && a.cost.amount > 0);
+  const ySpend = paid(inY).reduce((t, a) => t + a.cost.amount, 0), mSpend = paid(inM).reduce((t, a) => t + a.cost.amount, 0);
+  const avgFee = paid(inY).length ? ySpend / paid(inY).length : null;
+  const byPlace = {};
+  for (const a of inY) { const p = a.placeId && Store.get('places', a.placeId); if (p) { byPlace[p.id] = byPlace[p.id] || { name: p.name, value: 0 }; byPlace[p.id].value++; } }
+  const places = Object.values(byPlace).sort((a, b) => b.value - a.value).slice(0, 5);
+  const boots = Store.list('items').filter((i) => i.typeId === 'i_cleats').map((it) => {
+    const used = all.filter((a) => a.values && a.values.boots === it.id);
+    return { it, n: used.length, goals: goalsOf(used), wins: used.filter((a) => res(a) === 'Galibiyet').length };
+  }).sort((a, b) => (a.it.status === 'active' ? -1 : 0) - (b.it.status === 'active' ? -1 : 0) || b.n - a.n);
+  const badge = { Galibiyet: ['G', 'income'], Beraberlik: ['B', 'muted'], Mağlubiyet: ['M', 'expense'] };
+  const resRows = [{ name: '✅ Galibiyet', value: ty.w }, { name: '🤝 Beraberlik', value: ty.d }, { name: '❌ Mağlubiyet', value: ty.l }];
+  return html`
+    <div class="section-h">Sonuçlar</div>
+    <div class="tiles">
+      <${Tile} k="Bu ay" v=${tm.w + tm.d + tm.l ? wl(tm) : '–'} />
+      <${Tile} k=${String(yr)} v=${played ? wl(ty) : '–'} />
+      <${Tile} k=${'Galibiyet oranı · ' + yr} v=${played ? '%' + Math.round((ty.w / played) * 100) : '–'} cls=${played ? 'income' : ''} />
+    </div>
+    ${form.length > 0 && html`<div class="group" style=${{ marginTop: '8px' }}><div class="field"><span class="lbl">Son ${form.length} maç</span>
+      <div class="ctl form-strip">${form.map((a) => html`<b class=${'res ' + badge[res(a)][1]} title=${F.shortDate(a.start)}>${badge[res(a)][0]}</b>`)}</div></div>
+      <div class="field"><span class="lbl">Yenilmezlik serisi</span><div class="ctl num">${unbeaten} maç</div></div></div>`}
+    ${played > 0 && html`<${HBars} rows=${resRows} fmt=${(v) => v + ' maç'} />`}
+    <div class="section-h">Goller ve ücret</div>
+    <div class="tiles">
+      <${Tile} k=${'Gol · ' + yr} v=${withGoals.length ? goalsOf(inY) : '–'} />
+      <${Tile} k="Maç başı gol" v=${withGoals.length ? F.num(Math.round((goalsOf(withGoals) / withGoals.length) * 10) / 10) : '–'} />
+      <${Tile} k="Ort. saha ücreti" v=${avgFee ? F.money(avgFee) : '–'} />
+    </div>
+    <div class="tiles two" style=${{ marginTop: '8px' }}>
+      <${Tile} k="Bu ay harcanan" v=${mSpend ? F.money(mSpend) : '–'} cls=${mSpend ? 'expense' : ''} />
+      <${Tile} k=${yr + ' harcanan'} v=${ySpend ? F.money(ySpend) : '–'} cls=${ySpend ? 'expense' : ''} />
+    </div>
+    <div class="section-h">Kramponlarım</div>
+    ${boots.length ? html`<div class="group">${boots.map(({ it, n, goals, wins }) => html`<button class="row tap" onClick=${() => Nav.push(ItemDetail, { id: it.id })}>
+      <${Badge} emoji="👟" color="#15803d" size="sm" />
+      <div class="main"><div class="title">${it.title}${it.status === 'active' ? html` <span class="tag">kullanılıyor</span>` : ''}</div>
+        <div class="sub">${[n + ' maç', goals ? goals + ' gol' : null, n ? '%' + Math.round((wins / n) * 100) + ' galibiyet' : null, Q.itemSince(it) ? F.shortDate(Q.itemSince(it)) + ' başladın · ' + F.age(Math.floor((((it.status === 'done' && it.finishedAt) || Date.now()) - Q.itemSince(it)) / 86400000)) : null].filter(Boolean).join(' · ')}</div></div>
+      <span class="chev"><${Icon} name="right" size=${18} /></span></button>`)}</div>`
+      : html`<div class="group"><button class="row tap" onClick=${() => Nav.push(ItemEditor, { typeId: 'i_cleats' })}><${Badge} emoji="👟" color="#15803d" size="sm" /><div class="main"><div class="title">Krampon ekle</div><div class="sub">Maç eklerken seçersin; hangi kramponla kaç maç, kaç gol yaptığın birikir.</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`}
+    ${places.length > 0 && html`<div class="section-h"><span>En çok oynanan sahalar</span><span class="right muted">${yr}</span></div>
+      <${HBars} rows=${places} fmt=${(v) => v + ' maç'} />`}
+  `;
+}
+
+// ---------- Kitap ----------
+/** Kitaplığın tamamı: kaç kitap, kaçı okundu, okunuyor, sırada; nasıl edinildi. */
+function BookLibrary() {
+  const books = Store.list('items').filter((i) => i.typeId === 'i_book');
+  if (!books.length) return html`<div class="group" style=${{ marginTop: '12px' }}><button class="row tap" onClick=${() => Nav.push(ItemEditor, { typeId: 'i_book' })}><${Badge} emoji="📚" color="#d97706" size="sm" /><div class="main"><div class="title">Kitaplığına kitap ekle</div><div class="sub">Satın aldığın, hediye gelen ya da ücretsiz edindiğin kitaplar</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`;
+  const n = (st) => books.filter((b) => (b.status || 'queue') === st).length;
+  const gift = books.filter((b) => b.acq === 'gift').length, free = books.filter((b) => b.acq === 'free').length;
+  const spent = books.reduce((t, b) => t + (b.buy && b.buy.amount > 0 ? b.buy.amount : 0), 0);
+  const pages = books.filter((b) => b.status === 'done').reduce((t, b) => t + (b.values && typeof b.values.pages === 'number' ? b.values.pages : 0), 0);
+  const reading = books.filter((b) => b.status === 'active');
+  return html`
+    <div class="section-h">Kitaplığım</div>
+    <div class="tiles">
+      <${Tile} k="Kitaplıkta" v=${books.length} />
+      <${Tile} k="Okudum" v=${n('done')} cls="income" />
+      <${Tile} k="Okunacak" v=${n('queue')} />
+    </div>
+    <div class="tiles" style=${{ marginTop: '8px' }}>
+      <${Tile} k="Kitaplara harcanan" v=${spent ? F.money(spent) : '–'} cls=${spent ? 'expense' : ''} />
+      <${Tile} k="Hediye / ücretsiz" v=${gift + ' / ' + free} />
+      <${Tile} k="Okunan toplam sayfa" v=${pages ? F.num(pages) : '–'} />
+    </div>
+    ${reading.length > 0 && html`<div class="section-h">Şu an okuduklarım</div>
+      <div class="group">${reading.map((b) => { const pr = Q.progress(b); return html`<button class="row tap" style=${{ display: 'block' }} onClick=${() => Nav.push(ItemDetail, { id: b.id })}>
+        <div style=${{ display: 'flex', alignItems: 'center', gap: '10px' }}><${Badge} emoji="📖" color="#d97706" size="sm" />
+          <div class="main"><div class="title">${b.title}</div><div class="sub">${[b.values && b.values.author, pr.total ? `${F.num(pr.read)} / ${F.num(pr.total)} sayfa` : null].filter(Boolean).join(' · ')}</div></div>
+          <b class="num">${pr.pct !== null ? '%' + pr.pct : ''}</b></div>
+        ${pr.total > 0 && html`<div class="wear"><i style=${{ width: pr.pct + '%' }}></i></div>`}</button>`; })}</div>`}
+  `;
+}
+
+/** Ay ve yıl içindeki okuma: biten kitap, okunan sayfa, okuma hızı, aylık biten kitap grafiği. */
+function BookExtra({ all, y0, y1, ms, me, yr }) {
+  const books = Store.list('items').filter((i) => i.typeId === 'i_book');
+  const doneIn = (s, e) => books.filter((b) => b.status === 'done' && b.finishedAt >= s && b.finishedAt < e);
+  const pagesIn = (s, e) => all.filter((a) => a.start >= s && a.start < e).reduce((t, a) => t + (a.values && typeof a.values.pages === 'number' ? a.values.pages : 0), 0);
+  const addedIn = (s, e) => books.filter((b) => { const d = Q.itemGot(b); return d >= s && d < e; }).length;
+  const both = all.filter((a) => a.start >= y0 && a.start < y1 && a.end > a.start && a.values && typeof a.values.pages === 'number');
+  const hrs = both.reduce((t, a) => t + (a.end - a.start) / 3600000, 0), pg = both.reduce((t, a) => t + a.values.pages, 0);
+  const speed = hrs > 0 ? Math.round(pg / hrs) : null;
+  const mDone = doneIn(ms.getTime(), me.getTime()), yDone = doneIn(y0, y1);
+  const months = Array.from({ length: 12 }, (_, m) => { const s = new Date(yr, m, 1), e = new Date(yr, m + 1, 1); return { label: MONTHS_SHORT[m], long: F.monthTitle(s), value: doneIn(s.getTime(), e.getTime()).length }; });
+  return html`
+    <div class="section-h">Kitaplar</div>
+    <div class="tiles">
+      <${Tile} k="Bu ay biten" v=${mDone.length} />
+      <${Tile} k=${yr + ' biten'} v=${yDone.length} cls=${yDone.length ? 'income' : ''} />
+      <${Tile} k=${yr + ' eklenen'} v=${addedIn(y0, y1)} />
+    </div>
+    <div class="tiles" style=${{ marginTop: '8px' }}>
+      <${Tile} k="Bu ay okunan" v=${pagesIn(ms.getTime(), me.getTime()) ? F.num(pagesIn(ms.getTime(), me.getTime())) + ' sayfa' : '–'} />
+      <${Tile} k=${yr + ' okunan'} v=${pagesIn(y0, y1) ? F.num(pagesIn(y0, y1)) + ' sayfa' : '–'} />
+      <${Tile} k="Okuma hızı" v=${speed ? speed + ' sayfa/sa' : '–'} />
+    </div>
+    ${yDone.length > 0 && html`<${BarChart} data=${months} fmt=${(v) => v + ' kitap'} label=${yr + ' · ay ay biten kitap'} />
+      <div class="section-h"><span>${yr} yılında okuduklarım</span><span class="right muted">${yDone.length}</span></div>
+      <div class="group">${yDone.sort((a, b) => b.finishedAt - a.finishedAt).map((b) => html`<${ItemRow} it=${b} />`)}</div>`}
+  `;
+}
+
+// ---------- Dizi ----------
+/** Bütün diziler: kaç dizi, biten, izlenen, izlenecek; şu an izlediklerim ve yüzdeleri. */
+function SeriesLibrary() {
+  const list = Store.list('items').filter((i) => i.typeId === 'i_series');
+  if (!list.length) return html`<div class="group" style=${{ marginTop: '12px' }}><button class="row tap" onClick=${() => Nav.push(ItemEditor, { typeId: 'i_series' })}><${Badge} emoji="🎞️" color="#7c3aed" size="sm" /><div class="main"><div class="title">Dizi ekle</div><div class="sub">İzlediğin ya da izleyeceğin diziler</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`;
+  const n = (st) => list.filter((b) => (b.status || 'queue') === st).length;
+  const eps = list.reduce((t, it) => t + Q.series(it).watched, 0);
+  const watching = list.filter((b) => b.status === 'active');
+  return html`
+    <div class="section-h">Dizilerim</div>
+    <div class="tiles">
+      <${Tile} k="Biten" v=${n('done')} cls=${n('done') ? 'income' : ''} />
+      <${Tile} k="İzliyorum" v=${n('active')} />
+      <${Tile} k="İzlenecek" v=${n('queue')} />
+    </div>
+    <div class="tiles two" style=${{ marginTop: '8px' }}>
+      <${Tile} k="Toplam dizi" v=${list.length} />
+      <${Tile} k="İzlenen bölüm" v=${F.num(eps)} />
+    </div>
+    ${watching.length > 0 && html`<div class="section-h">Şu an izlediklerim</div>
+      <div class="group">${watching.map((it) => { const pr = Q.series(it); return html`<button class="row tap" style=${{ display: 'block' }} onClick=${() => Nav.push(ItemDetail, { id: it.id })}>
+        <div style=${{ display: 'flex', alignItems: 'center', gap: '10px' }}><${Badge} emoji="📺" color="#7c3aed" size="sm" />
+          <div class="main"><div class="title">${it.title}</div><div class="sub">${[pr.last ? 'Son: ' + epLabel(pr.last.s, pr.last.e) : null, pr.next ? 'Sıradaki: ' + epLabel(pr.next.s, pr.next.e, 1, true) : null].filter(Boolean).join(' · ')}</div></div>
+          <b class="num">${pr.pct !== null ? '%' + pr.pct : ''}</b></div>
+        ${pr.pct !== null && html`<div class="wear"><i style=${{ width: pr.pct + '%' }}></i></div>`}</button>`; })}</div>`}
+  `;
+}
+
+/** Ay ve yıl içinde izlenen bölüm, biten dizi, platformlar, aylık bölüm grafiği. */
+function SeriesExtra({ all, y0, y1, ms, me, yr }) {
+  const list = Store.list('items').filter((i) => i.typeId === 'i_series');
+  const epsOf = (a) => { const it = Store.get('items', a.values && a.values.series); return it ? epKeys(a, it).length : 0; };
+  const epsIn = (s, e) => all.filter((a) => a.start >= s && a.start < e).reduce((t, a) => t + epsOf(a), 0);
+  const doneIn = (s, e) => list.filter((b) => b.status === 'done' && b.finishedAt >= s && b.finishedAt < e);
+  const yDone = doneIn(y0, y1);
+  const plat = {}, bySeries = {};
+  for (const a of all) if (a.start >= y0 && a.start < y1) {
+    const k = epsOf(a); if (!k) continue;
+    const pf = (a.values && a.values.platform) || 'Belirtilmedi'; plat[pf] = (plat[pf] || 0) + k;
+    const it = Store.get('items', a.values.series); bySeries[it.title || 'Adsız'] = (bySeries[it.title || 'Adsız'] || 0) + k;
+  }
+  const months = Array.from({ length: 12 }, (_, m) => { const s = new Date(yr, m, 1), e = new Date(yr, m + 1, 1); return { label: MONTHS_SHORT[m], long: F.monthTitle(s), value: epsIn(s.getTime(), e.getTime()) }; });
+  const top = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value }));
+  return html`
+    <div class="section-h">Bölümler</div>
+    <div class="tiles">
+      <${Tile} k="Bu ay izlenen" v=${epsIn(ms.getTime(), me.getTime()) + ' bölüm'} />
+      <${Tile} k=${yr + ' izlenen'} v=${epsIn(y0, y1) + ' bölüm'} />
+      <${Tile} k=${yr + ' biten dizi'} v=${yDone.length} cls=${yDone.length ? 'income' : ''} />
+    </div>
+    ${months.some((m) => m.value) && html`<${BarChart} data=${months} fmt=${(v) => v + ' bölüm'} label=${yr + ' · ay ay izlenen bölüm'} />`}
+    ${Object.keys(plat).length > 0 && html`<div class="section-h">Platformlar <span class="right muted">${yr}</span></div><${HBars} rows=${top(plat)} fmt=${(v) => v + ' bölüm'} />`}
+    ${Object.keys(bySeries).length > 1 && html`<div class="section-h">En çok izlediğim diziler <span class="right muted">${yr}</span></div><${HBars} rows=${top(bySeries).slice(0, 8)} fmt=${(v) => v + ' bölüm'} />`}
+    ${yDone.length > 0 && html`<div class="section-h"><span>${yr} yılında bitirdiklerim</span><span class="right muted">${yDone.length}</span></div>
+      <div class="group">${yDone.sort((a, b) => b.finishedAt - a.finishedAt).map((b) => html`<${ItemRow} it=${b} />`)}</div>`}
+  `;
+}
+
+// ---------- Sağlık ölçümleri ----------
+/** Zamana göre çizgi grafik: noktaya dokununca tarih ve değer. bands: [alt, üst] normal aralığı (soluk şerit). */
+function LineChart({ points, fmt, title, color = 'var(--accent)', band }) {
+  const [sel, setSel] = useState(null);
+  const W = 340, H = 170, L = 30, R = 8, T = 12, B = 20;
+  const vs = points.map((p) => p.v);
+  let lo = Math.min(...vs, ...(band ? [band[0]] : [])), hi = Math.max(...vs, ...(band ? [band[1]] : []));
+  const pad = (hi - lo) * 0.12 || Math.max(1, Math.abs(hi) * 0.02); lo -= pad; hi += pad;
+  const t0 = points[0].t, t1 = points[points.length - 1].t, span = t1 - t0 || 1;
+  const x = (t) => (points.length === 1 ? (L + W - R) / 2 : L + ((t - t0) / span) * (W - L - R));
+  const y = (v) => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  const d = points.map((p, i) => (i ? 'L' : 'M') + x(p.t).toFixed(1) + ',' + y(p.v).toFixed(1)).join(' ');
+  const pick = sel !== null && points[sel], last = points[points.length - 1];
+  const dShort = (t) => { const q = new Date(t); return `${q.getDate()} ${MONTHS_SHORT[q.getMonth()]}${q.getFullYear() !== new Date().getFullYear() ? " '" + String(q.getFullYear()).slice(2) : ''}`; };
+  const ticks = [lo + pad, (lo + hi) / 2, hi - pad];
+  return html`<div class="chart">
+    <div class="chart-h"><span>${pick ? F.shortDate(pick.t) : title}</span><b class="num">${fmt((pick || last).v)}</b></div>
+    <svg viewBox=${`0 0 ${W} ${H}`} role="img" aria-label=${title} onMouseLeave=${() => setSel(null)}>
+      ${band && html`<rect x=${L} y=${y(band[1])} width=${W - L - R} height=${Math.max(0, y(band[0]) - y(band[1]))} class="band" />`}
+      ${ticks.map((v) => html`<g><line x1=${L} x2=${W - R} y1=${y(v)} y2=${y(v)} class="grid-soft" /><text x=${L - 4} y=${y(v) + 3.5} class="tick" text-anchor="end">${F.num(Math.round(v * 10) / 10)}</text></g>`)}
+      <line x1=${L} x2=${W - R} y1=${H - B} y2=${H - B} class="axis" />
+      ${points.length > 1 && html`<path d=${d} fill="none" stroke=${color} stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" />`}
+      ${points.map((p, i) => html`<g><circle cx=${x(p.t)} cy=${y(p.v)} r=${sel === i ? 5 : points.length > 40 ? 2 : 3.2} fill=${color} />
+        <circle cx=${x(p.t)} cy=${y(p.v)} r="13" fill="transparent" onClick=${() => setSel(sel === i ? null : i)} onMouseEnter=${() => setSel(i)} /></g>`)}
+      <text x=${L} y=${H - 5} class="tick">${dShort(t0)}</text>
+      ${points.length > 1 && html`<text x=${W - R} y=${H - 5} class="tick" text-anchor="end">${dShort(t1)}</text>`}
+    </svg>
+  </div>`;
+}
+
+const HEALTH = [
+  ['weight', '⚖️ Kilo', (v) => F.num(v) + ' kg', '#0f766e'],
+  ['bmi', '📐 Vücut kitle endeksi', (v) => F.num(v), '#7c3aed', [18.5, 25]],
+  ['height', '📏 Boy', (v) => F.num(v) + ' cm', '#2563eb'],
+  ['temp', '🌡️ Ateş', (v) => F.num(v) + ' °C', '#dc2626', [36, 37.5]],
+  ['spo2', '🫁 SpO₂', (v) => '%' + F.num(v), '#0284c7', [95, 100]],
+  ['pulse', '❤️ Nabız', (v) => F.num(v) + ' atım/dk', '#db2777', [60, 100]],
+  ['sys', '🩸 Büyük tansiyon', (v) => F.num(v) + ' mmHg', '#b45309', [90, 120]],
+  ['dia', '🩸 Küçük tansiyon', (v) => F.num(v) + ' mmHg', '#a16207', [60, 80]],
+];
+function HealthStats() {
+  useStore();
+  const [range, setRange] = useState('all');
+  const all = Store.list('activities').filter((a) => a.typeId === 'measure' && a.start <= Date.now() && a.values).sort((a, b) => a.start - b.start);
+  const from = range === '3m' ? addMonths(new Date(), -3).getTime() : range === '1y' ? addMonths(new Date(), -12).getTime() : 0;
+  // VKİ: her kilo ölçümünde o günkü, yoksa bilinen son boy kullanılır.
+  let h = (all.find((a) => a.values.height > 0) || { values: {} }).values.height || null;
+  const series = Object.fromEntries(HEALTH.map((x) => [x[0], []]));
+  for (const a of all) {
+    if (a.values.height > 0) h = a.values.height;
+    for (const [k] of HEALTH) if (k !== 'bmi' && typeof a.values[k] === 'number') series[k].push({ t: a.start, v: a.values[k], id: a.id });
+    const b = bmiOf(a.values.weight, h); if (b) series.bmi.push({ t: a.start, v: b, id: a.id });
+  }
+  const lastB = series.bmi[series.bmi.length - 1];
+  const shown = HEALTH.filter(([k]) => series[k].length > 0 && !(k === 'height' && new Set(series.height.map((p) => p.v)).size < 2));
+  if (!all.length) return html`<${Empty} title="Henüz ölçüm yok">+ ile “Sağlık ölçümü” ekle: kilo, boy, ateş, SpO₂, nabız, tansiyon.<//>`;
+  return html`
+    <div class="chips" style=${{ marginTop: '12px' }}>${[['3m', 'Son 3 ay'], ['1y', 'Son 1 yıl'], ['all', 'Tümü']].map(([k, l]) => html`<button class=${'chip' + (range === k ? ' on' : '')} onClick=${() => setRange(k)}>${l}</button>`)}</div>
+    ${lastB && html`<div class="tiles" style=${{ marginTop: '12px' }}>
+      <${Tile} k="Kilo" v=${F.num(series.weight[series.weight.length - 1].v) + ' kg'} />
+      <${Tile} k="Boy" v=${h ? F.num(h) + ' cm' : '–'} />
+      <${Tile} k="VKİ" v=${html`${F.num(lastB.v)} <small class="muted">${bmiLabel(lastB.v)}</small>`} />
+    </div>`}
+    ${shown.map(([k, label, fmt, color, band]) => {
+      const pts = series[k].filter((p) => p.t >= from);
+      const allP = series[k], last = allP[allP.length - 1];
+      if (!pts.length) return html`<div class="section-h">${label}</div><div class="group"><div class="row muted">Bu aralıkta ölçüm yok. Son ölçüm: ${fmt(last.v)} (${F.shortDate(last.t)})</div></div>`;
+      const vs = pts.map((p) => p.v), diff = Math.round((pts[pts.length - 1].v - pts[0].v) * 10) / 10;
+      const avg = Math.round((vs.reduce((t, v) => t + v, 0) / vs.length) * 10) / 10;
+      return html`<div class="section-h"><span>${label}</span><span class="right muted">${pts.length} ölçüm</span></div>
+        <div class="tiles">
+          <${Tile} k="Son" v=${fmt(last.v)} />
+          <${Tile} k="En düşük / yüksek" v=${F.num(Math.min(...vs)) + ' / ' + F.num(Math.max(...vs))} />
+          <${Tile} k=${k === 'weight' ? 'Değişim' : 'Ortalama'} v=${k === 'weight' ? (pts.length > 1 ? (diff > 0 ? '+' : diff < 0 ? '−' : '') + F.num(Math.abs(diff)) + ' kg' : '–') : fmt(avg)} />
+        </div>
+        <${LineChart} points=${pts} fmt=${fmt} title=${label.replace(/^\S+ /, '') + ' · son ölçüm'} color=${color} band=${band} />
+        ${band && html`<p class="note">Soluk şerit yetişkinler için genel kabul gören aralık: ${F.num(band[0])}–${F.num(band[1])}. Bilgi amaçlıdır, değerlendirmeyi doktorun yapar.</p>`}`;
+    })}
+    <div class="section-h"><span>Ölçümler</span><span class="right muted">${all.length}</span></div>
+    <div class="group">${[...all].reverse().slice(0, 40).map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>
+  `;
+}
+
+// ---------- Gardırop ----------
+function Wardrobe() {
+  useStore();
+  const [kf, setKf] = useState('');
+  const [gone, setGone] = useState(false);
+  const all = Store.list('items').filter((i) => i.typeId === 'i_clothes');
+  const have = all.filter((i) => i.status !== 'done');
+  const list = (gone ? all.filter((i) => i.status === 'done') : have).filter((i) => !kf || ((i.values || {}).kind || 'Diğer') === kf).sort((a, b) => Q.itemGot(b) - Q.itemGot(a));
+  const price = (i) => (i.buy && i.buy.amount > 0 ? i.buy.amount : 0);
+  const y0 = new Date(new Date().getFullYear(), 0, 1).getTime();
+  const thisYear = all.filter((i) => Q.itemGot(i) >= y0);
+  const count = (arr, key) => { const o = {}; for (const i of arr) { const k = (i.values || {})[key] || (key === 'kind' ? 'Diğer' : null); if (k) o[k] = (o[k] || 0) + 1; } return Object.entries(o).sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value })); };
+  const kinds = count(have, 'kind'), brands = count(have, 'brand');
+  const spendKind = {}; for (const i of all) if (price(i)) { const k = (i.values || {}).kind || 'Diğer'; spendKind[k] = (spendKind[k] || 0) + price(i); }
+  return html`
+    <div class="tiles" style=${{ marginTop: '12px' }}>
+      <${Tile} k="Gardıropta" v=${have.length + ' parça'} />
+      <${Tile} k="Toplam harcanan" v=${F.money(all.reduce((t, i) => t + price(i), 0))} cls="expense" />
+      <${Tile} k=${new Date().getFullYear() + ' alınan'} v=${html`${thisYear.length} <small class="muted">${F.money(thisYear.reduce((t, i) => t + price(i), 0))}</small>`} />
+    </div>
+    <div style=${{ marginTop: '10px' }}><button class="btn primary block" id="wd-add" onClick=${() => Nav.push(ItemEditor, { typeId: 'i_clothes' })}>+ Giysi ekle</button></div>
+    ${kinds.length > 0 && html`<div class="section-h">Türlere göre</div>
+      <div class="chips"><button class=${'chip' + (!kf ? ' on' : '')} onClick=${() => setKf('')}>Hepsi ${have.length}</button>${kinds.map((k) => html`<button class=${'chip' + (kf === k.name ? ' on' : '')} onClick=${() => setKf(kf === k.name ? '' : k.name)}>${k.name} ${k.value}</button>`)}</div>`}
+    <div class="section-h"><span>${gone ? 'Artık olmayanlar' : kf || 'Giysilerim'}</span><span class="right"><button class="linkbtn small" onClick=${() => setGone(!gone)}>${gone ? 'Gardıroptakiler' : 'Artık olmayanlar'}</button></span></div>
+    ${list.length > 0 ? html`<div class="group">${list.map((it) => { const v = it.values || {}; return html`<button class="row tap" onClick=${() => Nav.push(ItemDetail, { id: it.id })}>
+        <${Badge} emoji=${v.kind === 'Ayakkabı' ? '👟' : v.kind === 'Pantolon' || v.kind === 'Şort' || v.kind === 'Eşofman' ? '👖' : v.kind === 'Mont / Ceket' ? '🧥' : v.kind === 'Aksesuar' ? '🧢' : v.kind === 'İç giyim / Çorap' ? '🧦' : '👕'} color="#0369a1" />
+        <div class="main"><div class="title">${it.title || 'Adsız'}</div><div class="sub">${[v.kind, v.brand, v.color, v.size, it.acq === 'gift' ? 'hediye' : null, F.shortDate(Q.itemGot(it))].filter(Boolean).join(' · ')}</div></div>
+        ${price(it) > 0 && html`<div class="end expense">${F.money(price(it))}</div>`}</button>`; })}</div>`
+      : html`<div class="group"><div class="row muted">${gone ? 'Elden çıkardığın giysi yok.' : 'Bu türde giysi yok.'}</div></div>`}
+    ${Object.keys(spendKind).length > 0 && html`<div class="section-h">Türlere göre harcama</div><${HBars} rows=${Object.entries(spendKind).sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value }))} fmt=${F.money} tone="expense" />`}
+    ${brands.length > 1 && html`<div class="section-h">Markalar</div><${HBars} rows=${brands.slice(0, 8)} fmt=${(v) => v + ' parça'} />`}
+    <p class="note">Bir giysiyi artık kullanmıyorsan sayfasında “Artık yok” seç; geçmiş harcaması kalır, gardırop sayısından düşer.</p>
+  `;
+}
+
+/* Mekânlar: gömülü Türkiye haritası, mekân seçici, düzenleyici ve mekân özeti. */
+const TR_BOUNDS = [[35.8, 25.6], [42.2, 44.9]];
+
+/* Altlık: gömülü dünya + ayrıntılı bölge sınırları her zaman çizilir. Seçilirse üstüne internet karoları
+   (OSM sokak / Esri uydu) eklenir; karolar yüklenemezse (ör. artifact içinde) sade zemin kalır. */
+const BASEMAPS = {
+  sat: { name: 'Uydu', urls: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'],
+    attr: 'Esri, Maxar, Earthstar Geographics', max: 18 },
+  street: { name: 'Sokak', urls: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], attr: '© OpenStreetMap', max: 19 },
+  plain: { name: 'Sade', urls: [] },
+};
+const Basemap = {
+  blocked: false,
+  get pref() { try { return localStorage.getItem('lifezone.basemap') || 'sat'; } catch (e) { return 'sat'; } },
+  set pref(v) { try { localStorage.setItem('lifezone.basemap', v); } catch (e) { /* yok say */ } },
+  /** Seçili altlığı haritaya uygular; sonuç 'tiles' | 'plain' | 'blocked' olarak cb'ye bildirilir. */
+  apply(map, kind, cb) {
+    if (map._lzTiles) { map._lzTiles.forEach((l) => l.remove()); map._lzTiles = null; }
+    const b = BASEMAPS[kind] || BASEMAPS.plain;
+    const done = (st) => { map.getContainer().classList.toggle('tiled', st === 'tiles'); if (cb) cb(st); };
+    if (!b.urls.length || Basemap.blocked) { done(b.urls.length ? 'blocked' : 'plain'); return; }
+    let loaded = 0, errors = 0, settled = false;
+    const token = map._lzTok = (map._lzTok || 0) + 1;
+    const fail = () => {
+      if (settled || token !== map._lzTok) return; settled = true; Basemap.blocked = true;
+      if (map._lzTiles) { map._lzTiles.forEach((l) => l.remove()); map._lzTiles = null; }
+      done('blocked');
+    };
+    map._lzTiles = b.urls.map((u, i) => {
+      const l = L.tileLayer(u, { maxZoom: b.max, maxNativeZoom: b.max, attribution: i === 0 ? b.attr : '', crossOrigin: false });
+      if (i === 0) {
+        l.on('tileload', () => { loaded++; if (!settled && token === map._lzTok) { settled = true; done('tiles'); } });
+        l.on('tileerror', () => { errors++; if (!loaded && errors >= 3) fail(); });
+      }
+      return l.addTo(map);
+    });
+    setTimeout(() => { if (!loaded) fail(); }, 6000);
+  },
+};
+
+function baseMap(el, opts = {}) {
+  const { tiles = true, ...rest } = opts;
+  const map = L.map(el, { zoomControl: false, attributionControl: false, minZoom: 4, maxZoom: 19, zoomSnap: 0.5, worldCopyJump: true, ...rest });
+  L.control.attribution({ prefix: false, position: 'bottomleft' }).addTo(map);
+  // Sade zemin karoların ALTINDA kalsın: ayrı bölme + kendi SVG çizicisi.
+  map.createPane('lzbase').style.zIndex = 150;
+  map.createPane('lzlbl').style.zIndex = 160;
+  const baseR = L.svg({ pane: 'lzbase' });
+  const detailed = new Set(['TR', 'GR', 'BG', 'GE', 'AM', 'AZ', 'IR', 'IQ', 'SY', 'CY', 'CY-N', 'LB', 'IL', 'JO', 'RO', 'MK', 'AL', 'RS', 'UA', 'RU', 'EG', 'MD']);
+  L.geoJSON({ type: 'FeatureCollection', features: (window.LZ_WORLD || []).filter((c) => !detailed.has(c.c)).map((c) => ({ type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: c.g } })) }, {
+    interactive: false, pane: 'lzbase', renderer: baseR, style: () => ({ className: 'lz-land', weight: 0.8, fillOpacity: 1 }),
+  }).addTo(map);
+  L.geoJSON(window.LZ_GEO, {
+    interactive: false, pane: 'lzbase', renderer: baseR,
+    style: (f) => ({ className: f.properties.n === 'TR' ? 'lz-tr' : 'lz-land', weight: 1, fillOpacity: 1 }),
+  }).addTo(map);
+  const labels = L.layerGroup(window.LZ_CITIES.map(([n, plate, lat, lon]) => L.marker([lat, lon], {
+    interactive: false, keyboard: false, pane: 'lzlbl',
+    icon: L.divIcon({ className: '', html: `<div class="citylbl cl-${plate}">${n}</div>`, iconSize: [0, 0] }),
+  })));
+  const clabels = L.layerGroup((window.LZ_WORLD || []).map((c) => L.marker(c.p, {
+    interactive: false, keyboard: false, lzArea: c.a, pane: 'lzlbl',
+    icon: L.divIcon({ className: '', html: `<div class="citylbl ctry ct-${c.c}">${countryName(c.c)}</div>`, iconSize: [0, 0] }),
+  })));
+  const upd = () => {
+    const z = map.getZoom();
+    if (z >= 6.5) labels.addTo(map); else labels.remove();
+    clabels.eachLayer((m) => { const show = z < 6.5 && m.options.lzArea >= (z < 3 ? 200 : z < 4 ? 40 : z < 5 ? 8 : 1); if (show && !map.hasLayer(m)) m.addTo(map); else if (!show && map.hasLayer(m)) m.remove(); });
+  };
+  map.on('zoomend', upd);
+  map.fitBounds(TR_BOUNDS);
+  upd();
+  if (tiles) Basemap.apply(map, Basemap.pref);
+  return map;
+}
+
+const _RN = (() => { try { return new Intl.DisplayNames(['tr'], { type: 'region' }); } catch (e) { return null; } })();
+function countryName(c) {
+  if (c === 'CY-N') return 'Kuzey Kıbrıs';
+  if (c === 'XK') return 'Kosova';
+  if (c === 'SO-S') return 'Somaliland';
+  if (!c || c === '??') return 'Bilinmeyen';
+  try { return (_RN && _RN.of(c)) || c; } catch (e) { return c; }
+}
+const flagOf = (c) => (c && /^[A-Z]{2}$/.test(c) ? String.fromCodePoint(...[...c].map((ch) => 0x1F1E6 + ch.charCodeAt(0) - 65)) : '🏳️');
+
+/** Koordinatın hangi ülkede olduğunu gömülü dünya sınırlarından bulur. */
+function countryAt(lat, lon) {
+  const inRing = (r) => { let ins = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) ins = !ins; } return ins; };
+  for (const c of window.LZ_WORLD || []) for (const poly of c.g) if (inRing(poly[0])) return c.c;
+  let best = null, bd = Infinity;
+  for (const c of window.LZ_WORLD || []) for (const poly of c.g) for (const [x, y] of poly[0]) {
+    const d = (y - lat) ** 2 + ((x - lon) * Math.cos(lat * Math.PI / 180)) ** 2;
+    if (d < bd) { bd = d; best = c.c; }
+  }
+  return bd < 4 ? best : '??';
+}
+const TR_CITY = new Set((window.LZ_CITIES || []).map((c) => c[0]));
+function inTurkey(lat, lon) {
+  const f = (window.LZ_GEO.features || []).find((x) => x.properties.n === 'TR'); if (!f) return false;
+  const inRing = (r) => { let ins = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) ins = !ins; } return ins; };
+  return f.geometry.coordinates.some((poly) => inRing(poly[0]));
+}
+function placeCountry(p) { return p.country || (TR_CITY.has(p.city) ? 'TR' : countryAt(p.lat, p.lon)); }
+
+function pinIcon(emoji, color, count) {
+  const safe = String(emoji || '📍').replace(/[<>&"]/g, '');
+  return L.divIcon({
+    className: '', iconSize: [36, 36], iconAnchor: [18, 42],
+    html: `<div class="pin" style="--c:${color || '#c2413a'}"><span>${safe}</span>${count > 1 ? `<em>${count}</em>` : ''}</div>`,
+  });
+}
+
+function MiniMap({ lat, lon, emoji, color }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const map = baseMap(ref.current, { dragging: false, scrollWheelZoom: false, doubleClickZoom: false, touchZoom: false, boxZoom: false, keyboard: false });
+    map.setView([lat, lon], 11);
+    L.marker([lat, lon], { icon: pinIcon(emoji, color), interactive: false }).addTo(map);
+    setTimeout(() => { if (map._container && map._mapPane) map.invalidateSize(); }, 250);
+    return () => map.remove();
+  }, [lat, lon, emoji, color]);
+  return html`<div class="map mini" ref=${ref}></div>`;
+}
+
+function nearestCity(lat, lon) {
+  let best = null, bd = Infinity;
+  for (const c of window.LZ_CITIES) {
+    const d = (c[2] - lat) ** 2 + ((c[3] - lon) * Math.cos(lat * Math.PI / 180)) ** 2;
+    if (d < bd) { bd = d; best = c; }
+  }
+  return best ? best[0] : '';
+}
+
+/** Google Maps linkinden veya "41.0082, 28.9784" gibi metinden koordinat çıkarır. */
+function parseCoords(text) {
+  let s = String(text || '');
+  try { s = decodeURIComponent(s); } catch (e) { /* olduğu gibi */ }
+  const pats = [
+    /@(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/,
+    /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/,
+    /[?&](?:q|ll|query|destination|center)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/,
+    /(-?\d{1,2}[.,]\d{3,})°?\s*[NK]?\s*[,; ]\s*(-?\d{1,3}[.,]\d{3,})/,
+  ];
+  for (const p of pats) {
+    const m = s.match(p);
+    if (m) {
+      const lat = Number(m[1].replace(',', '.')), lon = Number(m[2].replace(',', '.'));
+      if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return { lat, lon };
+    }
+  }
+  return null;
+}
+
+function placeStats(pid) {
+  const visits = Q.activities().filter((a) => a.placeId === pid);
+  const spent = visits.reduce((s, a) => s + (a.cost && !a.cost.income ? a.cost.amount : 0), 0);
+  return { visits, spent };
+}
+
+function PlacePicker({ value, onPick }) {
+  useStore();
+  const [q, setQ] = useState('');
+  const places = Q.places().filter((p) => !q || (p.name + ' ' + (p.city || '')).toLocaleLowerCase(TR).includes(q.toLocaleLowerCase(TR)));
+  const pick = (id) => { onPick(id); Nav.pop(); };
+  return html`<${Sheet} title="Mekân seç" left=${html`<${Back} />`}>
+    <div class="group"><div class="field"><span class="muted"><${Icon} name="search" size=${18} /></span>
+      <input class="in" id="place-q" style=${{ textAlign: 'left' }} placeholder="Kayıtlı mekânlarda ara" value=${q} onInput=${(e) => setQ(e.target.value)} /></div></div>
+    <div style=${{ marginTop: '12px' }}>
+      <button class="btn primary block" onClick=${() => Nav.push(PlaceEditor, { initialName: q, onSaved: (id) => { Nav.pop(); pick(id); } })}>+ Yeni mekân ekle${q ? `: “${q}”` : ''}</button>
+    </div>
+    ${places.length > 0 ? html`
+      <div class="section-h">Mekânlarım</div>
+      <div class="group">${places.map((p) => {
+        const n = placeStats(p.id).visits.length;
+        return html`<button class="row tap" onClick=${() => pick(p.id)}>
+          <span class="badge sm" style=${{ '--c': '#c2413a' }}>📍</span>
+          <div class="main"><div class="title">${p.name}</div><div class="sub">${[p.city, n ? n + ' ziyaret' : 'henüz ziyaret yok'].filter(Boolean).join(' · ')}</div></div>
+          ${p.id === value && html`<span class="income" style=${{ fontWeight: 800 }}>✓</span>`}
+        </button>`;
+      })}</div>` : !q && html`<${Empty} title="Henüz kayıtlı mekân yok">Halısaha, berber, sinema gibi sık gittiğin yerleri bir kere ekle, sonra tek dokunuşla seç.<//>`}
+  <//>`;
+}
+
+function PlaceEditor({ id, initialName = '', initialPt = null, onSaved }) {
+  const existing = Store.get('places', id);
+  const [name, setName] = useState(existing ? existing.name : initialName);
+  const [city, setCity] = useState(existing ? existing.city || '' : 'İstanbul');
+  const [abroad, setAbroad] = useState(!!(existing && existing.country && existing.country !== 'TR'));
+  const [ctry, setCtry] = useState(existing && existing.country && existing.country !== 'TR' ? existing.country : '');
+  const [pt, setPt] = useState(existing && existing.exact ? { lat: existing.lat, lon: existing.lon } : null);
+  const [paste, setPaste] = useState('');
+  const [pasteErr, setPasteErr] = useState('');
+  const ref = useRef(null), mapRef = useRef(null), markerRef = useRef(null);
+  const cityRow = window.LZ_CITIES.find((c) => c[0] === city);
+
+  useEffect(() => {
+    const map = baseMap(ref.current);
+    mapRef.current = map;
+    map.on('click', (e) => pickPoint({ lat: +e.latlng.lat.toFixed(5), lon: +e.latlng.lng.toFixed(5) }));
+    setTimeout(() => { if (map._container && map._mapPane) map.invalidateSize(); }, 250);
+    // Fotoğraftan gelen konum: nokta işaretli açılır (ad yazılır).
+    if (initialPt && !existing) pickPoint(initialPt, true);
+    return () => map.remove();
+  }, []);
+  useEffect(() => {
+    const map = mapRef.current; if (!map) return;
+    if (markerRef.current) { markerRef.current.remove(); markerRef.current = null; }
+    if (pt) {
+      markerRef.current = L.marker([pt.lat, pt.lon], { icon: L.divIcon({ className: '', html: '<div class="target"></div>', iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(map);
+    }
+  }, [pt]);
+  useEffect(() => {
+    const map = mapRef.current; if (!map) return;
+    if (pt) map.setView([pt.lat, pt.lon], Math.max(map.getZoom(), 12));
+    else if (cityRow) map.setView([cityRow[2], cityRow[3]], 9);
+  }, [city, pt && pt.lat, pt && pt.lon]);
+
+  /** Türkiye içindeyse ili, dışındaysa ülkeyi bulur; yurt dışında şehir adı elle yazılır. */
+  function pickPoint(p, fly) {
+    setPt(p);
+    if (inTurkey(p.lat, p.lon)) { setAbroad(false); setCtry(''); setCity(nearestCity(p.lat, p.lon)); }
+    else { const c = countryAt(p.lat, p.lon); if (!abroad) setCity(''); setAbroad(true); setCtry(c); }
+    if (fly && mapRef.current) mapRef.current.setView([p.lat, p.lon], 13);
+  }
+
+  function applyPaste(v) {
+    setPaste(v);
+    if (!v.trim()) { setPasteErr(''); return; }
+    const c = parseCoords(v);
+    if (c) { pickPoint(c, true); setPasteErr(''); }
+    else setPasteErr(/goo\.gl|maps\.app/.test(v) ? 'Kısa linkten konum okunamıyor. Google Haritalar\'da yere basılı tut, üstte çıkan koordinatı kopyalayıp buraya yapıştır.' : 'Bu metinde koordinat bulunamadı.');
+  }
+
+  function save() {
+    const base = pt || (!abroad && cityRow ? { lat: cityRow[2], lon: cityRow[3] } : { lat: 41.0082, lon: 28.9784 });
+    const pid = Store.save('places', { ...(existing || {}), id: existing ? existing.id : undefined, name: name.trim(), city: city.trim(), country: abroad ? (ctry || countryAt(base.lat, base.lon)) : 'TR', lat: base.lat, lon: base.lon, exact: !!pt, lastUsed: Date.now(), createdAt: existing ? existing.createdAt : Date.now() });
+    toast('Mekân kaydedildi');
+    if (onSaved) onSaved(pid); else Nav.pop();
+  }
+
+  return html`<${Sheet} title=${existing ? 'Mekânı düzenle' : 'Yeni mekân'} left=${html`<${Back} />`}
+      right=${html`<button class="linkbtn" disabled=${!name.trim() || (abroad && (!city.trim() || !pt))} onClick=${save}>Kaydet</button>`}>
+    <div class="group">
+      <div class="field"><label for="pl-name">Ad</label><div class="ctl"><input class="in" id="pl-name" placeholder="ör. Yıldız Halısaha" value=${name} onInput=${(e) => setName(e.target.value)} /></div></div>
+      <div class="field"><label for="pl-city">İl</label><div class="ctl">
+        <select class="in" id="pl-city" value=${abroad ? '__abroad' : city} onChange=${(e) => {
+          if (e.target.value === '__abroad') { setAbroad(true); setCity(''); setPt(null); if (mapRef.current) mapRef.current.setView([48, 15], 4); }
+          else { setAbroad(false); setCtry(''); setCity(e.target.value); setPt(null); }
+        }}>
+          ${window.LZ_CITIES.map((c) => html`<option value=${c[0]}>${c[0]}</option>`)}
+          <option value="__abroad">Yurt dışı…</option></select></div></div>
+      ${abroad && html`<div class="field"><label for="pl-city2">Şehir</label><div class="ctl"><input class="in" id="pl-city2" placeholder="ör. Paris" value=${city} onInput=${(e) => setCity(e.target.value)} /></div></div>
+        <div class="field"><span class="lbl">Ülke</span><div class="ctl">${ctry ? flagOf(ctry) + ' ' + countryName(ctry) : html`<span class="muted">Haritada yerini işaretle</span>`}</div></div>`}
+    </div>
+    <div class="section-h">Haritadaki yeri <span class="right muted">${pt ? 'işaretlendi' : abroad ? 'işaretlenmedi' : 'il merkezi kullanılacak'}</span></div>
+    <div class="map small" ref=${ref}></div>
+    <p class="note">Tam yerini haritaya dokunarak işaretle. İnternet haritası açılamazsa sadece kıyı ve sınırlar görünür; kesin yer için aşağıya Google Haritalar koordinatı yapıştırabilirsin.</p>
+    <div class="group" style=${{ marginTop: '10px' }}><div class="field stack">
+      <label for="pl-paste">Google Haritalar koordinatı veya linki</label>
+      <input class="in" id="pl-paste" placeholder="41.0082, 28.9784" value=${paste} onInput=${(e) => applyPaste(e.target.value)} />
+      ${pasteErr && html`<div class="small expense">${pasteErr}</div>`}
+    </div></div>
+    ${pt && html`<div style=${{ marginTop: '10px' }}><button class="btn small" onClick=${() => setPt(null)}>İşareti kaldır</button></div>`}
+    <div style=${{ marginTop: '20px' }}><button class="btn primary block" disabled=${!name.trim() || (abroad && (!city.trim() || !pt))} onClick=${save}>Kaydet</button></div>
+  <//>`;
+}
+
+function PlaceSummary({ id }) {
+  useStore();
+  const p = Store.get('places', id);
+  if (!p) return html`<${Sheet} title="Mekân"><${Empty} title="Mekân bulunamadı">Silinmiş olabilir.<//><//>`;
+  const { visits, spent } = placeStats(id);
+  // Tarihi belirsiz ziyaretler (ay/yıl/dönem/bilinmiyor) ayrı listelenir, ziyaret sayısına eklenir.
+  const approx = Q.approxActivities().filter((a) => a.placeId === id);
+  const byType = {};
+  for (const a of visits) byType[a.typeId] = (byType[a.typeId] || 0) + 1;
+  const typeRows = Object.entries(byType).sort((a, b) => b[1] - a[1]);
+  const top = typeRows[0] && Store.get('types', typeRows[0][0]);
+  const del = () => askConfirm(`“${p.name}” silinsin mi? ${visits.length + approx.length} aktivite mekânsız kalır.`, 'Sil', () => {
+    Nav.pop();
+    for (const a of [...visits, ...approx]) Store.save('activities', { ...a, placeId: null });
+    Store.remove('places', id);
+  });
+  return html`<${Sheet} title="Mekân" right=${html`<button class="linkbtn" onClick=${() => Nav.push(PlaceEditor, { id })}>Düzenle</button>`}>
+    <div class="hero" style=${{ marginBottom: '12px' }}><${Badge} emoji=${top ? top.emoji : '📍'} color=${top ? top.color : '#c2413a'} size="lg" />
+      <div><h2>${p.name}</h2><div class="muted">${p.city}${placeCountry(p) !== 'TR' ? ', ' + countryName(placeCountry(p)) : ''}${p.exact ? '' : ' (il merkezi)'}</div></div></div>
+    <${MiniMap} lat=${p.lat} lon=${p.lon} emoji=${top ? top.emoji : '📍'} color=${top ? top.color : '#c2413a'} />
+    <div class="tiles" style=${{ marginTop: '12px' }}>
+      <${Tile} k="Ziyaret" v=${visits.length + approx.length} />
+      <${Tile} k="Toplam harcama" v=${F.money(spent)} cls=${spent ? 'expense' : ''} />
+      <${Tile} k="Son ziyaret" v=${visits[0] ? F.dayTitle(visits[0].start) : '–'} />
+    </div>
+    ${visits.length > 1 && html`<div class="group" style=${{ marginTop: '12px' }}>
+      <div class="field"><span class="lbl">İlk ziyaret</span><div class="ctl">${F.shortDate(visits[visits.length - 1].start)}</div></div>
+      ${spent > 0 && html`<div class="field"><span class="lbl">Ziyaret başı ortalama</span><div class="ctl num">${F.money(spent / visits.length)}</div></div>`}
+    </div>`}
+    ${typeRows.length > 1 && html`<div class="section-h">Türlere göre</div><div class="group">${typeRows.map(([tid, n]) => {
+      const t = Store.get('types', tid);
+      return html`<div class="row"><${Badge} emoji=${t && t.emoji} color=${t && t.color} size="sm" /><div class="main">${t ? t.name : 'Silinmiş tür'}</div><div class="end">${n}</div></div>`;
+    })}</div>`}
+    <div style=${{ marginTop: '14px', display: 'grid', gap: '10px' }}><button class="btn primary block" onClick=${() => Nav.push(AddFlow, { placeId: id })}>Burada yeni aktivite ekle</button>
+      <button class="btn block" id="pl-addvisit" onClick=${() => Nav.push(VisitEditor, { placeId: id })}>📍 Buraya geçmiş ziyaret ekle</button></div>
+    ${visits.length > 0 && html`<div class="section-h">Ziyaretler</div><div class="group">${visits.map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>`}
+    ${approx.length > 0 && html`<div class="section-h">Tarihi belirsiz ziyaretler <span class="right muted num">${approx.length}</span></div><div class="group">${approx.map((a) => html`<${ActivityRow} a=${a} />`)}</div>`}
+    <div style=${{ marginTop: '18px' }}><button class="btn danger block" onClick=${del}>Mekânı sil</button></div>
+  <//>`;
+}
+
+/* Ana sekmeler: Akış, Takvim, Harita, Para. */
+
+function TopBar({ title, children }) {
+  return html`<div class="topbar"><div class="wrap"><h1>${title}</h1>${children}</div></div>`;
+}
+
+const VEHICLE = { 'Uçak': '✈️', 'Otobüs': '🚌', 'Tren': '🚆', 'Araba': '🚗', 'Gemi': '⛴️' };
+
+/** Zaman çizelgesinde bir kaydın başlığı ve ayrıntı satırları. */
+function timelineInfo(a) {
+  const t = Store.get('types', a.typeId) || { name: 'Aktivite', fields: [] };
+  const v = a.values || {};
+  const lines = [];
+  let title = Q.title(a);
+  const fid = (re) => (t.fields || []).find((f) => re.test(f.name));
+  const fFrom = fid(/^nereden/i), fTo = fid(/^nereye/i), fBy = (t.fields || []).find((f) => f.kind === 'choice' && /araç|ulaşım/i.test(f.name));
+  if (fFrom || fTo) {
+    const from = fFrom && fieldDisplay(fFrom, v[fFrom.id]), to = fTo && fieldDisplay(fTo, v[fTo.id]), by = fBy && v[fBy.id];
+    const fCo = fid(/^firma/i), co = fCo && v[fCo.id];
+    if (from || to || by) {
+      title = a.title || t.name;
+      lines.push([by ? VEHICLE[by] || (vehicleOf(by) || [])[1] || '🧭' : '🧭', [[from, to].filter(Boolean).join(' → '), by, co].filter(Boolean).join(' · ')]);
+    }
+  }
+  const d = Q.duration(a);
+  if (d) lines.push(['⏱️', F.time(a.start) + '–' + F.time(a.end) + ' · ' + F.dur(d)]);
+  const p = Store.get('places', a.placeId);
+  if (p) lines.push(['📍', [p.name, p.city].filter(Boolean).join(', ')]);
+  if (a.ticket) lines.push(['🎟️', ['Bilet alındı', a.ticket.seat && 'Koltuk ' + a.ticket.seat].filter(Boolean).join(' · ')]);
+  return { t, title, lines };
+}
+
+function DayTimeline({ acts, day }) {
+  return html`<div class="tl">${acts.map((a) => {
+    const { t, title, lines } = timelineInfo(a);
+    const s = Q.signed(a);
+    return html`<button class="tl-item" style=${{ '--c': t.color || '#475569' }} onClick=${() => Nav.push(ActivityDetail, { id: a.id })}>
+      <span class="tl-time num">${day && dayKey(a.start) < day ? html`<small>${dayKey(a.start) === dayKey(addDays(new Date(day + 'T12:00:00'), -1)) ? 'dünden' : F.shortDate(a.start).replace(/ \d{4}$/, '')}</small>${F.time(a.start)}` : F.time(a.start)}${day && a.end && dayKey(a.end) > day ? html`<small>yarına</small>` : ''}</span>
+      <span class="tl-dot">${t.emoji || '⭐'}</span>
+      <span class="tl-card">
+        <span class="tl-title"><b>${title}</b>${Q.planned(a) ? html` <span class="tag plan">Planlı</span>` : ''}${s !== null ? html`<span class=${'tl-cost num ' + (s < 0 ? 'expense' : 'income')}>${(s < 0 ? '−' : '+') + F.money(Math.abs(s))}</span>` : ''}</span>
+        ${lines.map(([ic, txt]) => html`<span class="tl-line"><i>${ic}</i>${txt}</span>`)}
+      </span>
+    </button>`;
+  })}</div>`;
+}
+
+function TimelineTab({ onMap }) {
+  useStore();
+  const todayK = dayKey(new Date());
+  const [sel, setSel] = useState(todayK);
+  const [month, setMonth] = useState(startOfMonth(new Date()));
+  const first = startOfMonth(month), next = addMonths(first, 1);
+  const lead = (first.getDay() + 6) % 7;
+  const daysIn = Math.round((next - first) / 86400000);
+  const all = Q.activities();
+  const byDay = {};
+  // Gün sınırını aşan kayıt (gece uykusu gibi) kapsadığı her güne yazılır.
+  const spanDays = (a) => { const out = [], endK = dayKey(a.end && a.end > a.start ? a.end : a.start); let d = startOfDay(a.start); for (let i = 0; i < 31; i++) { const k = dayKey(d); out.push(k); if (k >= endK) break; d = addDays(d, 1); } return out; };
+  for (const a of all) if (a.start < next.getTime() && (a.end || a.start) >= first.getTime()) for (const k of spanDays(a)) (byDay[k] = byDay[k] || []).push(a);
+  const cells = [];
+  for (let i = 0; i < lead; i++) cells.push(null);
+  for (let i = 0; i < daysIn; i++) cells.push(addDays(first, i));
+  const selDate = new Date(sel + 'T12:00:00');
+  const acts = all.filter((a) => dayKey(a.start) <= sel && dayKey(a.end && a.end > a.start ? a.end : a.start) >= sel).sort((a, b) => a.start - b.start);
+  // Harcama sadece başladığı güne sayılır (iki kere sayılmasın).
+  const spent = acts.filter((a) => dayKey(a.start) === sel).reduce((s, a) => s + (a.cost && !a.cost.income ? a.cost.amount : 0), 0);
+  const isToday = sel === todayK;
+  const goDay = (d) => { setSel(dayKey(d)); setMonth(startOfMonth(d)); };
+  const shiftMonth = (n) => setMonth(addMonths(first, n));
+  return html`<div class="screen">
+    <${TopBar} title="Akış">
+      ${onMap && html`<button class="btn small" id="to-map" onClick=${onMap}><${Icon} name="map" size=${16} /> Harita</button>`}
+      <button class="iconbtn" aria-label="Ara" onClick=${() => Nav.push(SearchSheet)}><${Icon} name="search" size=${18} /></button>
+      ${!isToday && html`<button class="btn small" onClick=${() => goDay(new Date())}>Bugün</button>`}
+    <//>
+    <div class="wrap">
+      <div class="cal mini">
+        <div class="cal-h">
+          <button class="iconbtn" aria-label="Önceki ay" onClick=${() => shiftMonth(-1)}><${Icon} name="back" size=${16} /></button>
+          <h2>${F.monthTitle(first)}</h2>
+          <button class="iconbtn" aria-label="Sonraki ay" onClick=${() => shiftMonth(1)}><${Icon} name="right" size=${16} /></button>
+        </div>
+        <div class="cal-g">
+          ${['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pz'].map((w) => html`<div class="wd">${w}</div>`)}
+          ${cells.map((d) => {
+            if (!d) return html`<div></div>`;
+            const k = dayKey(d), its = byDay[k] || [];
+            const colors = [...new Set(its.map((a) => (Store.get('types', a.typeId) || {}).color).filter(Boolean))].slice(0, 3);
+            return html`<button class=${'day' + (k === todayK ? ' today' : '') + (k === sel ? ' sel' : '')} onClick=${() => setSel(k)} aria-label=${F.dayTitle(d) + ', ' + its.length + ' kayıt'}>
+              <b>${d.getDate()}</b><span class="dots">${colors.map((c) => html`<i style=${{ '--c': c }}></i>`)}</span></button>`;
+          })}
+        </div>
+      </div>
+      <div class="dayhead">
+        <button class="iconbtn" aria-label="Önceki gün" onClick=${() => goDay(addDays(selDate, -1))}><${Icon} name="back" size=${16} /></button>
+        <div><h2>${F.dayTitle(selDate)}</h2><small>${[acts.length ? acts.length + ' kayıt' : 'Kayıt yok', spent ? F.money(spent) + ' harcama' : null].filter(Boolean).join(' · ')}</small></div>
+        <button class="iconbtn" aria-label="Sonraki gün" onClick=${() => goDay(addDays(selDate, 1))}><${Icon} name="right" size=${16} /></button>
+      </div>
+      ${Store.mode === 'cloud' && !Store.ready && html`<div class="banner">${Store.slow ? 'Kayıtlara henüz ulaşılamadı. Bağlantı gelince kendiliğinden yüklenir.' : 'Kayıtlar yükleniyor…'}</div>`}
+      ${Store.mode === 'local' && html`<div class="banner">Bu görünümde bulut kaydı kapalı: kayıtlar sadece bu tarayıcıda tutuluyor.</div>`}
+      ${acts.length > 0 ? html`<${DayTimeline} acts=${acts} day=${sel} />`
+        : html`<div class="group"><div class="row muted">${Store.ready && all.length === 0 ? 'İlk aktiviteni alttaki + ile ekle.' : 'Bu gün için kayıt yok.'}</div></div>`}
+      <div style=${{ marginTop: '12px' }}><button class="btn block" onClick=${() => Nav.push(AddFlow, { day: sel })}>+ ${isToday ? 'Bugüne' : F.dayTitle(selDate) + ' gününe'} ekle</button></div>
+      <${WearWarn} />
+    </div>
+  </div>`;
+}
+
+/** Bütün kayıtlarda arama (eski Akış listesi). */
+function SearchSheet() {
+  useStore();
+  const [typeFilter, setTypeFilter] = useState('');
+  const [q, setQ] = useState('');
+  const [limit, setLimit] = useState(60);
+  const all = Q.activities();
+  const items = all.filter((a) => (!typeFilter || a.typeId === typeFilter) &&
+    (!q || (Q.title(a) + ' ' + (a.note || '') + ' ' + ((Store.get('places', a.placeId) || {}).name || '') + ' ' + Object.values(a.values || {}).join(' ')).toLocaleLowerCase(TR).includes(q.toLocaleLowerCase(TR))));
+  const groups = [];
+  for (const a of items.slice(0, limit)) {
+    const k = dayKey(a.start);
+    if (!groups.length || groups[groups.length - 1].k !== k) groups.push({ k, d: a.start, items: [] });
+    groups[groups.length - 1].items.push(a);
+  }
+  const types = Q.types(true).filter((t) => all.some((a) => a.typeId === t.id));
+  return html`<${Sheet} title="Tüm kayıtlar">
+    <div class="group"><div class="field"><span class="muted"><${Icon} name="search" size=${18} /></span>
+      <input class="in" id="feed-q" style=${{ textAlign: 'left' }} placeholder="Aktivite, mekân veya not ara" value=${q} onInput=${(e) => setQ(e.target.value)} /></div></div>
+    ${types.length > 1 && html`<div class="chips" style=${{ marginTop: '10px' }}>
+      <button class=${'chip' + (!typeFilter ? ' on' : '')} onClick=${() => setTypeFilter('')}>Hepsi</button>
+      ${types.map((t) => html`<button class=${'chip' + (typeFilter === t.id ? ' on' : '')} onClick=${() => setTypeFilter(typeFilter === t.id ? '' : t.id)}>${t.emoji} ${t.name}</button>`)}
+    </div>`}
+    ${groups.map((g) => html`<div class="section-h">${F.dayTitle(g.d)}</div><div class="group">${g.items.map((a) => html`<${ActivityRow} a=${a} />`)}</div>`)}
+    ${items.length > limit && html`<div style=${{ marginTop: '14px' }}><button class="btn block" onClick=${() => setLimit(limit + 100)}>Daha eski kayıtlar</button></div>`}
+    ${items.length === 0 && html`<${Empty} title=${all.length ? 'Eşleşen kayıt yok' : 'Henüz kayıt yok'}>${all.length ? 'Aramayı veya filtreyi değiştir.' : 'Alttaki + ile ilk aktiviteni ekle.'}<//>`}
+  <//>`;
+}
+
+function distKm(a, b) {
+  const R = 6371, rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+const kmText = (km) => (km < 1 ? `${Math.round(km * 1000)} m` : `${F.num(Math.round(km * 10) / 10)} km`);
+
+/** Bir günün kayıtlarını Google Maps zaman çizelgesi gibi duraklara böler: aynı mekândaki ardışık aktiviteler tek durak. */
+function dayTimeline(key) {
+  const acts = Q.activities().filter((a) => dayKey(a.start) === key).sort((a, b) => a.start - b.start);
+  const items = [];
+  for (const a of acts) {
+    const t = Store.get('types', a.typeId);
+    // Ulaşım kaydı: kalkış ve varış yerleri durak olur, aradaki çizgi aracın rengini alır.
+    if (t && t.transport) {
+      const v = a.values || {}, from = Store.get('places', v.from), to = Store.get('places', v.to);
+      if (!from && !to) { items.push({ place: null, acts: [a], start: a.start, end: a.end || a.start }); continue; }
+      const last = items[items.length - 1];
+      if (from && !(last && last.place && last.place.id === from.id)) items.push({ place: from, acts: [], start: a.start, end: a.start });
+      if (to) items.push({ place: to, acts: [], start: a.end || a.start, end: a.end || a.start, via: a });
+      continue;
+    }
+    const p = Store.get('places', a.placeId);
+    const last = items[items.length - 1];
+    if (p && last && last.place && last.place.id === p.id) { last.acts.push(a); last.end = Math.max(last.end, a.end || a.start); continue; }
+    items.push({ place: p, acts: [a], start: a.start, end: a.end || a.start });
+  }
+  let n = 0, prev = null, km = 0;
+  for (const it of items) {
+    if (!it.place) continue;
+    it.no = ++n;
+    if (prev) {
+      it.fromPrev = distKm(prev.place, it.place);
+      const vk = it.via && it.via.values && it.via.values.km;
+      km += typeof vk === 'number' ? vk : it.fromPrev;
+      it.gap = Math.max(0, (it.via ? it.via.start : it.start) - prev.end);
+    }
+    prev = it;
+  }
+  const spent = acts.reduce((s, a) => s + (a.cost && !a.cost.income ? a.cost.amount : 0), 0);
+  return { acts, items, stops: items.filter((i) => i.place), km, spent };
+}
+
+function MapFilters({ filter, onChange }) {
+  useStore();
+  const [f, setF] = useState(filter);
+  const up = (p) => { const n = { ...f, ...p }; setF(n); onChange(n); };
+  const toggle = (id) => up({ types: f.types.includes(id) ? f.types.filter((x) => x !== id) : [...f.types, id] });
+  return html`<${Sheet} title="Harita filtreleri" right=${html`<button class="linkbtn" onClick=${() => Nav.pop()}>Tamam</button>`}>
+    <div class="section-h">Tarih</div>
+    <div class="chips" style=${{ flexWrap: 'wrap' }}>${RANGES.map(([k, l]) => html`<button class=${'chip' + (f.range === k ? ' on' : '')} onClick=${() => up({ range: k })}>${l}</button>`)}</div>
+    <div class="section-h">Harcama</div>
+    <${Seg} value=${f.spend} options=${[['all', 'Hepsi'], ['paid', 'Harcamalı'], ['free', 'Ücretsiz']]} onChange=${(v) => up({ spend: v })} />
+    <div class="section-h">Türler <span class="right muted">Seçim yoksa hepsi</span></div>
+    <div class="group">${Q.types(true).map((t) => html`<button class="row tap" onClick=${() => toggle(t.id)}>
+      <${Badge} emoji=${t.emoji} color=${t.color} size="sm" /><div class="main">${t.name}</div>${f.types.includes(t.id) && html`<span style=${{ color: 'var(--accent)', fontWeight: 800 }}>✓</span>`}</button>`)}</div>
+    <div style=${{ marginTop: '16px' }}><button class="btn block" onClick=${() => up({ types: [], range: 'all', spend: 'all' })}>Filtreleri sıfırla</button></div>
+  <//>`;
+}
+
+/* Zaman çizelgesi haritası: Google Maps Zaman Çizelgesi gibi solda (telefonda altta) Gün / Yerler / Şehirler / Dünya,
+   yanında hepsinin ortak kullandığı tek harita. */
+const TM_TABS = [['day', 'Gün', 'cal'], ['places', 'Yerler', 'pin'], ['cities', 'Şehirler', 'city'], ['world', 'Dünya', 'globe']];
+const TM_SORTS = [['recent', 'En son ziyaret'], ['most', 'En çok ziyaret'], ['name', 'Ada göre']];
+const lsGet = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* yok say */ } };
+const esc = (s) => String(s == null ? '' : s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+
+function relAgo(ts) {
+  if (!ts) return 'Tarih bilinmiyor';
+  const a = new Date(); a.setHours(0, 0, 0, 0);
+  const b = new Date(ts); b.setHours(0, 0, 0, 0);
+  const days = Math.round((a - b) / 864e5);
+  if (days <= 0) return 'Bugün';
+  if (days === 1) return 'Dün';
+  if (days < 7) return days + ' gün önce';
+  if (days < 30) return Math.floor(days / 7) + ' hafta önce';
+  if (days < 365) return Math.floor(days / 30) + ' ay önce';
+  return Math.floor(days / 365) + ' yıl önce';
+}
+
+function hashHue(s) { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; }
+
+/** Ziyaret edilen mekânları türe, şehre ve ülkeye göre toplar. Planlı (henüz olmamış) kayıtlar sayılmaz. */
+function visitedIndex() {
+  const byPlace = new Map(), now = Date.now();
+  const add = (pid, a) => {
+    const p = Store.get('places', pid); if (!p) return;
+    let x = byPlace.get(pid);
+    if (!x) byPlace.set(pid, x = { p, acts: [], last: 0 });
+    if (!x.acts.includes(a)) x.acts.push(a);
+    x.last = Math.max(x.last, a.start);
+  };
+  // Tarihi belirsiz geçmiş ziyaretler de haritada sayılır (takvimde görünmezler).
+  for (const a of Q.allActivities()) {
+    if (a.start > now || Q.planned(a)) continue;
+    const t = Store.get('types', a.typeId);
+    if (t && t.transport) { const v = a.values || {}; if (v.from) add(v.from, a); if (v.to) add(v.to, a); continue; }
+    if (a.placeId) add(a.placeId, a);
+  }
+  const places = [...byPlace.values()];
+  for (const x of places) {
+    const counts = {};
+    for (const a of x.acts) counts[a.typeId] = (counts[a.typeId] || 0) + 1;
+    x.typeId = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
+    x.country = placeCountry(x.p);
+    x.city = (x.p.city || '').trim() || (x.country === 'TR' ? nearestCity(x.p.lat, x.p.lon) : '') || 'Bilinmeyen';
+  }
+  const group = (keyFn) => {
+    const m = new Map();
+    for (const x of places) {
+      const k = keyFn(x);
+      let g = m.get(k);
+      if (!g) m.set(k, g = { key: k, places: [], last: 0, visits: 0 });
+      g.places.push(x); g.last = Math.max(g.last, x.last); g.visits += x.acts.length;
+    }
+    for (const g of m.values()) {
+      g.lat = g.places.reduce((s, x) => s + x.p.lat, 0) / g.places.length;
+      g.lon = g.places.reduce((s, x) => s + x.p.lon, 0) / g.places.length;
+    }
+    return m;
+  };
+  const cats = group((x) => x.typeId);
+  for (const g of cats.values()) { g.type = Store.get('types', g.key) || { name: 'Diğer', emoji: '📍', color: '#46535f' }; g.name = g.type.name; }
+  const cities = group((x) => x.country + '|' + x.city);
+  for (const g of cities.values()) {
+    const i = g.key.indexOf('|'); g.country = g.key.slice(0, i); g.name = g.key.slice(i + 1);
+    const row = g.country === 'TR' && window.LZ_CITIES.find((r) => r[0] === g.name);
+    if (row) { g.lat = row[2]; g.lon = row[3]; g.plate = row[1]; }
+  }
+  const countries = group((x) => x.country);
+  for (const g of countries.values()) {
+    g.name = countryName(g.key);
+    g.cities = new Set(g.places.map((x) => x.city)).size;
+    const w = (window.LZ_WORLD || []).find((c) => c.c === g.key);
+    if (w) { g.lat = w.p[0]; g.lon = w.p[1]; g.geo = w.g; }
+  }
+  return { places, cats, cities, countries };
+}
+
+function sortBy(list, sort) {
+  const l = [...list];
+  if (sort === 'name') return l.sort((a, b) => String(a.name || (a.p && a.p.name)).localeCompare(String(b.name || (b.p && b.p.name)), TR));
+  if (sort === 'most') return l.sort((a, b) => (b.visits !== undefined ? b.visits : b.acts.length) - (a.visits !== undefined ? a.visits : a.acts.length) || b.last - a.last);
+  return l.sort((a, b) => b.last - a.last);
+}
+
+function useMedia(q) {
+  const [m, setM] = useState(() => !!(window.matchMedia && window.matchMedia(q).matches));
+  useEffect(() => {
+    if (!window.matchMedia) return undefined;
+    const mq = window.matchMedia(q), f = () => setM(mq.matches);
+    if (mq.addEventListener) mq.addEventListener('change', f); else mq.addListener(f);
+    return () => { if (mq.removeEventListener) mq.removeEventListener('change', f); else mq.removeListener(f); };
+  }, [q]);
+  return m;
+}
+
+/** Google tarzı kırmızı nokta + yanında ad. */
+const gpinIcon = (label, color, count) => L.divIcon({
+  className: '', iconSize: [22, 22], iconAnchor: [11, 11],
+  html: `<div class="gpin" style="--c:${color || '#d93025'}"><i></i>${label ? `<b>${esc(label)}</b>` : ''}${count > 1 ? `<em>${count}</em>` : ''}</div>`,
+});
+
+function MapTab({ onCalendar }) {
+  useStore();
+  const wide = useMedia('(min-width: 760px)');
+  const [tab, setTabS] = useState(() => { const t = lsGet('lifezone.maptab', 'day'); return TM_TABS.some((x) => x[0] === t) ? t : 'day'; });
+  const [sel, setSel] = useState(null);
+  const [sort, setSort] = useState('recent');
+  const [day, setDay] = useState(dayKey(new Date()));
+  const [focus, setFocus] = useState(null);
+  const [bm, setBm] = useState(Basemap.pref);
+  const [bmState, setBmState] = useState('');
+  const [layersOpen, setLayersOpen] = useState(false);
+  const [big, setBig] = useState(false);
+  const ref = useRef(null), mapRef = useRef(null), layerRef = useRef(null), panelRef = useRef(null);
+  const setTab = (t) => { setTabS(t); setSel(null); setFocus(null); lsSet('lifezone.maptab', t); };
+
+  const idx = visitedIndex();
+  const tl = dayTimeline(day);
+  const dayDate = new Date(day + 'T12:00:00');
+  const daysWithPlaces = [...new Set(Q.activities().filter((a) => a.placeId).map((a) => dayKey(a.start)))].sort();
+
+  // Haritada gösterilecek işaretler: sekmeye ve seçime göre.
+  let marks = [], shade = [];
+  const placeMarks = (list) => list.map((x) => { const t = Store.get('types', x.typeId) || {}; return { k: 'p' + x.p.id, lat: x.p.lat, lon: x.p.lon, label: x.p.name, emoji: t.emoji, n: x.acts.length, go: () => Nav.push(PlaceSummary, { id: x.p.id }) }; });
+  const cityMarks = (list, parent) => list.map((g) => ({ k: 'c' + g.key, hide: g.plate && '.cl-' + g.plate, lat: g.lat, lon: g.lon, label: g.name, n: g.places.length, go: () => setSel({ kind: 'city', key: g.key, parent }) }));
+  if (tab === 'places') marks = placeMarks(sel && sel.kind === 'cat' ? (idx.cats.get(sel.key) || { places: [] }).places : idx.places);
+  else if (tab === 'cities') marks = sel && sel.kind === 'city' ? placeMarks((idx.cities.get(sel.key) || { places: [] }).places) : cityMarks([...idx.cities.values()]);
+  else if (tab === 'world') {
+    if (sel && sel.kind === 'city') marks = placeMarks((idx.cities.get(sel.key) || { places: [] }).places);
+    else if (sel && sel.kind === 'country') marks = cityMarks([...idx.cities.values()].filter((g) => g.country === sel.key), sel);
+    else marks = [...idx.countries.values()].map((g) => ({ k: 'w' + g.key, lat: g.lat, lon: g.lon, label: g.name, hide: '.ct-' + g.key, go: () => setSel({ kind: 'country', key: g.key }) }));
+    shade = [...idx.countries.values()].filter((g) => g.geo && (!sel || sel.kind !== 'country' || sel.key === g.key));
+  }
+
+  const sig = tab === 'day'
+    ? 'tl|' + day + '|' + tl.stops.map((s) => s.place.id + ':' + s.place.lat + ':' + s.place.lon + ':' + s.acts.length + ':' + (s.acts[0] ? (Store.get('types', s.acts[0].typeId) || {}).emoji : '') + ':' + (s.via ? s.via.id + (s.via.values || {}).by : '')).join('|')
+    : tab + '|' + (sel ? sel.kind + sel.key : '') + '|' + marks.map((m) => m.k + ':' + m.lat + ':' + m.lon + ':' + m.label + ':' + (m.n || '')).join('|') + '|' + shade.map((g) => g.key).join(',');
+
+  useEffect(() => {
+    const map = baseMap(ref.current, { minZoom: 2, tiles: false });
+    L.control.zoom({ position: 'topright' }).addTo(map);
+    mapRef.current = map;
+    setTimeout(() => { if (map._container && map._mapPane) map.invalidateSize(); }, 200);
+    const onResize = () => map.invalidateSize();
+    window.addEventListener('resize', onResize);
+    return () => { window.removeEventListener('resize', onResize); try { map.stop(); map.off(); } catch (e) { /* yok say */ } map.remove(); };
+  }, []);
+
+  useEffect(() => { const map = mapRef.current; if (map) { map.invalidateSize(); fitAll(); } }, [wide]);
+  useEffect(() => { const map = mapRef.current; if (map) Basemap.apply(map, bm, setBmState); }, [bm]);
+
+  useEffect(() => {
+    const map = mapRef.current; if (!map) return;
+    if (layerRef.current) layerRef.current.remove();
+    const g = L.layerGroup();
+    if (tab === 'day') {
+      const pts = tl.stops.map((s) => [s.place.lat, s.place.lon]);
+      // Her ara ayrı çizgi: ulaşım kaydı varsa aracın rengi ve deseni, yoksa düz ana renk.
+      for (let i = 1; i < tl.stops.length; i++) {
+        const seg = [pts[i - 1], pts[i]], s = tl.stops[i];
+        const veh = s.via && vehicleOf((s.via.values || {}).by);
+        L.polyline(seg, { className: 'lz-route-casing', weight: 9, interactive: false }).addTo(g);
+        const line = L.polyline(seg, veh ? { color: veh[2], weight: 5, opacity: 0.95, dashArray: veh[3] || null, lineCap: 'round', className: 'lz-veh' } : { className: 'lz-route', weight: 5, interactive: false });
+        if (s.via) line.on('click', () => Nav.push(ActivityDetail, { id: s.via.id }));
+        line.addTo(g);
+      }
+      // Aynı mekâna günde iki kez gidildiyse numaralar tek işarette birleşir.
+      const at = new Map();
+      for (const s of tl.stops) { if (!at.has(s.place.id)) at.set(s.place.id, []); at.get(s.place.id).push(s); }
+      for (const list of at.values()) {
+        const s = list[0], s0 = list.find((x) => x.acts.length), t = (s0 && Store.get('types', s0.acts[0].typeId)) || { emoji: '📍', color: '#46535f' };
+        const nums = list.map((x) => x.no).join(',');
+        const m = L.marker([s.place.lat, s.place.lon], {
+          title: s.place.name, zIndexOffset: 1000 - s.no,
+          icon: L.divIcon({ className: '', iconSize: [40, 40], iconAnchor: [20, 20],
+            html: `<div class="stop" style="--c:${t.color || '#46535f'}"><span>${esc(t.emoji || '📍')}</span><em>${nums}</em></div><b class="stoplbl">${esc(s.place.name)}</b>` }),
+        });
+        m.on('click', () => setFocus(s.no));
+        m.addTo(g);
+      }
+      g.addTo(map);
+      layerRef.current = g;
+      fitPts(pts, 15);
+      return;
+    }
+    // Ziyaret edilen ülkeler boyanır.
+    if (shade.length) {
+      L.geoJSON({ type: 'FeatureCollection', features: shade.map((c) => ({ type: 'Feature', properties: { k: c.key }, geometry: { type: 'MultiPolygon', coordinates: c.geo } })) }, {
+        style: () => ({ className: 'lz-visited', weight: 1.5, fillOpacity: 0.28 }),
+        onEachFeature: (f, l) => l.on('click', () => setSel({ kind: 'country', key: f.properties.k })),
+      }).addTo(g);
+    }
+    const cl = L.markerClusterGroup({
+      maxClusterRadius: 36, showCoverageOnHover: false, zoomToBoundsOnClick: false, spiderfyOnMaxZoom: false,
+      iconCreateFunction: (c) => L.divIcon({ className: '', iconSize: [34, 34], html: `<div class="cluster gcl">${c.getChildCount()}</div>` }),
+    });
+    cl.on('clusterclick', (e) => {
+      const ms = e.layer.getAllChildMarkers(), b = e.layer.getBounds();
+      if (b.getNorthEast().equals(b.getSouthWest(), 1e-4)) ms[0].options.lzGo();
+      else map.fitBounds(b.pad(0.4), { maxZoom: 16 });
+    });
+    for (const mk of marks) {
+      const m = L.marker([mk.lat, mk.lon], { icon: gpinIcon(mk.label), title: mk.label, lzGo: mk.go });
+      m.on('click', mk.go);
+      cl.addLayer(m);
+    }
+    cl.addTo(g);
+    g.addTo(map);
+    layerRef.current = g;
+    fitAll();
+  }, [sig]);
+
+  useEffect(() => {
+    const map = mapRef.current; if (!map || !focus) return;
+    if (tab === 'day') {
+      const s = tl.stops.find((x) => x.no === focus);
+      if (s) map.flyTo([s.place.lat, s.place.lon], Math.max(map.getZoom(), 15), { duration: 0.6 });
+      const el = document.getElementById('stop-' + focus);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } else if (focus.lat !== undefined) map.flyTo([focus.lat, focus.lon], Math.max(map.getZoom(), 15), { duration: 0.6 });
+  }, [focus]);
+
+  function fitAll() {
+    if (tab === 'day') { fitPts(tl.stops.map((s) => [s.place.lat, s.place.lon]), 15); return; }
+    const pts = marks.map((m) => [m.lat, m.lon]);
+    const zoomed = sel && sel.kind === 'city';
+    fitPts(pts, zoomed ? 14 : tab === 'world' && !sel ? 4 : tab === 'cities' || (sel && sel.kind === 'country') ? 6 : 13, tab === 'world' && !sel ? 5 : zoomed ? 16 : 12);
+  }
+  /** Noktaları panelin altında kalmayacak şekilde sığdırır. */
+  function fitPts(pts, singleZoom, maxZoom = 15) {
+    const map = mapRef.current; if (!map) return;
+    const panelH = !wide && panelRef.current ? panelRef.current.offsetHeight : 0;
+    const opts = { paddingTopLeft: [40, 50], paddingBottomRight: [130, panelH + 30], maxZoom: pts.length === 1 ? singleZoom : maxZoom, animate: false };
+    if (pts.length) map.fitBounds(L.latLngBounds(pts), opts);
+    else map.fitBounds(TR_BOUNDS, opts);
+  }
+  const shiftDay = (n) => { setDay(dayKey(addDays(dayDate, n))); setFocus(null); };
+  const jumpTo = (k) => { if (k) { setDay(k); setFocus(null); } };
+  const prevWith = daysWithPlaces.filter((k) => k < day).pop();
+  const nextWith = daysWithPlaces.find((k) => k > day);
+
+  // --- Panel içerikleri
+  const sortSel = html`<label class="gsort"><select aria-label="Sıralama ölçütü" value=${sort} onChange=${(e) => setSort(e.target.value)}>
+    ${TM_SORTS.map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select><span>Sıralama ölçütü</span><${Icon} name="down" size=${16} /></label>`;
+  const sumRow = (n, what) => html`<div class="gsum"><span class="muted"><b class="num">${n}</b> ${what}</span>${sortSel}</div>`;
+  const empty = html`<div class="gempty muted small">Henüz konumlu kayıt yok. Aktivite eklerken bir mekân seçtiğinde ya da geçmiş ziyaret eklediğinde burada görünür.</div>`;
+  const nApprox = Q.approxActivities().length;
+  const pastBar = html`<div class="gpast">
+    <button class="btn small" id="gt-addvisit" onClick=${() => Nav.push(VisitEditor, {})}>📍 Geçmiş ziyaret ekle</button>
+    ${nApprox > 0 && html`<button class="linkbtn small" id="gt-approx" onClick=${() => Nav.push(ApproxVisits)}>Tarihi belirsiz: ${nApprox}</button>`}</div>`;
+  const drillHead = (title, sub, icon) => html`<div class="gdrill">
+    <button class="iconbtn" aria-label="Geri" onClick=${() => { setSel(sel.parent || null); setFocus(null); }}><${Icon} name="back" size=${18} /></button>
+    ${icon && html`<span class="gdrill-ic">${icon}</span>`}
+    <div class="main"><b>${title}</b><div class="small muted">${sub}</div></div></div>`;
+  const placeRows = (list) => html`<div class="group">${sortBy(list, sort).map((x) => {
+    const t = Store.get('types', x.typeId) || {};
+    return html`<div class=${'row grow' + (focus && focus.id === x.p.id ? ' on' : '')}>
+      <button class="tlbody main" onClick=${() => setFocus({ id: x.p.id, lat: x.p.lat, lon: x.p.lon })} style=${{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+        <${Badge} emoji=${t.emoji} color=${t.color} size="sm" />
+        <span style=${{ minWidth: 0 }}><div class="title">${x.p.name}</div>
+        <div class="sub num">${[x.city, x.acts.length + ' ziyaret', relAgo(x.last)].join(' · ')}</div></span>
+      </button>
+      <button class="iconbtn" aria-label="Mekân özeti" onClick=${() => Nav.push(PlaceSummary, { id: x.p.id })}><${Icon} name="right" size=${16} /></button>
+    </div>`;
+  })}</div>`;
+  const cityCards = (list, parent) => html`<div class="gcards">${sortBy(list, sort).map((g) => html`
+    <button class="gcard photo" style=${{ '--h': hashHue(g.name) }} onClick=${() => setSel({ kind: 'city', key: g.key, parent })}>
+      <span class="gart">${g.plate || flagOf(g.country)}</span>
+      <span class="gchip num">${g.places.length} yer</span>
+      <span class="gcap"><b>${g.name}</b><span>${relAgo(g.last)}</span></span>
+    </button>`)}</div>`;
+
+  let body;
+  if (tab === 'day') {
+    body = html`
+      <div class="tlhead gdayhead">
+        <button class="iconbtn" aria-label="Önceki gün" onClick=${() => shiftDay(-1)}><${Icon} name="back" size=${18} /></button>
+        <label class="tlday">
+          <b>${F.dayTitle(dayDate)} <${Icon} name="down" size=${16} /></b>
+          <input type="date" id="tl-date" aria-label="Gün seç" value=${day} max=${dayKey(new Date())} onChange=${(e) => jumpTo(e.target.value)} />
+        </label>
+        <button class="iconbtn" aria-label="Sonraki gün" disabled=${day >= dayKey(new Date())} onClick=${() => shiftDay(1)}><${Icon} name="right" size=${18} /></button>
+      </div>
+      <div class="gcount small muted num"><${Icon} name="pin" size=${16} /> ${tl.stops.length} ziyaret${tl.km > 0 ? ' · ' + kmText(tl.km) : ''}${tl.spent > 0 ? ' · ' + F.money(tl.spent) : ''}</div>
+      <div class="tllist">
+        ${tl.items.length === 0 && html`<div class="tlempty">
+          <div class="muted small">Bu gün için kayıt yok.</div>
+          <div style=${{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'center', marginTop: '8px' }}>
+            ${prevWith && html`<button class="btn small" onClick=${() => jumpTo(prevWith)}>‹ ${F.dayTitle(new Date(prevWith + 'T12:00:00'))}</button>`}
+            ${nextWith && html`<button class="btn small" onClick=${() => jumpTo(nextWith)}>${F.dayTitle(new Date(nextWith + 'T12:00:00'))} ›</button>`}
+          </div></div>`}
+        ${tl.items.map((it) => {
+          const t = (it.acts[0] && Store.get('types', it.acts[0].typeId)) || {};
+          const veh = it.via && vehicleOf((it.via.values || {}).by);
+          const vd = it.via && Q.duration(it.via), vc = it.via && it.via.cost && !it.via.cost.income ? it.via.cost.amount : 0;
+          const vkm = it.via && it.via.values && typeof it.via.values.km === 'number' ? it.via.values.km : it.fromPrev;
+          const cost = it.acts.reduce((s, a) => s + (a.cost && !a.cost.income ? a.cost.amount : 0), 0);
+          const dur = it.end > it.start ? (it.end - it.start) / 60000 : 0;
+          return html`
+            ${it.via ? html`<button class="tlmove veh" style=${{ '--c': veh ? veh[2] : 'var(--accent)' }} onClick=${() => Nav.push(ActivityDetail, { id: it.via.id })}>
+                <span class=${'tlline' + (veh && veh[3] ? ' dash' : '')}></span>
+                <span class="small num"><b>${veh ? veh[1] + ' ' + veh[0] : '🧭 Yolculuk'}</b>${' · ' + [F.time(it.via.start), vd ? F.dur(vd) : null, vkm !== undefined ? kmText(vkm) : null, vc ? F.money(vc) : null].filter(Boolean).join(' · ')}</span></button>`
+              : it.fromPrev !== undefined && html`<div class="tlmove"><span class="tlline"></span><span class="small muted num">${kmText(it.fromPrev)}${it.gap > 0 ? ' · ' + F.dur(it.gap / 60000) + ' sonra' : ''}</span></div>`}
+            <div class=${'tlstop' + (it.no && it.no === focus ? ' on' : '') + (it.place ? '' : ' noplace')} id=${it.no ? 'stop-' + it.no : null}>
+              <div class="tltime num">${F.time(it.start)}${dur ? html`<br /><span class="muted">${F.time(it.end)}</span>` : ''}</div>
+              <div class="tldot" style=${{ '--c': t.color || (veh ? veh[2] : '#46535f') }}>${it.no || '·'}</div>
+              <button class="tlbody" onClick=${() => it.place ? setFocus(it.no) : Nav.push(ActivityDetail, { id: it.acts[0].id })}>
+                <div class="title">${it.place ? it.place.name : 'Konumsuz'}</div>
+                <div class="sub">${it.acts.length ? it.acts.map((a) => ((Store.get('types', a.typeId) || {}).emoji || '') + ' ' + Q.title(a)).join(' · ') : it.via ? 'Varış' : 'Çıkış'}</div>
+                <div class="sub num">${[dur ? F.dur(dur) : null, cost ? F.money(cost) : null, it.place ? it.place.city : null].filter(Boolean).join(' · ')}</div>
+              </button>
+              ${it.place && html`<button class="iconbtn" aria-label="Mekân özeti" onClick=${() => Nav.push(PlaceSummary, { id: it.place.id })}><${Icon} name="right" size=${16} /></button>`}
+            </div>`;
+        })}
+      </div>
+      <div class="gpast"><button class="btn small" id="gt-dayvisit" onClick=${() => Nav.push(VisitEditor, { day })}>📍 ${day === dayKey(new Date()) ? 'Bugüne' : 'Bu güne'} ziyaret ekle</button></div>`;
+  } else if (tab === 'places') {
+    if (sel) {
+      const list = sel.kind === 'cat' ? (idx.cats.get(sel.key) || { places: [] }).places : idx.places;
+      const g = sel.kind === 'cat' && idx.cats.get(sel.key);
+      body = html`${drillHead(g ? g.name : 'Ziyaret edilen tüm yerler', list.length + ' yer', g && g.type.emoji)}${sumRow(list.length, 'yer')}${placeRows(list)}`;
+    } else if (!idx.places.length) body = empty;
+    else {
+      body = html`${sumRow(idx.places.length, 'yer ziyaret edildi')}
+        <div class="gcards">${sortBy([...idx.cats.values()], sort).map((g) => html`
+          <button class="gcard cat" style=${{ '--c': g.type.color || '#46535f' }} onClick=${() => setSel({ kind: 'cat', key: g.key })}>
+            <span class="gart">${g.type.emoji}</span>
+            <span class="gic">${g.type.emoji}</span>
+            <b>${g.name}</b><span class="small muted num">${g.places.length} yer</span>
+          </button>`)}</div>
+        <button class="btn block gall" onClick=${() => setSel({ kind: 'all', key: 'all' })}>Ziyaret edilen tüm yerleri göster</button>`;
+    }
+  } else if (tab === 'cities') {
+    if (sel) {
+      const g = idx.cities.get(sel.key) || { places: [], name: '' };
+      body = html`${drillHead(g.name, g.places.length + ' yer · ' + (g.country === 'TR' ? 'Türkiye' : countryName(g.country)), g.plate || flagOf(g.country))}${placeRows(g.places)}`;
+    } else if (!idx.places.length) body = empty;
+    else body = html`${sumRow(idx.cities.size, 'şehir ziyaret edildi')}${cityCards([...idx.cities.values()])}`;
+  } else {
+    if (sel && sel.kind === 'city') {
+      const g = idx.cities.get(sel.key) || { places: [], name: '' };
+      body = html`${drillHead(g.name, g.places.length + ' yer · ' + countryName(g.country), g.plate || flagOf(g.country))}${placeRows(g.places)}`;
+    } else if (sel && sel.kind === 'country') {
+      const g = idx.countries.get(sel.key) || { places: [], cities: 0 };
+      const cl = [...idx.cities.values()].filter((c) => c.country === sel.key);
+      body = html`${drillHead(countryName(sel.key), g.cities + ' şehir · ' + g.places.length + ' yer', flagOf(sel.key))}${cityCards(cl, sel)}`;
+    } else if (!idx.places.length) body = empty;
+    else {
+      body = html`${sumRow(idx.countries.size, 'ülke/bölge ziyaret edildi')}
+        <div class="gcards">${sortBy([...idx.countries.values()], sort).map((g) => html`
+          <button class="gcard photo" style=${{ '--h': hashHue(g.name) }} onClick=${() => setSel({ kind: 'country', key: g.key })}>
+            <span class="gart flag">${flagOf(g.key)}</span>
+            <span class="gchip num">${g.cities} şehir</span>
+            <span class="gcap"><b>${g.name}</b><span>${relAgo(g.last)}</span></span>
+          </button>`)}</div>`;
+    }
+  }
+
+  return html`<div class="gtl">
+    <div class="gtl-map">
+      <div class="map" ref=${ref}></div>
+      ${tab !== 'day' && marks.some((m) => m.hide) && html`<style>${marks.filter((m) => m.hide).map((m) => '.gtl ' + m.hide).join(',')}{display:none}</style>`}
+      <div class="gctrl">
+        <button class="iconbtn fab" aria-label="Tümünü göster" onClick=${fitAll}><${Icon} name="fit" size=${18} /></button>
+        <button class=${'iconbtn fab' + (layersOpen ? ' on' : '')} id="map-layers" aria-label="Harita türü" onClick=${() => setLayersOpen(!layersOpen)}><${Icon} name="layers" size=${18} /></button>
+        ${layersOpen && html`<div class="glayers" role="menu">
+          ${Object.entries(BASEMAPS).map(([k, b]) => html`<button role="menuitemradio" aria-checked=${bm === k} class=${'glayer ' + k + (bm === k ? ' on' : '')} onClick=${() => { Basemap.pref = k; setBm(k); setLayersOpen(false); }}><i></i>${b.name}</button>`)}
+          ${bmState === 'blocked' && html`<p class="small muted">İnternet haritası bu sayfada açılamıyor, sade harita gösteriliyor. HTML dosyası tarayıcıda doğrudan açılınca uydu ve sokak haritası görünür.</p>`}
+        </div>`}
+      </div>
+      ${bmState === 'blocked' && bm !== 'plain' && html`<div class="gnote small">Sade harita</div>`}
+    </div>
+    <aside class=${'gtl-panel' + (big ? ' big' : '')} ref=${panelRef}>
+      <button class="ggrab" aria-label=${big ? 'Paneli küçült' : 'Paneli büyüt'} onClick=${() => setBig(!big)}></button>
+      <div class="ghead">
+        <h2>Zaman Çizelgesi</h2>
+        ${onCalendar && html`<button class="iconbtn" id="to-cal" aria-label="Takvime dön" onClick=${onCalendar}><${Icon} name="cal" size=${18} /></button>`}
+      </div>
+      <div class="gtabs" role="tablist">${TM_TABS.map(([k, l, ic]) => html`<button role="tab" aria-selected=${tab === k} class=${tab === k ? 'on' : ''} id=${'gt-' + k} onClick=${() => setTab(k)}>${tab === k && html`<${Icon} name=${ic} size=${17} />`}${l}</button>`)}</div>
+      <div class="gbody">${tab !== 'day' && !sel ? pastBar : ''}${body}</div>
+    </aside>
+  </div>`;
+}
+
+/* Geçmiş ziyaretler: eski fotoğraflara bakarak nerede, ne zaman bulunduğunu arka arkaya hızlıca ekleme.
+   Tarih tam (gün + saat), yalnız ay, yalnız yıl, dönem (Lise, Üniversite…) ya da bilinmiyor olabilir.
+   Belirsiz tarihliler takvime/gün çizelgesine düşmez; haritada (Yerler, Şehirler, Dünya) ve mekân özetinde görünür. */
+
+/** Fotoğrafın EXIF bilgisinden çekim tarihi ve GPS konumu (JPEG ve HEIC). Fotoğraf hiçbir yere yüklenmez, saklanmaz. */
+async function readPhotoMeta(file) {
+  const buf = new Uint8Array(await file.arrayBuffer());
+  // "Exif\0\0" imzasından hemen sonra TIFF başlığı gelir (JPEG APP1 ve HEIC Exif öğesi aynı).
+  let tiff = -1;
+  for (let i = 0; i < buf.length - 10; i++) {
+    if (buf[i] === 0x45 && buf[i + 1] === 0x78 && buf[i + 2] === 0x69 && buf[i + 3] === 0x66 && buf[i + 4] === 0 && buf[i + 5] === 0) {
+      const j = i + 6;
+      if ((buf[j] === 0x49 && buf[j + 1] === 0x49) || (buf[j] === 0x4d && buf[j + 1] === 0x4d)) { tiff = j; break; }
+    }
+  }
+  if (tiff < 0) return {};
+  const dv = new DataView(buf.buffer, buf.byteOffset + tiff);
+  const le = buf[tiff] === 0x49;
+  const u16 = (o) => dv.getUint16(o, le), u32 = (o) => dv.getUint32(o, le);
+  const SZ = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8 };
+  const ifd = (off) => {
+    const out = {};
+    if (!off || off + 2 > dv.byteLength) return out;
+    const n = u16(off);
+    for (let k = 0; k < n; k++) {
+      const e = off + 2 + k * 12; if (e + 12 > dv.byteLength) break;
+      const tag = u16(e), type = u16(e + 2), cnt = u32(e + 4), size = (SZ[type] || 1) * cnt;
+      const vo = size > 4 ? u32(e + 8) : e + 8;
+      if (vo + size > dv.byteLength) continue;
+      if (type === 2) { let s = ''; for (let q = 0; q < cnt; q++) { const c = dv.getUint8(vo + q); if (!c) break; s += String.fromCharCode(c); } out[tag] = s; }
+      else if (type === 5) out[tag] = Array.from({ length: cnt }, (_, q) => { const d = u32(vo + q * 8 + 4); return d ? u32(vo + q * 8) / d : 0; });
+      else if (type === 3) out[tag] = cnt === 1 ? u16(vo) : Array.from({ length: cnt }, (_, q) => u16(vo + q * 2));
+      else if (type === 4) out[tag] = cnt === 1 ? u32(vo) : Array.from({ length: cnt }, (_, q) => u32(vo + q * 4));
+      else if (type === 1 || type === 7) out[tag] = cnt === 1 ? dv.getUint8(vo) : null;
+    }
+    return out;
+  };
+  const i0 = ifd(u32(4));
+  const ex = ifd(i0[0x8769]);
+  const gps = ifd(i0[0x8825]);
+  const res = {};
+  const ds = ex[0x9003] || ex[0x9004] || i0[0x0132];
+  const m = ds && ds.match(/^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
+  if (m && +m[1] > 1900) res.t = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)).getTime();
+  const dms = (v) => (Array.isArray(v) && v.length >= 3 ? v[0] + v[1] / 60 + v[2] / 3600 : null);
+  const lat = dms(gps[2]), lon = dms(gps[4]);
+  if (lat !== null && lon !== null && (lat || lon)) {
+    res.lat = +((/S/i.test(gps[1] || '') ? -lat : lat).toFixed(5));
+    res.lon = +((/W/i.test(gps[3] || '') ? -lon : lon).toFixed(5));
+  }
+  return res;
+}
+
+/** Bir noktaya en yakın kayıtlı mekân (en fazla maxKm uzakta). */
+function nearestPlace(lat, lon, maxKm = 0.25) {
+  let best = null, bd = Infinity;
+  for (const p of Store.list('places')) { const d = distKm({ lat, lon }, p); if (d < bd) { bd = d; best = p; } }
+  return best && bd <= maxKm ? best : null;
+}
+
+const thisYear = () => new Date().getFullYear();
+/** Bir kaydın tarih durumunu forma çevirir. */
+function whenOf(a) {
+  if (a && a.approx) return { p: a.approx.p, y: a.approx.y || null, m: a.approx.m || 1, y2: a.approx.y2 || null, label: a.approx.label || '', day: dayKey(Date.now()), time: '12:00' };
+  const t = a ? a.start : Date.now(), d = new Date(t);
+  return { p: 'day', y: d.getFullYear(), m: d.getMonth() + 1, y2: null, label: '', day: dayKey(t), time: a ? toLocalInput(t).slice(11) : '12:00' };
+}
+/** Formdaki tarihten kaydın start/approx alanları; eksikse hata metni. */
+function whenToRec(w) {
+  if (w.p === 'day') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(w.day || '')) return { err: 'Tarih seç' };
+    const t = new Date(w.day + 'T' + (/^\d\d:\d\d$/.test(w.time || '') ? w.time : '12:00') + ':00').getTime();
+    return Number.isFinite(t) ? { start: t, approx: null } : { err: 'Tarih seç' };
+  }
+  const okY = (y) => typeof y === 'number' && y >= 1900 && y <= thisYear();
+  if ((w.p === 'month' || w.p === 'year') && !okY(w.y)) return { err: 'Yılı yaz' };
+  if (w.p === 'era' && !(w.label || '').trim() && !okY(w.y)) return { err: 'Dönemin adını ya da yılını yaz' };
+  let approx;
+  if (w.p === 'month') approx = { p: 'month', y: w.y, m: w.m || 1 };
+  else if (w.p === 'year') approx = { p: 'year', y: w.y };
+  else if (w.p === 'era') { approx = { p: 'era', label: (w.label || '').trim() }; if (okY(w.y)) approx.y = w.y; if (okY(w.y) && okY(w.y2) && w.y2 > w.y) approx.y2 = w.y2; }
+  else approx = { p: 'unknown' };
+  return { start: approxStart(approx), approx };
+}
+
+function WhenInput({ w, onChange }) {
+  const up = (p) => onChange({ ...w, ...p });
+  const yearIn = (k, id, ph) => html`<${NumInput} id=${id} value=${w[k]} placeholder=${ph || String(thisYear())} onChange=${(v) => up({ [k]: v === null ? null : Math.round(v) })} />`;
+  return html`
+    <div class="vwhen"><${Seg} value=${w.p} options=${APPROX_KINDS} onChange=${(p) => up({ p })} /></div>
+    <div class="group" style=${{ marginTop: '8px' }}>
+      ${w.p === 'day' && html`
+        <div class="field"><label for="v-day">Tarih</label><div class="ctl"><input class="in" type="date" id="v-day" max=${dayKey(new Date())} value=${w.day} onChange=${(e) => up({ day: e.target.value })} /></div></div>
+        <div class="field"><label for="v-time">Saat</label><div class="ctl"><input class="in" type="time" id="v-time" value=${w.time} onChange=${(e) => up({ time: e.target.value })} /></div></div>`}
+      ${w.p === 'month' && html`
+        <div class="field"><label for="v-month">Ay</label><div class="ctl"><select class="in" id="v-month" value=${w.m} onChange=${(e) => up({ m: +e.target.value })}>${MONTHS.map((n, i) => html`<option value=${i + 1}>${n}</option>`)}</select></div></div>
+        <div class="field"><label for="v-year">Yıl</label><div class="ctl">${yearIn('y', 'v-year')}</div></div>`}
+      ${w.p === 'year' && html`<div class="field"><label for="v-year">Yıl</label><div class="ctl">${yearIn('y', 'v-year')}</div></div>`}
+      ${w.p === 'era' && html`
+        <div class="field"><label for="v-era">Dönem</label><div class="ctl"><input class="in" id="v-era" placeholder="ör. Lise yılları" value=${w.label} onInput=${(e) => up({ label: e.target.value })} /></div></div>
+        <div class="field stack"><div class="chips vchips">${ERAS.map((x) => html`<button type="button" class=${'chip' + (w.label === x ? ' on' : '')} onClick=${() => up({ label: w.label === x ? '' : x })}>${x}</button>`)}</div></div>
+        <div class="field"><label for="v-y1">Yaklaşık yıl</label><div class="ctl" style=${{ display: 'flex', gap: '6px', alignItems: 'center', justifyContent: 'flex-end' }}>${yearIn('y', 'v-y1', 'başı')}<span class="muted">–</span>${yearIn('y2', 'v-y2', 'sonu')}</div></div>`}
+      ${w.p === 'unknown' && html`<div class="field muted small">Tarih yok. Haritada ve mekân özetinde görünür, takvime düşmez.</div>`}
+    </div>
+    ${w.p !== 'day' && w.p !== 'unknown' && html`<p class="note">Tarihi belirsiz ziyaret takvime ve gün çizelgesine düşmez; haritada (Yerler, Şehirler, Dünya) ve mekân özetinde görünür.</p>`}`;
+}
+
+/** Hızlı geçmiş ziyaret ekleme: yer + ne zaman + (isteğe bağlı) not. "Kaydet ve yenisi" tarihi korur, yeri boşaltır. */
+function VisitEditor({ id, placeId, day, closeAll }) {
+  useStore();
+  const existing = Store.get('activities', id);
+  const [pid, setPid] = useState(existing ? existing.placeId : placeId || null);
+  const [w, setW] = useState(() => {
+    if (existing) return whenOf(existing);
+    const x = whenOf(null);
+    if (day) x.day = day;
+    try { const last = JSON.parse(localStorage.getItem('lifezone.visitWhen') || 'null'); if (last && last.p && !day) return { ...x, ...last }; } catch (e) { /* yok say */ }
+    return x;
+  });
+  const [note, setNote] = useState(existing ? existing.note || '' : '');
+  const [added, setAdded] = useState([]);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef(null);
+  const place = Store.get('places', pid);
+  // Son kullanılan yerler: tek dokunuşla seçmek için.
+  const recent = [];
+  for (const a of Q.allActivities()) { if (a.placeId && !recent.includes(a.placeId) && Store.get('places', a.placeId)) recent.push(a.placeId); if (recent.length >= 8) break; }
+  for (const p of Q.places()) { if (recent.length >= 8) break; if (!recent.includes(p.id)) recent.push(p.id); }
+
+  async function fromPhoto(e) {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    setBusy(true);
+    let meta = {};
+    try { meta = await readPhotoMeta(f); } catch (x) { meta = {}; }
+    setBusy(false);
+    if (!meta.t && meta.lat === undefined) { toast('Bu fotoğrafta tarih ve konum bilgisi yok'); return; }
+    if (meta.t) setW((x) => ({ ...x, p: 'day', day: dayKey(meta.t), time: toLocalInput(meta.t).slice(11) }));
+    if (meta.lat !== undefined) {
+      const near = nearestPlace(meta.lat, meta.lon);
+      if (near) { setPid(near.id); toast('Yakındaki kayıtlı mekân seçildi: ' + near.name); }
+      else Nav.push(PlaceEditor, { initialPt: { lat: meta.lat, lon: meta.lon }, onSaved: (nid) => { Nav.pop(); setPid(nid); } });
+    } else toast('Tarih alındı; fotoğrafta konum yok, yeri seç');
+  }
+
+  function save(again) {
+    if (!pid || !place) { setErr('Yer seç'); return; }
+    const r = whenToRec(w);
+    if (r.err) { setErr(r.err); return; }
+    setErr('');
+    const rec = {
+      ...(existing || {}),
+      id: existing ? existing.id : undefined,
+      typeId: existing ? existing.typeId : 'visit', title: existing ? existing.title || '' : '',
+      start: r.start, end: existing && !r.approx && existing.end && existing.end > r.start ? existing.end : null,
+      values: existing ? existing.values || {} : {}, note: (note || '').trim(), placeId: pid,
+      cost: existing ? existing.cost || null : null, ticket: existing ? existing.ticket || null : null,
+      approx: r.approx, createdAt: existing ? existing.createdAt || Date.now() : Date.now(),
+    };
+    const nid = Store.save('activities', rec);
+    Store.save('places', { ...place, lastUsed: Date.now() });
+    try { const { p, y, m, y2, label, day: d, time } = w; localStorage.setItem('lifezone.visitWhen', JSON.stringify({ p, y, m, y2, label, day: d, time })); } catch (e) { /* yok say */ }
+    if (again) {
+      setAdded((l) => [nid, ...l]); setPid(null); setNote('');
+      toast('Eklendi: ' + place.name);
+      return;
+    }
+    toast(existing ? 'Kaydedildi' : 'Ziyaret eklendi');
+    if (closeAll && !existing) Nav.popAll(); else Nav.pop();
+  }
+  const del = () => askConfirm('Bu ziyaret silinsin mi?', 'Sil', () => { Nav.popAll(); Store.remove('activities', existing.id); toast('Silindi'); });
+
+  return html`<${Sheet} title=${existing ? 'Ziyareti düzenle' : 'Geçmiş ziyaret'} left=${html`<${Back} />`}
+      right=${html`<button class="linkbtn" id="v-save-top" onClick=${() => save(false)}>${existing ? 'Kaydet' : 'Bitti'}</button>`}>
+    ${!existing && html`<p class="note" style=${{ marginTop: 0 }}>Fotoğraflarına bakarak nerede, ne zaman bulunduğunu ekle. <b>Kaydet ve yenisi</b> tarihi tutar, sadece yeri değiştirirsin.</p>`}
+    <div class="group">
+      <button class="row tap" id="v-photo" disabled=${busy} onClick=${() => fileRef.current && fileRef.current.click()}>
+        <span class="badge sm" style=${{ '--c': '#0284c7' }}>📷</span>
+        <div class="main"><div class="title">${busy ? 'Okunuyor…' : 'Fotoğraftan doldur'}</div><div class="sub">İsteğe bağlı: çekim tarihi ve konumu okunur, fotoğraf saklanmaz</div></div>
+      </button>
+      <input type="file" accept="image/*,.heic,.heif" ref=${fileRef} id="v-file" style=${{ display: 'none' }} onChange=${fromPhoto} />
+    </div>
+
+    <div class="section-h">Yer</div>
+    <div class="group">
+      <button class="row tap" id="v-place" onClick=${() => Nav.push(PlacePicker, { value: pid, onPick: (x) => setPid(x) })}>
+        <span class="badge sm" style=${{ '--c': '#d93025' }}>📍</span>
+        <div class="main"><div class="title">${place ? place.name : 'Yer seç veya yeni ekle'}</div>${place && html`<div class="sub">${[place.city, placeCountry(place) !== 'TR' ? countryName(placeCountry(place)) : null].filter(Boolean).join(', ')}</div>`}</div>
+        <span class="chev"><${Icon} name="right" size=${18} /></span>
+      </button>
+    </div>
+    ${recent.length > 0 && html`<div class="chips vchips" style=${{ marginTop: '8px' }}>${recent.map((rid) => { const p = Store.get('places', rid); return html`<button type="button" class=${'chip' + (rid === pid ? ' on' : '')} onClick=${() => setPid(rid)}>${p.name}</button>`; })}</div>`}
+
+    <div class="section-h">Ne zaman</div>
+    <${WhenInput} w=${w} onChange=${setW} />
+
+    <div class="section-h">Not <span class="right muted">isteğe bağlı</span></div>
+    <div class="group"><div class="field stack"><textarea class="in" id="v-note" placeholder="ör. Kiminle, ne için" value=${note} onInput=${(e) => setNote(e.target.value)}></textarea></div></div>
+
+    ${err && html`<div class="small expense" id="v-err" style=${{ marginTop: '10px' }}>${err}</div>`}
+    <div style=${{ display: 'grid', gap: '10px', marginTop: '16px' }}>
+      ${!existing && html`<button class="btn primary block" id="v-again" onClick=${() => save(true)}>Kaydet ve yenisini ekle</button>`}
+      <button class=${'btn block' + (existing ? ' primary' : '')} id="v-save" onClick=${() => save(false)}>${existing ? 'Kaydet' : 'Kaydet ve kapat'}</button>
+      ${existing && html`<button class="btn danger block" onClick=${del}>Ziyareti sil</button>`}
+    </div>
+
+    ${added.length > 0 && html`<div class="section-h">Az önce eklenenler <span class="right muted num">${added.length}</span></div>
+      <div class="group" id="v-added">${added.map((aid) => Store.get('activities', aid)).filter(Boolean).map((a) => {
+        const p = Store.get('places', a.placeId);
+        return html`<button class="row tap" onClick=${() => Nav.push(VisitEditor, { id: a.id })}>
+          <span class="badge sm" style=${{ '--c': '#d93025' }}>📍</span>
+          <div class="main"><div class="title">${p ? p.name : 'Yer yok'}</div><div class="sub">${a.approx ? approxLabel(a.approx) : F.dateTime(a.start)}</div></div></button>`;
+      })}</div>`}
+  <//>`;
+}
+
+/** Tarihi belirsiz bütün ziyaretler (takvimde görünmedikleri için burada toplanır). */
+function ApproxVisits() {
+  useStore();
+  const list = Q.approxActivities();
+  const groups = [];
+  for (const a of list) { const k = approxLabel(a.approx); let g = groups.find((x) => x.k === k); if (!g) groups.push(g = { k, items: [] }); g.items.push(a); }
+  return html`<${Sheet} title="Tarihi belirsiz ziyaretler" left=${html`<${Back} />`}>
+    <div style=${{ marginBottom: '12px' }}><button class="btn primary block" onClick=${() => Nav.push(VisitEditor, {})}>+ Geçmiş ziyaret ekle</button></div>
+    ${groups.map((g) => html`<div class="section-h">${g.k} <span class="right muted num">${g.items.length}</span></div>
+      <div class="group">${g.items.map((a) => { const p = Store.get('places', a.placeId); return html`<button class="row tap" onClick=${() => Nav.push(VisitEditor, { id: a.id })}>
+        <span class="badge sm" style=${{ '--c': '#d93025' }}>📍</span><div class="main"><div class="title">${p ? p.name : 'Yer yok'}</div><div class="sub">${[p && p.city, a.note].filter(Boolean).join(' · ')}</div></div></button>`; })}</div>`)}
+    ${list.length === 0 && html`<${Empty} title="Tarihi belirsiz ziyaret yok">Ay, yıl, dönem ya da "bilinmiyor" diye eklediğin ziyaretler burada toplanır.<//>`}
+  <//>`;
+}
+
+/* Daha: arşiv ve istatistik, türler. Ve uygulamanın kabuğu. */
+
+function MoreTab() {
+  useStore();
+  const n = Store.list('activities').length;
+  const row = (emoji, color, title, sub, onClick) => html`<button class="row tap" onClick=${onClick}><${Badge} emoji=${emoji} color=${color} size="sm" /><div class="main"><div class="title">${title}</div><div class="sub">${sub}</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`;
+  return html`<div class="screen">
+    <${TopBar} title="Ayarlar" />
+    <div class="wrap">
+      <div class="section-h">Aktiviteler ve arşiv</div>
+      <div class="group">
+        ${row('🧩', '#7c3aed', 'Türler', 'Aktivite ve arşiv türleri, alanları, varsayılan süreler', () => Nav.push(TypesScreen))}
+        ${row('📍', '#c2413a', 'Mekânlarım', Store.list('places').length + ' kayıtlı yer', () => Nav.push(PlacesScreen))}
+      </div>
+      <div class="section-h">Gelir-gider</div>
+      <div class="group">
+        ${row('🏦', '#2563eb', 'Hesaplar', M.accounts().length + ' hesap', () => Nav.push(AccountsScreen))}
+        ${row('🧾', '#b4452f', 'Gider kategorileri', M.mains(false).length + ' ana, ' + M.cats(false).filter((c) => c.parentId).length + ' alt kategori', () => Nav.push(CategoriesScreen, { income: false }))}
+        ${row('💰', '#1f8a4c', 'Gelir kategorileri', M.mains(true).length + ' kategori', () => Nav.push(CategoriesScreen, { income: true }))}
+      </div>
+      <div class="section-h">Kayıtlar</div>
+      <div class="group">
+        <div class="field"><span class="lbl">Depolama</span><div class="ctl">${Store.sb ? 'Supabase (sadece sen)' : Store.mode === 'cloud' ? 'Bulut (sadece sen)' : 'Bu tarayıcı'}</div></div>
+        <div class="field"><span class="lbl">Aktivite</span><div class="ctl num">${n}</div></div>
+        <div class="field"><span class="lbl">Arşiv öğesi</span><div class="ctl num">${Store.list('items').length}</div></div>
+        <div class="field"><span class="lbl">Mekân</span><div class="ctl num">${Store.list('places').length}</div></div>
+      </div>
+      <p class="note">${Store.sb
+        ? 'Kayıtların kendi Supabase veritabanında, yalnızca senin hesabınla okunabilir. iPhone, iPad ve Mac\'te aynı hesapla girince hepsinde aynı kayıtları görürsün; bağlantı yokken girdiklerin bağlantı gelince gönderilir.'
+        : Store.mode === 'cloud'
+        ? 'Kayıtların Claude hesabındaki gizli alanında duruyor. Bu sayfayı iPhone ve iPad\'de aynı hesapla açınca ikisinde de aynı kayıtları görürsün. Sayfayı paylaşsan bile başkası senin kayıtlarını göremez.'
+        : 'Bu görünümde kayıtlar sadece bu tarayıcıda duruyor.'}</p>
+      <${BackupGroup} />
+    </div>
+  </div>`;
+}
+
+/** Akış: takvim + gün çizelgesi ya da harita, üstteki düğmeyle geçilir. */
+function FlowTab() {
+  const [view, setView] = useState(() => { try { return localStorage.getItem('lifezone.flowview') || 'cal'; } catch (e) { return 'cal'; } });
+  const sw = (v) => { setView(v); try { localStorage.setItem('lifezone.flowview', v); } catch (e) { /* yok say */ } };
+  return view === 'map' ? html`<${MapTab} onCalendar=${() => sw('cal')} />` : html`<${TimelineTab} onMap=${() => sw('map')} />`;
+}
+
+const ArchiveTab = () => html`<${StatsScreen} asTab=${true} />`;
+
+function PlacesScreen() {
+  useStore();
+  return html`<${Sheet} title="Mekânlarım" right=${html`<button class="linkbtn" onClick=${() => Nav.push(PlaceEditor, {})}>Ekle</button>`}>
+    ${Q.places().length ? html`<div class="group">${Q.places().map((p) => {
+      const { visits, spent } = placeStats(p.id);
+      return html`<button class="row tap" onClick=${() => Nav.push(PlaceSummary, { id: p.id })}>
+        <span class="badge sm" style=${{ '--c': '#c2413a' }}>📍</span>
+        <div class="main"><div class="title">${p.name}</div><div class="sub">${p.city} · ${visits.length} ziyaret</div></div>
+        ${spent > 0 && html`<div class="end expense">${F.money(spent)}</div>`}</button>`;
+    })}</div>` : html`<${Empty} title="Henüz mekân yok">Sağ üstten ya da aktivite eklerken mekân ekleyebilirsin.<//>`}
+  <//>`;
+}
+
+function HabitsScreen() {
+  useStore();
+  const habits = Q.habits(true);
+  const today = new Date();
+  const week = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
+  return html`<${Sheet} title="Rutinler" right=${html`<button class="linkbtn" onClick=${() => Nav.push(HabitEditor, {})}>Ekle</button>`}>
+    <p class="note" style=${{ paddingTop: 0 }}>Daireye dokununca bugün için işaretlenir, eksiye dokununca geri alınır.</p>
+    <div class="group" style=${{ marginTop: '8px' }}>${habits.map((h) => {
+      const n = Q.habitCount(h.id, today), t = Math.max(1, h.target || 1), st = habitStreak(h);
+      return html`<div class="row" style=${{ opacity: h.archived ? 0.5 : 1 }}>
+        <button class=${'hchip' + (n >= t ? ' done' : '')} style=${{ '--c': h.color, '--p': Math.min(1, n / t), padding: '4px', boxShadow: 'none', background: 'none' }} aria-label=${h.name + ' işaretle'} onClick=${() => logHabit(h.id, 1)}>
+          <span class="ring" style=${{ width: '42px', height: '42px' }}><span style=${{ width: '34px', height: '34px', fontSize: '18px' }}>${n >= t ? '✓' : h.emoji}</span></span></button>
+        <div class="main">
+          <div class="title">${h.name}${h.archived ? ' (arşiv)' : ''}</div>
+          <div class="week" style=${{ '--c': h.color }}>${week.map((d) => { const c = Q.habitCount(h.id, d); return html`<i class=${c >= t ? 'full' : c > 0 ? 'half' : ''} title=${F.shortDate(d)}></i>`; })}
+            ${st > 1 && html`<span class="tiny" style=${{ marginLeft: '6px', fontWeight: 700 }}>🔥 ${st} gün</span>`}</div>
+        </div>
+        <span class="num small muted">${n}/${t}</span>
+        <button class="iconbtn" aria-label="Geri al" disabled=${!n} onClick=${() => logHabit(h.id, -1)}>−</button>
+        <button class="iconbtn" aria-label="Düzenle" onClick=${() => Nav.push(HabitEditor, { id: h.id })}><${Icon} name="edit" size=${16} /></button>
+      </div>`;
+    })}</div>
+    ${habits.length > 1 && html`<p class="note">Sırayı rutin düzenleme ekranından değiştirebilirsin.</p>`}
+  <//>`;
+}
+
+function HabitEditor({ id }) {
+  const ex = Store.get('habits', id);
+  const [s, setS] = useState(ex ? { ...ex } : { name: '', emoji: '✅', color: '#16a34a', target: 1, archived: false, order: Store.list('habits').length });
+  const up = (p) => setS((x) => ({ ...x, ...p }));
+  const save = () => { Store.save('habits', { ...s, name: s.name.trim() }); Nav.pop(); };
+  const move = (dir) => {
+    const list = Q.habits(true), i = list.findIndex((x) => x.id === id), j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    list.forEach((x, k) => Store.save('habits', { ...x, order: k }));
+    up({ order: j });
+  };
+  const del = () => askConfirm('Rutin silinsin mi? Geçmiş işaretleri istatistiklerden kalkar.', 'Sil', () => { Store.remove('habits', id); Nav.pop(); });
+  return html`<${Sheet} title=${ex ? 'Rutini düzenle' : 'Yeni rutin'} left=${html`<${Back} />`} right=${html`<button class="linkbtn" disabled=${!s.name.trim()} onClick=${save}>Kaydet</button>`}>
+    <div class="hero"><${Badge} emoji=${s.emoji} color=${s.color} size="lg" />
+      <input class="in" id="h-name" style=${{ textAlign: 'left', fontSize: '19px', fontWeight: 700 }} placeholder="Rutin adı" value=${s.name} onInput=${(e) => up({ name: e.target.value })} /></div>
+    <div class="group" style=${{ marginTop: '12px' }}>
+      <div class="field"><span class="lbl">Günlük hedef</span><div class="ctl">
+        <button class="iconbtn" aria-label="Azalt" onClick=${() => up({ target: Math.max(1, (s.target || 1) - 1) })}>−</button>
+        <b class="num" style=${{ minWidth: '28px', textAlign: 'center' }}>${s.target}</b>
+        <button class="iconbtn" aria-label="Artır" onClick=${() => up({ target: Math.min(30, (s.target || 1) + 1) })}>+</button></div></div>
+      ${ex && html`<div class="field"><span class="lbl">Sıra</span><div class="ctl"><button class="btn small" onClick=${() => move(-1)}>Yukarı</button><button class="btn small" onClick=${() => move(1)}>Aşağı</button></div></div>`}
+      ${ex && html`<div class="field"><label for="h-arch">Arşivle</label><div class="ctl"><input type="checkbox" id="h-arch" checked=${!!s.archived} onChange=${(e) => up({ archived: e.target.checked })} /></div></div>`}
+    </div>
+    <div class="section-h">Simge <span class="right muted">listede yoksa kutuya yaz</span></div>
+    <div class="group"><div class="field"><label for="h-emoji">Emoji</label><div class="ctl"><input class="in" id="h-emoji" value=${s.emoji} maxlength="4" onInput=${(e) => e.target.value && up({ emoji: e.target.value })} /></div></div>
+      <${PickGrid} items=${EMOJIS} value=${s.emoji} onPick=${(v) => up({ emoji: v })} /></div>
+    <div class="section-h">Renk</div>
+    <div class="group"><${PickGrid} items=${COLORS} value=${s.color} swatch=${true} onPick=${(v) => up({ color: v })} /></div>
+    ${ex && html`<div style=${{ marginTop: '18px' }}><button class="btn danger block" onClick=${del}>Rutini sil</button></div>`}
+  <//>`;
+}
+
+function TypesScreen() {
+  useStore();
+  const types = Q.types(true), itemTypes = Q.itemTypes(true);
+  const add = (mode) => {
+    const base = mode === 'item'
+      ? { mode: 'item', name: 'Yeni arşiv türü', usesDuration: false, usesCost: true, usesPlace: false, usesTicket: false, category: 'Alışveriş', fields: [], order: 200 + itemTypes.length }
+      : { mode: 'activity', name: 'Yeni tür', usesDuration: true, usesCost: true, usesPlace: true, usesTicket: false, category: 'Diğer', fields: [{ id: newId().slice(0, 8), name: 'Ad', kind: 'text' }], order: types.length };
+    const id = Store.save('types', { ...base, emoji: '⭐', color: COLORS[Math.floor(Math.random() * COLORS.length)] });
+    Nav.push(TypeEditor, { id });
+  };
+  const flags = (t) => [t.usesCost ? 'ücretli' : 'ücretsiz', t.usesTicket ? 'biletli' : null].filter(Boolean).join(', ');
+  const row = (t, n, unit) => html`<button class="row tap" style=${{ opacity: t.archived ? 0.5 : 1 }} onClick=${() => Nav.push(TypeEditor, { id: t.id })}>
+    <${Badge} emoji=${t.emoji} color=${t.color} /><div class="main"><div class="title">${t.name}${t.archived ? ' (gizli)' : ''}</div><div class="sub">${(t.fields || []).length} alan · ${flags(t)} · ${n} ${unit}</div></div>
+    <span class="chev"><${Icon} name="right" size=${18} /></span></button>`;
+  return html`<${Sheet} title="Türler" left=${html`<${Back} />`}>
+    <div class="section-h">Aktivite türleri <span class="right muted">yaptığın şeyler</span></div>
+    <div class="group">${types.map((t) => row(t, Store.list('activities').filter((a) => a.typeId === t.id).length, 'kayıt'))}
+      <button class="row tap" onClick=${() => add('activity')}><span style=${{ color: 'var(--accent)', fontWeight: 700 }}>+ Yeni aktivite türü</span></button></div>
+    <div class="section-h">Arşiv türleri <span class="right muted">sakladığın şeyler</span></div>
+    <div class="group">${itemTypes.map((t) => row(t, Store.list('items').filter((i) => i.typeId === t.id).length, 'öğe'))}
+      <button class="row tap" onClick=${() => add('item')}><span style=${{ color: 'var(--accent)', fontWeight: 700 }}>+ Yeni arşiv türü</span></button></div>
+    <p class="note">Hazır şablonları istediğin gibi değiştir: alan ekle, sil, adını değiştir. Arşiv türleri (kitap, oyun…) bir kere eklenir, sonra aktivitelerde "Arşivden seçim" alanıyla seçilir.</p>
+  <//>`;
+}
+
+function TypeEditor({ id }) {
+  useStore();
+  const t = Store.get('types', id);
+  const [s, setS] = useState(t ? JSON.parse(JSON.stringify(t)) : null);
+  const [adding, setAdding] = useState(false);
+  if (!t || !s) return html`<${Sheet} title="Tür"><${Empty} title="Tür bulunamadı">Silinmiş olabilir.<//><//>`;
+  const up = (p) => setS((x) => ({ ...x, ...p }));
+  const fields = s.fields || [];
+  const setFields = (f) => up({ fields: f });
+  const moveField = (i, dir) => { const f = [...fields], j = i + dir; if (j < 0 || j >= f.length) return; [f[i], f[j]] = [f[j], f[i]]; setFields(f); };
+  const save = () => { Store.save('types', { ...s, name: s.name.trim() || 'Adsız tür' }); toast('Tür kaydedildi'); Nav.pop(); };
+  const isItem = s.mode === 'item';
+  const coll = isItem ? 'items' : 'activities';
+  const count = Store.list(coll).filter((a) => a.typeId === id).length;
+  const del = () => askConfirm(`“${t.name}” ve ${count} kaydı silinsin mi? Geçmişi korumak için gizlemeyi düşün.`, 'Sil', () => {
+    Nav.pop();
+    Store.list(coll).filter((a) => a.typeId === id).forEach((a) => Store.remove(coll, a.id));
+    Store.remove('types', id);
+  });
+  const addField = (kind) => {
+    const f = { id: newId().slice(0, 8), name: KINDS[kind], kind };
+    if (kind === 'choice') f.options = ['Seçenek 1', 'Seçenek 2'];
+    if (kind === 'item') f.itemTypes = Q.itemTypes().slice(0, 1).map((x) => x.id);
+    setFields([...fields, f]);
+    Nav.push(FieldEditor, { field: f, onSave: (nf) => setS((x) => ({ ...x, fields: x.fields.map((y) => (y.id === nf.id ? nf : y)) })) });
+  };
+  return html`<${Sheet} title=${s.name || 'Tür'} left=${html`<${Back} />`} right=${html`<button class="linkbtn" onClick=${save}>Kaydet</button>`}>
+    <div class="hero"><${Badge} emoji=${s.emoji} color=${s.color} size="lg" />
+      <input class="in" id="t-name" style=${{ textAlign: 'left', fontSize: '19px', fontWeight: 700 }} placeholder="Tür adı" value=${s.name} onInput=${(e) => up({ name: e.target.value })} /></div>
+
+    <div class="section-h">Genel</div>
+    <div class="group">
+      ${!isItem && html`<div class="field"><label for="t-dur">Süre / bitiş saati</label><div class="ctl"><input type="checkbox" id="t-dur" checked=${s.usesDuration} onChange=${(e) => up({ usesDuration: e.target.checked })} /></div></div>`}
+      ${!isItem && s.usesDuration && html`<div class="field"><label for="t-durin">Bitiş yerine süre sor</label><div class="ctl"><input type="checkbox" id="t-durin" checked=${!!s.durationInput} onChange=${(e) => up({ durationInput: e.target.checked })} /></div></div>`}
+      <div class="field"><label for="t-cost">${isItem ? 'Genelde satın alınır (ücret sorulur)' : 'Ücretli (gelir-gidere yazılır)'}</label><div class="ctl"><input type="checkbox" id="t-cost" checked=${s.usesCost} onChange=${(e) => up({ usesCost: e.target.checked })} /></div></div>
+      ${s.usesCost && html`<div class="field"><label for="t-cat">Varsayılan kategori</label><div class="ctl"><${CatButton} id="t-cat" income=${false} value=${M.typeCat(s)} onChange=${(v) => up({ catId: v })} /></div></div>`}
+      ${!isItem && html`<div class="field"><label for="t-ticket">Önceden bilet alınabilir</label><div class="ctl"><input type="checkbox" id="t-ticket" checked=${!!s.usesTicket} onChange=${(e) => up({ usesTicket: e.target.checked })} /></div></div>`}
+      ${!isItem && html`<div class="field"><label for="t-place">Mekân (haritaya düşer)</label><div class="ctl"><input type="checkbox" id="t-place" checked=${s.usesPlace} onChange=${(e) => up({ usesPlace: e.target.checked })} /></div></div>`}
+      <div class="field"><label for="t-arch">Gizle (ekleme listesinde gösterme)</label><div class="ctl"><input type="checkbox" id="t-arch" checked=${!!s.archived} onChange=${(e) => up({ archived: e.target.checked })} /></div></div>
+    </div>
+    <p class="note">${isItem ? 'Ad, durum (sırada / devam ediyor / bitti), satın alma bilgisi ve not her öğede otomatik olarak var.' : 'Başlangıç zamanı ve not her kayıtta otomatik olarak var. Ücretsiz türlerde ücret sorulmaz. Biletli türlerde bilet alma tarihi, yeri, koltuk ve bilet no girilebilir; ileri tarihli kayıtlar "Yaklaşanlar"da durur.'}</p>
+
+    <div class="section-h">Özel alanlar</div>
+    <div class="group">
+      ${fields.map((f, i) => html`<div class="row">
+        <button class="main" style=${{ border: 0, background: 'none', textAlign: 'left', padding: 0 }} onClick=${() => Nav.push(FieldEditor, { field: f, onSave: (nf) => setS((x) => ({ ...x, fields: x.fields.map((y) => (y.id === nf.id ? nf : y)) })) })}>
+          <div class="title">${f.name}</div><div class="sub">${KINDS[f.kind]}${f.unit ? ' · ' + f.unit : ''}${f.kind === 'choice' ? ' · ' + (f.options || []).join(', ') : ''}${f.kind === 'item' ? ' · ' + (f.itemTypes || []).map((x) => (Store.get('types', x) || {}).name).filter(Boolean).join(', ') : ''}</div></button>
+        <button class="iconbtn" aria-label="Yukarı taşı" disabled=${i === 0} onClick=${() => moveField(i, -1)}>↑</button>
+        <button class="iconbtn" aria-label="Aşağı taşı" disabled=${i === fields.length - 1} onClick=${() => moveField(i, 1)}>↓</button>
+        <button class="iconbtn" aria-label="Alanı sil" style=${{ color: 'var(--danger)' }} onClick=${() => setFields(fields.filter((x) => x.id !== f.id))}>✕</button>
+      </div>`)}
+      ${adding
+        ? html`<div class="field" style=${{ flexWrap: 'wrap', gap: '6px' }}>${Object.entries(KINDS).filter(([k]) => !(isItem && k === 'item')).map(([k, l]) => html`<button class="chip" onClick=${() => { setAdding(false); addField(k); }}>${l}</button>`)}</div>`
+        : html`<button class="row tap" onClick=${() => setAdding(true)}><span style=${{ color: 'var(--accent)', fontWeight: 700 }}>+ Alan ekle</span></button>`}
+    </div>
+    <p class="note">Bir alanı silmek eski kayıtlardaki değerini gizler. Değişiklikler Kaydet'e basınca uygulanır.</p>
+
+    <div class="section-h">Simge <span class="right muted">listede yoksa kutuya yaz</span></div>
+    <div class="group"><div class="field"><label for="t-emoji">Emoji</label><div class="ctl"><input class="in" id="t-emoji" value=${s.emoji} maxlength="4" onInput=${(e) => e.target.value && up({ emoji: e.target.value })} /></div></div>
+      <${PickGrid} items=${EMOJIS} value=${s.emoji} onPick=${(v) => up({ emoji: v })} /></div>
+    <div class="section-h">Renk</div>
+    <div class="group"><${PickGrid} items=${COLORS} value=${s.color} swatch=${true} onPick=${(v) => up({ color: v })} /></div>
+    <div style=${{ display: 'grid', gap: '10px', marginTop: '20px' }}>
+      <button class="btn primary block" onClick=${save}>Kaydet</button>
+      <button class="btn danger block" onClick=${del}>Türü sil</button>
+    </div>
+  <//>`;
+}
+
+function FieldEditor({ field, onSave }) {
+  useStore();
+  const [f, setF] = useState({ ...field, options: [...(field.options || [])], itemTypes: [...(field.itemTypes || [])] });
+  const [opt, setOpt] = useState('');
+  const up = (p) => setF((x) => ({ ...x, ...p }));
+  const addOpt = () => { const o = opt.trim(); if (o && !f.options.includes(o)) up({ options: [...f.options, o] }); setOpt(''); };
+  const done = () => { onSave({ ...f, name: f.name.trim() || KINDS[f.kind] }); Nav.pop(); };
+  return html`<${Sheet} title="Alan" left=${html`<${Back} />`} right=${html`<button class="linkbtn" onClick=${done}>Tamam</button>`}>
+    <div class="group">
+      <div class="field"><label for="fe-name">Alan adı</label><div class="ctl"><input class="in" id="fe-name" value=${f.name} onInput=${(e) => up({ name: e.target.value })} /></div></div>
+      <div class="field"><label for="fe-kind">Tip</label><div class="ctl"><select class="in" id="fe-kind" value=${f.kind} onChange=${(e) => up({ kind: e.target.value })}>${Object.entries(KINDS).map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select></div></div>
+      ${f.kind === 'number' && html`<div class="field"><label for="fe-unit">Birim</label><div class="ctl"><input class="in" id="fe-unit" placeholder="sayfa, km, gol…" value=${f.unit || ''} onInput=${(e) => up({ unit: e.target.value })} /></div></div>`}
+    </div>
+    ${f.kind === 'item' && html`<div class="section-h">Hangi arşivden seçilsin?</div><div class="group">
+      ${Q.itemTypes(true).map((it) => html`<div class="field"><label for=${'fe-it-' + it.id}>${it.emoji} ${it.name}</label><div class="ctl">
+        <input type="checkbox" id=${'fe-it-' + it.id} checked=${(f.itemTypes || []).includes(it.id)} onChange=${(e) => up({ itemTypes: e.target.checked ? [...(f.itemTypes || []), it.id] : (f.itemTypes || []).filter((x) => x !== it.id) })} /></div></div>`)}</div>`}
+    ${f.kind === 'choice' && html`<div class="section-h">Seçenekler</div><div class="group">
+      ${f.options.map((o) => html`<div class="row"><div class="main">${o}</div><button class="iconbtn" aria-label=${o + ' sil'} style=${{ color: 'var(--danger)' }} onClick=${() => up({ options: f.options.filter((x) => x !== o) })}>✕</button></div>`)}
+      <div class="field"><input class="in" id="fe-opt" style=${{ textAlign: 'left' }} placeholder="Yeni seçenek" value=${opt} onInput=${(e) => setOpt(e.target.value)} onKeyDown=${(e) => e.key === 'Enter' && addOpt()} />
+        <button class="btn small" onClick=${addOpt}>Ekle</button></div></div>`}
+    <div style=${{ marginTop: '20px' }}><button class="btn primary block" onClick=${done}>Tamam</button></div>
+  <//>`;
+}
+
+// ---------- Kabuk ----------
+const TABS = [['timeline', 'Akış', 'feed'], ['money', 'Gelir-gider', 'money'], ['add', 'Ekle', 'plus'], ['archive', 'Arşiv', 'archive'], ['more', 'Ayarlar', 'settings']];
+
+function App() {
+  useStore();
+  const [tab, setTab] = useState(() => { try { const t = localStorage.getItem('lifezone.tab'); return t === 'map' ? 'timeline' : TABS.some((x) => x[0] === t) ? t : 'timeline'; } catch (e) { return 'timeline'; } });
+  const [sheets, _setSheets] = useState([]);
+  const [msg, _setMsg] = useState('');
+  const [confirmS, _setConfirm] = useState(null);
+  setSheets = _setSheets; setToastMsg = _setMsg; setConfirmState = _setConfirm;
+  const go = (k) => {
+    if (k === 'add') { Nav.push(AddFlow, {}); return; }
+    setTab(k);
+    try { localStorage.setItem('lifezone.tab', k); } catch (e) { /* yok say */ }
+  };
+  if (Store.mode === 'auth') return html`<div class="shell"><${LoginScreen} />${msg && html`<div class="toast" role="status">${msg}</div>`}</div>`;
+  const Screen = { timeline: FlowTab, money: FinanceTab, archive: ArchiveTab, more: MoreTab }[tab] || FlowTab;
+  return html`<div class="shell">
+    <${Screen} />
+    <nav class="tabbar" aria-label="Sekmeler"><div class="in">
+      ${TABS.map(([k, label, ic]) => k === 'add'
+        ? html`<button class="tab add" aria-label="Aktivite ekle" onClick=${() => go(k)}><span class="plus"><${Icon} name=${ic} /></span></button>`
+        : html`<button class=${'tab' + (tab === k ? ' on' : '')} aria-current=${tab === k ? 'page' : null} onClick=${() => go(k)}><${Icon} name=${ic} />${label}</button>`)}
+    </div></nav>
+    ${sheets.map((s) => html`<${s.comp} key=${s.key} ...${s.props} />`)}
+    ${confirmS && html`<div class="confirm" onClick=${(e) => e.target === e.currentTarget && _setConfirm(null)}><div class="box">
+      <p>${confirmS.text}</p>
+      <button class="btn primary block" style=${{ background: 'var(--danger)', color: '#fff' }} onClick=${() => { const f = confirmS.onOk; _setConfirm(null); f(); }}>${confirmS.okLabel}</button>
+      <button class="btn block" onClick=${() => _setConfirm(null)}>Vazgeç</button></div></div>`}
+    ${msg && html`<div class="toast" role="status">${msg}</div>`}
+  </div>`;
+}
+
+render(html`<${App} />`, document.getElementById('app'));
+Store.init();

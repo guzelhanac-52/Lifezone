@@ -1,0 +1,198 @@
+/* Ana sekmeler: Akış, Takvim, Harita, Para. */
+
+function TopBar({ title, children }) {
+  return html`<div class="topbar"><div class="wrap"><h1>${title}</h1>${children}</div></div>`;
+}
+
+const VEHICLE = { 'Uçak': '✈️', 'Otobüs': '🚌', 'Tren': '🚆', 'Araba': '🚗', 'Gemi': '⛴️' };
+
+/** Zaman çizelgesinde bir kaydın başlığı ve ayrıntı satırları. */
+function timelineInfo(a) {
+  const t = Store.get('types', a.typeId) || { name: 'Aktivite', fields: [] };
+  const v = a.values || {};
+  const lines = [];
+  let title = Q.title(a);
+  const fid = (re) => (t.fields || []).find((f) => re.test(f.name));
+  const fFrom = fid(/^nereden/i), fTo = fid(/^nereye/i), fBy = (t.fields || []).find((f) => f.kind === 'choice' && /araç|ulaşım/i.test(f.name));
+  if (fFrom || fTo) {
+    const from = fFrom && fieldDisplay(fFrom, v[fFrom.id]), to = fTo && fieldDisplay(fTo, v[fTo.id]), by = fBy && v[fBy.id];
+    const fCo = fid(/^firma/i), co = fCo && v[fCo.id];
+    if (from || to || by) {
+      title = a.title || t.name;
+      lines.push([by ? VEHICLE[by] || (vehicleOf(by) || [])[1] || '🧭' : '🧭', [[from, to].filter(Boolean).join(' → '), by, co].filter(Boolean).join(' · ')]);
+    }
+  }
+  const d = Q.duration(a);
+  if (d) lines.push(['⏱️', F.time(a.start) + '–' + F.time(a.end) + ' · ' + F.dur(d)]);
+  const p = Store.get('places', a.placeId);
+  if (p) lines.push(['📍', [p.name, p.city].filter(Boolean).join(', ')]);
+  if (a.ticket) lines.push(['🎟️', ['Bilet alındı', a.ticket.seat && 'Koltuk ' + a.ticket.seat].filter(Boolean).join(' · ')]);
+  return { t, title, lines };
+}
+
+function DayTimeline({ acts, day }) {
+  return html`<div class="tl">${acts.map((a) => {
+    const { t, title, lines } = timelineInfo(a);
+    const s = Q.signed(a);
+    return html`<button class="tl-item" style=${{ '--c': t.color || '#475569' }} onClick=${() => Nav.push(ActivityDetail, { id: a.id })}>
+      <span class="tl-time num">${day && dayKey(a.start) < day ? html`<small>${dayKey(a.start) === dayKey(addDays(new Date(day + 'T12:00:00'), -1)) ? 'dünden' : F.shortDate(a.start).replace(/ \d{4}$/, '')}</small>${F.time(a.start)}` : F.time(a.start)}${day && a.end && dayKey(a.end) > day ? html`<small>yarına</small>` : ''}</span>
+      <span class="tl-dot">${t.emoji || '⭐'}</span>
+      <span class="tl-card">
+        <span class="tl-title"><b>${title}</b>${Q.planned(a) ? html` <span class="tag plan">Planlı</span>` : ''}${s !== null ? html`<span class=${'tl-cost num ' + (s < 0 ? 'expense' : 'income')}>${(s < 0 ? '−' : '+') + F.money(Math.abs(s))}</span>` : ''}</span>
+        ${lines.map(([ic, txt]) => html`<span class="tl-line"><i>${ic}</i>${txt}</span>`)}
+      </span>
+    </button>`;
+  })}</div>`;
+}
+
+function TimelineTab({ onMap }) {
+  useStore();
+  const todayK = dayKey(new Date());
+  const [sel, setSel] = useState(todayK);
+  const [month, setMonth] = useState(startOfMonth(new Date()));
+  const first = startOfMonth(month), next = addMonths(first, 1);
+  const lead = (first.getDay() + 6) % 7;
+  const daysIn = Math.round((next - first) / 86400000);
+  const all = Q.activities();
+  const byDay = {};
+  // Gün sınırını aşan kayıt (gece uykusu gibi) kapsadığı her güne yazılır.
+  const spanDays = (a) => { const out = [], endK = dayKey(a.end && a.end > a.start ? a.end : a.start); let d = startOfDay(a.start); for (let i = 0; i < 31; i++) { const k = dayKey(d); out.push(k); if (k >= endK) break; d = addDays(d, 1); } return out; };
+  for (const a of all) if (a.start < next.getTime() && (a.end || a.start) >= first.getTime()) for (const k of spanDays(a)) (byDay[k] = byDay[k] || []).push(a);
+  const cells = [];
+  for (let i = 0; i < lead; i++) cells.push(null);
+  for (let i = 0; i < daysIn; i++) cells.push(addDays(first, i));
+  const selDate = new Date(sel + 'T12:00:00');
+  const acts = all.filter((a) => dayKey(a.start) <= sel && dayKey(a.end && a.end > a.start ? a.end : a.start) >= sel).sort((a, b) => a.start - b.start);
+  // Harcama sadece başladığı güne sayılır (iki kere sayılmasın).
+  const spent = acts.filter((a) => dayKey(a.start) === sel).reduce((s, a) => s + (a.cost && !a.cost.income ? a.cost.amount : 0), 0);
+  const isToday = sel === todayK;
+  const goDay = (d) => { setSel(dayKey(d)); setMonth(startOfMonth(d)); };
+  const shiftMonth = (n) => setMonth(addMonths(first, n));
+  return html`<div class="screen">
+    <${TopBar} title="Akış">
+      ${onMap && html`<button class="btn small" id="to-map" onClick=${onMap}><${Icon} name="map" size=${16} /> Harita</button>`}
+      <button class="iconbtn" aria-label="Ara" onClick=${() => Nav.push(SearchSheet)}><${Icon} name="search" size=${18} /></button>
+      ${!isToday && html`<button class="btn small" onClick=${() => goDay(new Date())}>Bugün</button>`}
+    <//>
+    <div class="wrap">
+      <div class="cal mini">
+        <div class="cal-h">
+          <button class="iconbtn" aria-label="Önceki ay" onClick=${() => shiftMonth(-1)}><${Icon} name="back" size=${16} /></button>
+          <h2>${F.monthTitle(first)}</h2>
+          <button class="iconbtn" aria-label="Sonraki ay" onClick=${() => shiftMonth(1)}><${Icon} name="right" size=${16} /></button>
+        </div>
+        <div class="cal-g">
+          ${['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pz'].map((w) => html`<div class="wd">${w}</div>`)}
+          ${cells.map((d) => {
+            if (!d) return html`<div></div>`;
+            const k = dayKey(d), its = byDay[k] || [];
+            const colors = [...new Set(its.map((a) => (Store.get('types', a.typeId) || {}).color).filter(Boolean))].slice(0, 3);
+            return html`<button class=${'day' + (k === todayK ? ' today' : '') + (k === sel ? ' sel' : '')} onClick=${() => setSel(k)} aria-label=${F.dayTitle(d) + ', ' + its.length + ' kayıt'}>
+              <b>${d.getDate()}</b><span class="dots">${colors.map((c) => html`<i style=${{ '--c': c }}></i>`)}</span></button>`;
+          })}
+        </div>
+      </div>
+      <div class="dayhead">
+        <button class="iconbtn" aria-label="Önceki gün" onClick=${() => goDay(addDays(selDate, -1))}><${Icon} name="back" size=${16} /></button>
+        <div><h2>${F.dayTitle(selDate)}</h2><small>${[acts.length ? acts.length + ' kayıt' : 'Kayıt yok', spent ? F.money(spent) + ' harcama' : null].filter(Boolean).join(' · ')}</small></div>
+        <button class="iconbtn" aria-label="Sonraki gün" onClick=${() => goDay(addDays(selDate, 1))}><${Icon} name="right" size=${16} /></button>
+      </div>
+      ${Store.mode === 'cloud' && !Store.ready && html`<div class="banner">${Store.slow ? 'Kayıtlara henüz ulaşılamadı. Bağlantı gelince kendiliğinden yüklenir.' : 'Kayıtlar yükleniyor…'}</div>`}
+      ${Store.mode === 'local' && html`<div class="banner">Bu görünümde bulut kaydı kapalı: kayıtlar sadece bu tarayıcıda tutuluyor.</div>`}
+      ${acts.length > 0 ? html`<${DayTimeline} acts=${acts} day=${sel} />`
+        : html`<div class="group"><div class="row muted">${Store.ready && all.length === 0 ? 'İlk aktiviteni alttaki + ile ekle.' : 'Bu gün için kayıt yok.'}</div></div>`}
+      <div style=${{ marginTop: '12px' }}><button class="btn block" onClick=${() => Nav.push(AddFlow, { day: sel })}>+ ${isToday ? 'Bugüne' : F.dayTitle(selDate) + ' gününe'} ekle</button></div>
+      <${WearWarn} />
+    </div>
+  </div>`;
+}
+
+/** Bütün kayıtlarda arama (eski Akış listesi). */
+function SearchSheet() {
+  useStore();
+  const [typeFilter, setTypeFilter] = useState('');
+  const [q, setQ] = useState('');
+  const [limit, setLimit] = useState(60);
+  const all = Q.activities();
+  const items = all.filter((a) => (!typeFilter || a.typeId === typeFilter) &&
+    (!q || (Q.title(a) + ' ' + (a.note || '') + ' ' + ((Store.get('places', a.placeId) || {}).name || '') + ' ' + Object.values(a.values || {}).join(' ')).toLocaleLowerCase(TR).includes(q.toLocaleLowerCase(TR))));
+  const groups = [];
+  for (const a of items.slice(0, limit)) {
+    const k = dayKey(a.start);
+    if (!groups.length || groups[groups.length - 1].k !== k) groups.push({ k, d: a.start, items: [] });
+    groups[groups.length - 1].items.push(a);
+  }
+  const types = Q.types(true).filter((t) => all.some((a) => a.typeId === t.id));
+  return html`<${Sheet} title="Tüm kayıtlar">
+    <div class="group"><div class="field"><span class="muted"><${Icon} name="search" size=${18} /></span>
+      <input class="in" id="feed-q" style=${{ textAlign: 'left' }} placeholder="Aktivite, mekân veya not ara" value=${q} onInput=${(e) => setQ(e.target.value)} /></div></div>
+    ${types.length > 1 && html`<div class="chips" style=${{ marginTop: '10px' }}>
+      <button class=${'chip' + (!typeFilter ? ' on' : '')} onClick=${() => setTypeFilter('')}>Hepsi</button>
+      ${types.map((t) => html`<button class=${'chip' + (typeFilter === t.id ? ' on' : '')} onClick=${() => setTypeFilter(typeFilter === t.id ? '' : t.id)}>${t.emoji} ${t.name}</button>`)}
+    </div>`}
+    ${groups.map((g) => html`<div class="section-h">${F.dayTitle(g.d)}</div><div class="group">${g.items.map((a) => html`<${ActivityRow} a=${a} />`)}</div>`)}
+    ${items.length > limit && html`<div style=${{ marginTop: '14px' }}><button class="btn block" onClick=${() => setLimit(limit + 100)}>Daha eski kayıtlar</button></div>`}
+    ${items.length === 0 && html`<${Empty} title=${all.length ? 'Eşleşen kayıt yok' : 'Henüz kayıt yok'}>${all.length ? 'Aramayı veya filtreyi değiştir.' : 'Alttaki + ile ilk aktiviteni ekle.'}<//>`}
+  <//>`;
+}
+
+function distKm(a, b) {
+  const R = 6371, rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+const kmText = (km) => (km < 1 ? `${Math.round(km * 1000)} m` : `${F.num(Math.round(km * 10) / 10)} km`);
+
+/** Bir günün kayıtlarını Google Maps zaman çizelgesi gibi duraklara böler: aynı mekândaki ardışık aktiviteler tek durak. */
+function dayTimeline(key) {
+  const acts = Q.activities().filter((a) => dayKey(a.start) === key).sort((a, b) => a.start - b.start);
+  const items = [];
+  for (const a of acts) {
+    const t = Store.get('types', a.typeId);
+    // Ulaşım kaydı: kalkış ve varış yerleri durak olur, aradaki çizgi aracın rengini alır.
+    if (t && t.transport) {
+      const v = a.values || {}, from = Store.get('places', v.from), to = Store.get('places', v.to);
+      if (!from && !to) { items.push({ place: null, acts: [a], start: a.start, end: a.end || a.start }); continue; }
+      const last = items[items.length - 1];
+      if (from && !(last && last.place && last.place.id === from.id)) items.push({ place: from, acts: [], start: a.start, end: a.start });
+      if (to) items.push({ place: to, acts: [], start: a.end || a.start, end: a.end || a.start, via: a });
+      continue;
+    }
+    const p = Store.get('places', a.placeId);
+    const last = items[items.length - 1];
+    if (p && last && last.place && last.place.id === p.id) { last.acts.push(a); last.end = Math.max(last.end, a.end || a.start); continue; }
+    items.push({ place: p, acts: [a], start: a.start, end: a.end || a.start });
+  }
+  let n = 0, prev = null, km = 0;
+  for (const it of items) {
+    if (!it.place) continue;
+    it.no = ++n;
+    if (prev) {
+      it.fromPrev = distKm(prev.place, it.place);
+      const vk = it.via && it.via.values && it.via.values.km;
+      km += typeof vk === 'number' ? vk : it.fromPrev;
+      it.gap = Math.max(0, (it.via ? it.via.start : it.start) - prev.end);
+    }
+    prev = it;
+  }
+  const spent = acts.reduce((s, a) => s + (a.cost && !a.cost.income ? a.cost.amount : 0), 0);
+  return { acts, items, stops: items.filter((i) => i.place), km, spent };
+}
+
+function MapFilters({ filter, onChange }) {
+  useStore();
+  const [f, setF] = useState(filter);
+  const up = (p) => { const n = { ...f, ...p }; setF(n); onChange(n); };
+  const toggle = (id) => up({ types: f.types.includes(id) ? f.types.filter((x) => x !== id) : [...f.types, id] });
+  return html`<${Sheet} title="Harita filtreleri" right=${html`<button class="linkbtn" onClick=${() => Nav.pop()}>Tamam</button>`}>
+    <div class="section-h">Tarih</div>
+    <div class="chips" style=${{ flexWrap: 'wrap' }}>${RANGES.map(([k, l]) => html`<button class=${'chip' + (f.range === k ? ' on' : '')} onClick=${() => up({ range: k })}>${l}</button>`)}</div>
+    <div class="section-h">Harcama</div>
+    <${Seg} value=${f.spend} options=${[['all', 'Hepsi'], ['paid', 'Harcamalı'], ['free', 'Ücretsiz']]} onChange=${(v) => up({ spend: v })} />
+    <div class="section-h">Türler <span class="right muted">Seçim yoksa hepsi</span></div>
+    <div class="group">${Q.types(true).map((t) => html`<button class="row tap" onClick=${() => toggle(t.id)}>
+      <${Badge} emoji=${t.emoji} color=${t.color} size="sm" /><div class="main">${t.name}</div>${f.types.includes(t.id) && html`<span style=${{ color: 'var(--accent)', fontWeight: 800 }}>✓</span>`}</button>`)}</div>
+    <div style=${{ marginTop: '16px' }}><button class="btn block" onClick=${() => up({ types: [], range: 'all', spend: 'all' })}>Filtreleri sıfırla</button></div>
+  <//>`;
+}

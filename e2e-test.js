@@ -1,0 +1,76 @@
+const { chromium } = require('playwright');
+const fs = require('fs');
+(async () => {
+  const W = __dirname + '/';
+  const body = fs.readFileSync(W + 'dist/lifezone.html', 'utf8');
+  const page_html = `<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>${body}</body></html>`;
+  const b = await chromium.launch();
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: process.argv[2] || 'light' });
+  const page = await ctx.newPage();
+  const errs = [];
+  page.on('pageerror', (e) => errs.push('PAGEERR ' + e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errs.push('CONSOLE ' + m.text()); });
+  await page.route('**/*', (route) => {
+    const u = route.request().url();
+    const map = { 'standalone.umd.js': 'vendor/preact-htm.umd.js', 'leaflet/1.9.4/leaflet.js': 'vendor/leaflet.js', 'leaflet.markercluster.js': 'vendor/leaflet.markercluster.js' };
+    for (const [k, v] of Object.entries(map)) if (u.includes(k)) return route.fulfill({ body: fs.readFileSync(W + v), contentType: 'application/javascript' });
+    if (u.startsWith('http://app.test')) return route.fulfill({ body: page_html, contentType: 'text/html' });
+    return route.abort();
+  });
+  await page.goto('http://app.test/');
+  await page.waitForTimeout(800);
+  const shot = async (n) => { await page.waitForTimeout(350); await page.screenshot({ path: n + '.png' }); };
+  await shot('01-feed');
+  // Add flow
+  await page.click('button[aria-label="Aktivite ekle"]');
+  await shot('02-add');
+  await page.click('.tcell:has-text("Futbol")');
+  await page.fill('#act-amount', '150');
+  await page.click('.chip:has-text("1 sa 30 dk")');
+  await page.fill('#f-goals', '3');
+  await page.click('.stars button >> nth=3');
+  await page.click('.row:has-text("Yer seç")');
+  await page.click('text=Yeni mekân ekle');
+  await page.fill('#pl-name', 'Yıldız Halısaha');
+  await page.fill('#pl-paste', 'https://www.google.com/maps/place/x/@41.0436,29.0089,17z');
+  await shot('03-place-editor');
+  await page.click('.sheet >> nth=-1 >> .btn.primary');
+  await shot('04-editor');
+  await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")');
+  await shot('05-feed-after');
+  // repeat with second
+  await page.click('button[aria-label="Aktivite ekle"]');
+  await page.click('.tcell:has-text("Futbol")');
+  await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")');
+  // coffee different place
+  await page.click('button[aria-label="Aktivite ekle"]');
+  await page.click('.tcell:has-text("Kahve")');
+  await page.fill('#act-amount', '95,5');
+  await page.click('.row:has-text("Yer seç")');
+  await page.click('text=Yeni mekân ekle');
+  await page.fill('#pl-name', 'Kadıköy Kahve');
+  await page.fill('#pl-paste', '40.9903, 29.0275');
+  await page.click('.sheet >> nth=-1 >> .btn.primary');
+  await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")');
+  // habit
+  await shot('06-feed-habits');
+  await page.click('.tab:has-text("Akış")'); await page.click('#to-cal').catch(() => {}); await shot('07-cal');
+  await page.click('.tab:has-text("Akış")'); await page.click('#to-map'); await page.waitForTimeout(600); await shot('08-map');
+  console.log('PANES', await page.evaluate(() => [...document.querySelectorAll('.leaflet-pane')].map(p => p.className + ':' + p.children.length).join(' ')));
+  await page.click('.tlstop >> nth=1'); await shot('08b-focus');
+  await page.click('text=Tüm mekânlar'); await page.waitForTimeout(500); await shot('08c-places');
+  await page.locator('.pin').first().click({ force: true }); await shot('09-place');
+  await page.click('.sheet >> nth=-1 >> .linkbtn:has-text("Kapat")');
+  await page.click('.tab:has-text("Gelir-gider")'); await shot('10-money');
+  await page.click('text=+ Gelir'); await page.fill('#m-amount', '45000'); await page.fill('#m-note', 'Ekim maaşı');
+  await page.click('.sheet >> nth=-1 >> .btn.primary'); await shot('11-money2');
+  await page.click('.tab:has-text("Arşiv")'); await shot('12-stats');
+  await page.click('.tab:has-text("Ayarlar")');
+  await page.click('.title:text-is("Türler")'); await page.waitForTimeout(500); await page.click('.row:has-text("Kitap okuma")'); await shot('13-type');
+  await page.click('text=+ Alan ekle'); await page.click('.chip:has-text("Seçim listesi")'); await shot('14-field');
+  await page.click('.sheet >> nth=-1 >> .btn.primary'); await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")');
+  await page.click('.sheet >> nth=-1 >> .linkbtn:has-text("Geri")');
+  await page.click('.tab:has-text("Akış")'); await page.click('#to-cal').catch(() => {}); await page.click('.tl-item >> nth=0'); await shot('16-detail');
+  console.log(errs.join('\n') || 'no errors');
+  await b.close();
+})();

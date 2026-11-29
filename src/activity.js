@@ -1,0 +1,384 @@
+/* Aktivite ekleme akışı, düzenleyici ve ayrıntı sayfası. */
+
+function AddFlow({ placeId, day }) {
+  // Geçmiş/ileri bir gün seçiliyse kayıt o güne, şimdiki saatle açılır.
+  const startAt = day && day !== dayKey(new Date()) ? (() => { const d = new Date(day + 'T00:00:00'), n = new Date(); d.setHours(n.getHours(), n.getMinutes(), 0, 0); return d.getTime(); })() : null;
+  useStore();
+  const live = (id) => { const t = Store.get('types', id); return t && !t.archived && t.mode !== 'item' ? t : null; };
+  // Sabit sıra: önce hazır liste, sonra listede olmayan diğer türler.
+  const main = ADD_ORDER.map(([id, o]) => [live(id), o || {}]).filter((x) => x[0]);
+  const inMain = new Set(ADD_ORDER.map((x) => x[0]));
+  const rest = Q.types().filter((t) => !inMain.has(t.id));
+  const itemTypes = Q.itemTypes();
+  // Ziyaret: geçmiş ziyaretleri arka arkaya eklemek için ayrı hızlı ekran.
+  const cell = (t, o = {}) => html`<button class="tcell" onClick=${() => t.visit ? Nav.push(VisitEditor, { placeId, day, closeAll: true }) : Nav.push(ActivityEditor, { typeId: t.id, placeId, startAt, closeAll: true, initValues: o.init, presetDur: o.dur })}>
+    <${Badge} emoji=${o.emoji || t.emoji} color=${t.color} size="lg" /><span>${o.label || t.name}</span>
+    ${t.usesDuration && (o.dur || t.defaultDur) ? html`<small class="muted num">${F.dur(o.dur || t.defaultDur)}</small>` : ''}</button>`;
+  return html`<${Sheet} title="Ne yaptın?">
+    <div class="section-h">Aktiviteler <span class="right muted">varsayılan süreleriyle</span></div>
+    <div class="tgrid">${main.map(([t, o]) => cell(t, o))}</div>
+    ${rest.length > 0 && html`<div class="section-h">Diğer</div><div class="tgrid">${rest.map((t) => cell(t))}</div>`}
+    <p class="note">Süre, kayıt açılınca "az önce bitti" diye dolu gelir; istersen değiştirirsin. İleri bir tarih seçersen kayıt <b>planlı</b> olur.</p>
+    ${itemTypes.length > 0 && html`<div class="section-h">Satın aldım / arşive ekle <span class="right muted">saklananlar</span></div>
+    <div class="tgrid">${itemTypes.map((t) => html`<button class="tcell" onClick=${() => Nav.push(ItemEditor, { typeId: t.id, closeAll: true })}>
+      <${Badge} emoji=${t.emoji} color=${t.color} size="lg" /><span>${t.name}</span></button>`)}
+    </div>
+    <p class="note">Kitap, dergi, oyun gibi saklananlar buradan girilir; ücreti Gelir-gider'e yazılır. Market, temizlik gibi tüketilenler için yukarıdaki <b>Alışveriş</b>'i kullan.</p>`}
+    <div style=${{ marginTop: '14px', textAlign: 'center' }}>
+      <button class="linkbtn" onClick=${() => Nav.push(TypesScreen)}>Türleri düzenle veya yeni tür ekle</button>
+    </div>
+  <//>`;
+}
+
+const QUICK = [['30 dk', 30], ['1 sa', 60], ['1,5 sa', 90], ['2 sa', 120], ['3 sa', 180], ['8 sa', 480]];
+
+/** Bu türde, bu seçimle (ör. Berberde) en son kullanılan yer. */
+function lastPlaceFor(typeId, fid, v) {
+  const a = Store.list('activities').filter((x) => x.typeId === typeId && x.placeId && x.values && x.values[fid] === v && Store.get('places', x.placeId)).sort((p, q) => q.start - p.start)[0];
+  return a ? a.placeId : null;
+}
+
+/** Okuma kaydında seçili kitabın ilerlemesi: önceki okumalar + bu kayıttaki sayfa. */
+function ReadProgress({ itemId, add, exceptId }) {
+  const it = Store.get('items', itemId);
+  if (!it) return null;
+  const pr = Q.progress(it, exceptId), plus = typeof add === 'number' ? add : 0;
+  if (!pr.total) return html`<p class="note">Kitabın sayfa sayısını girersen yüzde kaçını bitirdiğin görünür.</p>`;
+  const read = pr.read + plus, pct = Math.min(100, Math.round((read / pr.total) * 100)), left = Math.max(0, pr.total - read);
+  return html`<div class="group progress-card" style=${{ marginTop: '10px' }}><div class="field" style=${{ display: 'block' }}>
+    <div style=${{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}><span class="lbl">${it.title}</span><b class="num">%${pct}</b></div>
+    <div class="wear"><i class=${pct >= 100 ? 'over done' : ''} style=${{ width: pct + '%' }}></i></div>
+    <div class="small muted num" style=${{ marginTop: '6px' }}>${F.num(read)} / ${F.num(pr.total)} sayfa${plus ? ` (bu okumayla +${F.num(plus)})` : ''}${pct >= 100 ? ' · kaydedince kitap “Bitti” olur' : ` · ${F.num(left)} sayfa kaldı`}</div>
+  </div></div>`;
+}
+
+/** Dizi seçilince sıradaki bölüm, 1 bölüm ve son kullanılan platform gelir. */
+function nextEpValues(type, values, exceptId) {
+  const it = Store.get('items', values[type.episodes[0]]);
+  if (!it) return values;
+  const pr = Q.series(it, exceptId), v = { ...values };
+  const nx = pr.next || pr.last || { s: pr.flat ? 0 : 1, e: 1 };
+  if (!pr.flat) v.season = nx.s || 1; else delete v.season;
+  v.episode = nx.e; v.count = 1;
+  const lastW = Q.itemUses(it.id).filter((a) => a.id !== exceptId && a.values && a.values.platform).sort((a, b) => b.start - a.start)[0];
+  v.platform = (lastW && lastW.values.platform) || (it.values && it.values.platform) || v.platform;
+  return v;
+}
+
+/** Dizi izleme kaydında: hangi bölüm, sezonun ve dizinin yüzde kaçı bitti. */
+function EpisodeProgress({ type, values, exceptId, start }) {
+  const it = Store.get('items', values[type.episodes[0]]);
+  if (!it || typeof values.episode !== 'number') return null;
+  const draft = { id: '_draft', typeId: type.id, start: start || Date.now(), values };
+  const before = Q.series(it, exceptId), after = Q.series(it, exceptId, draft);
+  const keys = epKeys(draft, it), again = keys.filter((k) => before.seen.has(k));
+  const s = after.flat ? 0 : values.season || 1, sx = after.seasons.find((x) => x.n === s);
+  const bar = (label, pct, sub) => html`<div class="field" style=${{ display: 'block' }}>
+    <div style=${{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}><span class="lbl">${label}</span><b class="num">${pct === null ? '' : '%' + pct}</b></div>
+    ${pct !== null && html`<div class="wear"><i class=${pct >= 100 ? 'done' : ''} style=${{ width: pct + '%' }}></i></div>`}
+    <div class="small muted num" style=${{ marginTop: '6px' }}>${sub}</div></div>`;
+  return html`<div class="group progress-card" id="ep-progress" style=${{ marginTop: '10px' }}>
+    <div class="field"><span class="lbl">${it.title}</span><b>${epLabel(s, values.episode, keys.length)}</b></div>
+    ${!after.flat && sx && bar(s + '. sezon', sx.pct, sx.total ? `${sx.watched} / ${sx.total} bölüm` : 'Sezonun bölüm sayısını dizinin sayfasından girersen yüzdesi görünür.')}
+    ${bar(after.flat ? 'Dizi' : 'Tüm dizi', after.pct, after.total ? `${after.watched} / ${after.total} bölüm${after.pct >= 100 && it.status !== 'done' ? ' · kaydedince dizi “Bitti” olur' : ''}` : 'Bölüm sayılarını girersen dizinin yüzde kaçını bitirdiğin görünür.')}
+    ${again.length > 0 && html`<div class="field small muted">↺ Bu bölümü daha önce izledin (${F.shortDate(before.seen.get(again[0]).start)}). Tekrar izleme olarak kaydedilir.</div>`}
+  </div>`;
+}
+
+function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues, startAt, presetDur }) {
+  useStore();
+  const type = Store.get('types', typeId);
+  const existing = Store.get('activities', id);
+  const [s, setS] = useState(() => {
+    const src = existing || Store.get('activities', templateId);
+    const now = startAt || Date.now();
+    if (existing) return { ...existing, values: { ...(existing.values || {}) }, cost: existing.cost ? { ...existing.cost, catId: M.resolve(existing.cost, !!existing.cost.income) } : null, ticket: existing.ticket ? { ...existing.ticket } : null, hasEnd: !!existing.end };
+    const base = { typeId, title: '', start: now, end: null, hasEnd: false, values: { ...(initValues || {}) }, note: '', placeId: placeId || null, cost: null, ticket: null };
+    // Süreyle girilen türlerde (uyku) yeni kayıt "şimdi bitti" varsayılır.
+    if (type && type.durationInput && (presetDur || type.defaultDur) && !src) Object.assign(base, { start: now - (presetDur || type.defaultDur) * 60000, end: now, hasEnd: true });
+    if (src) {
+      const d = src.end ? src.end - src.start : 0;
+      // Tekrar: aynı süreyle, şimdi bitmiş gibi.
+      Object.assign(base, { title: src.title || '', values: { ...(src.values || {}) }, placeId: placeId || src.placeId || null, cost: src.cost ? { ...src.cost } : null });
+      if (d > 0) Object.assign(base, { start: now - d, end: now, hasEnd: true });
+    }
+    // Arşivden seçilen alanlar (fırça, başlık, okunan kitap) son kayıttan gelir; öğe bittiyse gelmez.
+    if (type) for (const f of type.fields || []) if (f.kind === 'item' && !base.values[f.id]) {
+      const last = Store.list('activities').filter((a) => a.typeId === typeId && a.values && a.values[f.id]).sort((a, b) => b.start - a.start)[0];
+      const it = last && Store.get('items', last.values[f.id]);
+      if (it && it.status !== 'done') base.values[f.id] = it.id;
+    }
+    if (type && type.episodes && base.values[type.episodes[0]] && (typeof base.values.episode !== 'number' || src)) base.values = nextEpValues(type, base.values);
+    // Hep aynı yerde, aynı ücretle yapılanlar (halısaha): yer ve ücret son kayıttan gelir.
+    if (type && type.repeatLast && !src) {
+      const last = Store.list('activities').filter((a) => a.typeId === typeId && !Q.planned(a)).sort((a, b) => b.start - a.start)[0];
+      if (last) {
+        if (!base.placeId && last.placeId && Store.get('places', last.placeId)) base.placeId = last.placeId;
+        if (last.cost && last.cost.amount > 0) base.cost = { amount: last.cost.amount, income: !!last.cost.income, catId: last.cost.catId || M.typeCat(type), accountId: last.cost.accountId || lastAccount() };
+      }
+    }
+    if (type && type.transport && !src && !base.values.from) {
+      const prev = Store.list('activities').filter((a) => !a.approx && a.start <= base.start && (a.placeId || (a.values && a.values.to))).sort((a, b) => b.start - a.start)[0];
+      const pid = prev && (prev.values && prev.values.to && Store.get('types', prev.typeId)?.transport ? prev.values.to : prev.placeId);
+      if (pid && Store.get('places', pid)) base.values.from = pid;
+    }
+    // Kalıcı alanlar (boy): son girilen değer kendiliğinden gelir.
+    if (type && type.sticky && !src) for (const k of type.sticky) if (base.values[k] == null) {
+      const last = Store.list('activities').filter((a) => a.typeId === typeId && a.values && a.values[k] != null).sort((a, b) => b.start - a.start)[0];
+      if (last) base.values[k] = last.values[k];
+    }
+    if (type && type.defaultVals && !src) for (const [k, v] of Object.entries(type.defaultVals)) if (base.values[k] == null) base.values[k] = v;
+    if (type && type.placeBy && !src) {
+      const last = Store.list('activities').filter((a) => a.typeId === typeId && a.values && a.values[type.placeBy]).sort((a, b) => b.start - a.start)[0];
+      if (last && !base.values[type.placeBy]) base.values[type.placeBy] = last.values[type.placeBy];
+      if (!base.placeId && base.values[type.placeBy]) base.placeId = lastPlaceFor(typeId, type.placeBy, base.values[type.placeBy]);
+    }
+    // Tiyatro: satın alma yeri ve tarihi her zaman sorulur; tarih, gösteri geçmişteyse gösteri günü.
+    if (type && type.ticketAlways && !base.ticket) base.ticket = { boughtAt: Math.min(Date.now(), base.start), seller: '', seat: '', code: '' };
+    if (!base.cost && type && type.usesCost) base.cost = { amount: null, income: false, catId: M.typeCat(type), accountId: lastAccount() };
+    if (base.cost && !base.cost.catId) base.cost.catId = M.resolve(base.cost, !!base.cost.income);
+    return base;
+  });
+  if (!type) return html`<${Sheet} title="Aktivite"><${Empty} title="Tür bulunamadı">Bu tür silinmiş olabilir.<//><//>`;
+  const up = (patch) => setS((x) => ({ ...x, ...patch }));
+  const setVal = (fid, v) => setS((x) => {
+    const n = { ...x, values: { ...x.values, [fid]: v } };
+    // Evde/Berberde gibi seçim değişince yer, o seçimle son kullanılan yerden gelir.
+    if (type.placeBy === fid && !existing) n.placeId = lastPlaceFor(typeId, fid, v);
+    // Branşa göre gider kategorisi (futbol → Futbol Maç Bileti).
+    if (type.catBy && fid === type.catBy[0] && x.cost && !x.cost.income) n.cost = { ...x.cost, catId: M.byPath(false, type.catBy[1][v] || type.catBy[2]) || x.cost.catId };
+    // Film: sinemada ücret "Sinema Bileti", evde/platformda "Eğlence".
+    if (type.ticketIf && fid === type.ticketIf[0] && x.cost && !x.cost.income) n.cost = { ...x.cost, catId: v === type.ticketIf[1] ? M.typeCat(type) : M.byPath(false, ['Eğlence']) || x.cost.catId };
+    if (type.episodes && fid === type.episodes[0] && v) n.values = nextEpValues(type, n.values, existing && existing.id);
+    // Art arda birkaç bölüm: süre bölüm sayısıyla orantılı büyür.
+    if (type.episodes && fid === type.episodes[3] && x.hasEnd && x.end > x.start && v > 0) {
+      const prev = x.values[fid] > 0 ? x.values[fid] : 1;
+      n.end = x.start + Math.round((x.end - x.start) / prev / 60000) * v * 60000;
+    }
+    return n;
+  });
+  const setCost = (patch) => setS((x) => ({ ...x, cost: { ...(x.cost || { amount: null, income: false, catId: M.typeCat(type), accountId: lastAccount() }), ...patch } }));
+  const setTicket = (patch) => setS((x) => ({ ...x, ticket: { ...(x.ticket || { boughtAt: Date.now(), seller: '', seat: '', code: '' }), ...patch } }));
+  const place = Store.get('places', s.placeId);
+  // Sıralı numaralanan dizide sezon sorulmaz.
+  const epItem = type.episodes && Store.get('items', s.values[type.episodes[0]]);
+  const shownFields = (type.fields || []).filter((f) => !(type.episodes && f.id === type.episodes[1] && isFlat(epItem)) && fieldShown(f, s.values));
+  const isPlanned = s.start > Date.now() + 60000;
+  // Ücret bazı türlerde bir seçime bağlı (ör. tıraşta sadece "Berberde").
+  const showCost = type.usesCost && (!type.costIf || s.values[type.costIf[0]] === type.costIf[1]);
+  // Film: yer ve bilet yalnızca "Sinema" seçilince.
+  const showPlace = type.usesPlace && (!type.placeIf || s.values[type.placeIf[0]] === type.placeIf[1]);
+  const showTicket = type.usesTicket && (!type.ticketIf || s.values[type.ticketIf[0]] === type.ticketIf[1]) && (!type.ticketUnless || s.values[type.ticketUnless[0]] !== type.ticketUnless[1]);
+  // Bitiş saati seçilirse süre ondan hesaplanır (başlangıçtan önceyse ertesi gün sayılır).
+  const setEndTime = (hm) => {
+    if (!/^\d\d:\d\d$/.test(hm)) return;
+    setS((x) => {
+      const d = new Date(x.start); const [h, m] = hm.split(':').map(Number); d.setHours(h, m, 0, 0);
+      let e = d.getTime(); if (e <= x.start) e += 86400000;
+      return { ...x, hasEnd: true, end: e };
+    });
+  };
+  // Süre modunda başlangıç değişince süre korunur, bitiş kayar.
+  const setStart = (t) => setS((x) => (type.durationInput && x.hasEnd && x.end > x.start ? { ...x, start: t, end: t + (x.end - x.start) } : { ...x, start: t }));
+
+  function save() {
+    const values = {};
+    for (const [k, v] of Object.entries(s.values)) if (v !== null && v !== undefined && v !== '' && !((type.fields || []).some((f) => f.id === k && !fieldShown(f, s.values)))) values[k] = v;
+    const rec = {
+      id: existing ? existing.id : undefined,
+      typeId, title: (s.title || '').trim(), start: s.start,
+      end: type.usesDuration && s.hasEnd && s.end > s.start ? s.end : null, // süre modunda end = start + süre
+      values, note: s.note || '',
+      placeId: showPlace ? s.placeId || null : null,
+      cost: showCost && s.cost && s.cost.amount > 0 ? { amount: s.cost.amount, income: !!s.cost.income, catId: s.cost.catId || M.other(!!s.cost.income), category: M.path(s.cost.catId), accountId: s.cost.accountId || null } : null,
+      ticket: showTicket && s.ticket ? { boughtAt: s.ticket.boughtAt || Date.now(), seller: (s.ticket.seller || '').trim(), seat: (s.ticket.seat || '').trim(), code: (s.ticket.code || '').trim() } : null,
+      createdAt: existing ? existing.createdAt || Date.now() : Date.now(),
+    };
+    Store.save('activities', rec);
+    if (rec.cost && rec.cost.accountId) touchAccount(rec.cost.accountId);
+    // Arşivden seçilen öğe "Sırada" ise artık "Devam ediyor" olur.
+    if (!Q.planned(rec)) for (const f of type.fields || []) {
+      const it = f.kind === 'item' && Store.get('items', values[f.id]);
+      if (it && (it.status || 'queue') === 'queue') Store.save('items', { ...it, status: 'active', startedAt: it.startedAt || rec.start });
+      // Değiştirilen şeylerde (diş fırçası, başlık) yenisi seçilince eskisi "Bitti" olur.
+      const it2 = it && Store.get('types', it.typeId);
+      if (it2 && (it2.replaceDays || it2.single)) for (const o of Store.list('items')) if (o.typeId === it.typeId && o.id !== it.id && o.status === 'active') Store.save('items', { ...o, status: 'done', finishedAt: rec.start });
+    }
+    // Kitap: okunan sayfalar sayfa sayısına ulaşınca kitap "Bitti" olur.
+    if (type.progress && !Q.planned(rec)) {
+      const it = Store.get('items', values[type.progress[0]]);
+      if (it && it.status !== 'done') {
+        const pr = Q.progress(it);
+        if (pr.pct === 100) { Store.save('items', { ...it, status: 'done', finishedAt: rec.end || rec.start }); setTimeout(() => toast(`“${it.title}” bitti 🎉`), 400); }
+      }
+    }
+    // Dizi: bütün bölümler izlenince "Bitti"; yeni sezon eklenip izlenmeye devam edilirse yeniden "Devam ediyor".
+    if (type.episodes && !Q.planned(rec)) {
+      const it = Store.get('items', values[type.episodes[0]]);
+      if (it) {
+        const pr = Q.series(it);
+        if (pr.pct === 100 && it.status !== 'done') { Store.save('items', { ...it, status: 'done', finishedAt: rec.end || rec.start }); setTimeout(() => toast(`“${it.title}” bitti 🎉`), 400); }
+        else if (pr.pct !== null && pr.pct < 100 && it.status === 'done') Store.save('items', { ...it, status: 'active', finishedAt: null });
+      }
+    }
+    Store.save('types', { ...type, lastUsed: Date.now() });
+    if (rec.placeId && place) Store.save('places', { ...place, lastUsed: Date.now() });
+    toast(existing ? 'Güncellendi' : rec.start > Date.now() + 60000 ? 'Planlandı' : 'Kaydedildi');
+    if (closeAll) Nav.popAll(); else Nav.pop();
+  }
+
+  return html`<${Sheet} title=${existing ? 'Düzenle' : type.name} left=${closeAll ? html`<${Back} />` : undefined}
+      right=${html`<button class="linkbtn" onClick=${save}>Kaydet</button>`}>
+    <div class="hero" style=${{ marginBottom: '12px' }}>
+      <${Badge} emoji=${type.emoji} color=${type.color} size="lg" />
+      <input class="in" id="act-title" style=${{ textAlign: 'left', fontSize: '19px', fontWeight: 700 }} placeholder=${type.name + ' (başlık isteğe bağlı)'}
+        value=${s.title} onInput=${(e) => up({ title: e.target.value })} />
+    </div>
+
+    <div class="section-h">Zaman</div>
+    <div class="group">
+      <div class="field"><label for="act-start">Başlangıç</label><div class="ctl">
+        <input class="in" id="act-start" type="datetime-local" value=${toLocalInput(s.start)} onInput=${(e) => setStart(fromLocalInput(e.target.value))} onChange=${(e) => setStart(fromLocalInput(e.target.value))} /></div></div>
+      ${type.usesDuration && type.durationInput && html`
+        <div class="field"><label>Süre</label><div class="ctl"><${DurationInput} id="act-dur" value=${s.hasEnd && s.end > s.start ? Math.round((s.end - s.start) / 60000) : null}
+          onChange=${(m) => up(m ? { hasEnd: true, end: s.start + m * 60000 } : { hasEnd: false, end: null })} /></div></div>
+        <div class="field"><div class="chips">${(type.quick || QUICK.map((q) => q[1])).map((m) => html`<button class=${'chip' + (s.hasEnd && s.end - s.start === m * 60000 ? ' on' : '')} onClick=${() => up({ hasEnd: true, end: s.start + m * 60000 })}>${F.dur(m)}</button>`)}</div></div>
+        <div class="field"><label for="act-endtime">Bitiş</label><div class="ctl">
+          ${s.hasEnd && s.end > s.start && dayKey(s.end) !== dayKey(s.start) && html`<span class="muted small" id="act-endtxt">ertesi gün</span>`}
+          <input class="in" id="act-endtime" type="time" style=${{ width: 'auto' }} value=${s.hasEnd && s.end > s.start ? F.time(s.end) : ''} onChange=${(e) => setEndTime(e.target.value)} /></div></div>`}
+      ${type.usesDuration && !type.durationInput && html`
+        <div class="field"><label for="act-hasend">Bitiş saati</label><div class="ctl">
+          <input id="act-hasend" type="checkbox" checked=${s.hasEnd} onChange=${(e) => up({ hasEnd: e.target.checked, end: s.end || s.start + 3600000 })} /></div></div>
+        ${s.hasEnd && html`<div class="field"><label for="act-end">Bitiş</label><div class="ctl">
+          <input class="in" id="act-end" type="datetime-local" value=${toLocalInput(s.end || s.start)} onInput=${(e) => up({ end: fromLocalInput(e.target.value) })} onChange=${(e) => up({ end: fromLocalInput(e.target.value) })} /></div></div>`}
+        ${s.hasEnd && s.end > s.start && html`<div class="field"><span class="lbl">Süre</span><div class="ctl num">${F.dur((s.end - s.start) / 60000)}</div></div>`}
+        <div class="field"><div class="chips">${QUICK.map(([l, m]) => html`<button class="chip" onClick=${() => up({ hasEnd: true, end: s.start + m * 60000 })}>${l}</button>`)}</div></div>`}
+    </div>
+    ${isPlanned && html`<p class="note">📅 İleri bir tarih: bu kayıt <b>planlı</b> olarak "Yaklaşanlar"da durur, zamanı gelince yapılmış sayılır.</p>`}
+
+    ${shownFields.length > 0 && html`
+      <div class="section-h">Bilgiler</div>
+      <div class="group">${shownFields.map((f) => html`<${FieldInput} f=${f} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
+    ${type.episodes && html`<${EpisodeProgress} type=${type} values=${s.values} exceptId=${existing && existing.id} start=${s.start} />`}
+    ${type.measure && bmiOf(s.values.weight, s.values.height) && html`<div class="group" id="bmi-card" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Vücut kitle endeksi</span><div class="ctl"><b class="num">${F.num(bmiOf(s.values.weight, s.values.height))}</b> <span class="muted small">${bmiLabel(bmiOf(s.values.weight, s.values.height))}</span></div></div></div>`}
+    ${type.measure && html`<p class="note">Hangisini ölçtüysen onu doldur, diğerlerini boş bırak. Boy son ölçümden gelir.</p>`}
+    ${type.progress && html`<${ReadProgress} itemId=${s.values[type.progress[0]]} add=${s.values[type.progress[1]]} exceptId=${existing && existing.id} />`}
+
+    ${showCost && html`
+      <div class="section-h">Ücret</div>
+      <div class="group">
+        <div class="field"><label for="act-amount">Tutar</label><div class="ctl">
+          <${NumInput} id="act-amount" value=${s.cost && s.cost.amount} onChange=${(v) => setCost({ amount: v })} /><span class="unit">₺</span></div></div>
+        <div class="field"><${Seg} value=${s.cost && s.cost.income ? 'in' : 'out'} options=${[['out', 'Gider'], ['in', 'Gelir']]}
+          onChange=${(v) => setCost({ income: v === 'in', catId: v === 'in' ? M.other(true) : M.typeCat(type) })} /></div>
+        <div class="field"><label for="act-cat">Kategori</label><div class="ctl">
+          <${CatButton} id="act-cat" income=${!!(s.cost && s.cost.income)} value=${s.cost && s.cost.catId} onChange=${(v) => setCost({ catId: v })} /></div></div>
+        <div class="field"><label for="act-acc">Hesap</label><div class="ctl">
+          <${AccountSelect} id="act-acc" value=${s.cost && s.cost.accountId} onChange=${(v) => setCost({ accountId: v })} /></div></div>
+      </div>`}
+
+    ${showTicket && html`
+      <div class="section-h">${type.ticketAlways ? 'Bilet ve satın alma' : 'Bilet'}</div>
+      <div class="group">
+        ${!type.ticketAlways && html`<div class="field"><label for="act-ticket">Önceden bilet aldım</label><div class="ctl">
+          <input id="act-ticket" type="checkbox" checked=${!!s.ticket} onChange=${(e) => (e.target.checked ? setTicket({}) : up({ ticket: null }))} /></div></div>`}
+        ${s.ticket && html`
+          <div class="field"><label for="tk-date">Satın alma tarihi</label><div class="ctl">
+            <input class="in" id="tk-date" type="datetime-local" value=${toLocalInput(s.ticket.boughtAt)} onInput=${(e) => setTicket({ boughtAt: fromLocalInput(e.target.value) })} onChange=${(e) => setTicket({ boughtAt: fromLocalInput(e.target.value) })} /></div></div>
+          <div class="field"><label for="tk-seller">Satın alma yeri</label><div class="ctl"><input class="in" id="tk-seller" placeholder="Biletix, gişe, uygulama…" value=${s.ticket.seller} onInput=${(e) => setTicket({ seller: e.target.value })} /></div></div>
+          <div class="field"><label for="tk-seat">Koltuk</label><div class="ctl"><input class="in" id="tk-seat" placeholder="ör. F12" value=${s.ticket.seat} onInput=${(e) => setTicket({ seat: e.target.value })} /></div></div>
+          <div class="field"><label for="tk-code">Bilet / PNR no</label><div class="ctl"><input class="in" id="tk-code" value=${s.ticket.code} onInput=${(e) => setTicket({ code: e.target.value })} /></div></div>`}
+      </div>
+      ${s.ticket && type.usesCost && html`<p class="note">Ücret, Para sekmesine bileti aldığın gün yazılır.</p>`}`}
+
+    ${showPlace && html`
+      <div class="section-h">${type.placeLabel || 'Yer'}</div>
+      <div class="group">
+        <button class="row tap" onClick=${() => Nav.push(PlacePicker, { value: s.placeId, onPick: (pid) => up({ placeId: pid }) })}>
+          <span class="badge sm" style=${{ '--c': '#c2413a' }}>📍</span>
+          <div class="main">${place ? html`<div class="title">${place.name}</div><div class="sub">${place.city || ''}</div>` : html`<div class="title">Yer seç</div><div class="sub">Kayıtlı yerlerden seç veya yenisini yaz</div>`}</div>
+          <span class="chev"><${Icon} name="right" size=${18} /></span>
+        </button>
+        ${place && html`<button class="row tap" onClick=${() => up({ placeId: null })}><span class="expense small" style=${{ fontWeight: 600 }}>Mekânı kaldır</span></button>`}
+      </div>`}
+
+    <div class="section-h">Not</div>
+    <div class="group"><div class="field stack"><textarea class="in" id="act-note" placeholder="Not ekle" value=${s.note} onInput=${(e) => up({ note: e.target.value })}></textarea></div></div>
+
+    <div style=${{ marginTop: '20px' }}><button class="btn primary block" onClick=${save}>Kaydet</button></div>
+  <//>`;
+}
+
+function FieldInput({ f, value, onChange }) {
+  const id = 'f-' + f.id;
+  let ctl;
+  switch (f.kind) {
+    case 'date': ctl = html`<input class="in" id=${id} type="date" value=${value ? dayKey(value) : ''} onChange=${(e) => onChange(e.target.value ? new Date(e.target.value + 'T12:00:00').getTime() : null)} />`; break;
+    case 'number': ctl = html`<${NumInput} id=${id} value=${value} onChange=${onChange} />${f.unit && html`<span class="unit">${f.unit}</span>`}`; break;
+    case 'money': ctl = html`<${NumInput} id=${id} value=${value} onChange=${onChange} /><span class="unit">₺</span>`; break;
+    case 'duration': ctl = html`<${DurationInput} value=${value} onChange=${onChange} />`; break;
+    case 'rating': ctl = html`<${Stars} value=${value} onChange=${onChange} />`; break;
+    case 'choice': if (f.seg) { ctl = html`<${Seg} value=${value || ''} options=${(f.options || []).map((o) => [o, o])} onChange=${(v) => onChange(v === value ? null : v)} />`; break; }
+      ctl = html`<select class="in" id=${id} value=${value || ''} onChange=${(e) => onChange(e.target.value || null)}>
+      <option value="">Seçilmedi</option>${(f.options || []).map((o) => html`<option value=${o}>${o}</option>`)}</select>`; break;
+    case 'place': {
+      const p = Store.get('places', value);
+      ctl = html`<button class="linkbtn" id=${id} onClick=${() => Nav.push(PlacePicker, { value, onPick: onChange })}>${p ? p.name : 'Seç'}</button>`; break;
+    }
+    case 'item': {
+      const it = Store.get('items', value);
+      ctl = html`<button class="linkbtn" id=${id} onClick=${() => Nav.push(ItemPicker, { itemTypes: f.itemTypes || [], value, onPick: onChange })}>${it ? it.title || 'Adsız' : 'Arşivden seç'}</button>`; break;
+    }
+    default: ctl = html`<input class="in" id=${id} value=${value || ''} placeholder=${f.name} onInput=${(e) => onChange(e.target.value)} />`;
+  }
+  return html`<div class="field"><label for=${id}>${f.name}</label><div class="ctl">${ctl}</div></div>`;
+}
+
+function ActivityDetail({ id }) {
+  useStore();
+  const a = Store.get('activities', id);
+  if (!a) return html`<${Sheet} title="Aktivite"><${Empty} title="Kayıt bulunamadı">Silinmiş olabilir.<//><//>`;
+  const t = Store.get('types', a.typeId);
+  const place = Store.get('places', a.placeId);
+  const d = Q.duration(a);
+  const fields = ((t && t.fields) || []).map((f) => [f.name, fieldDisplay(f, a.values && a.values[f.id]), f]).filter((x) => x[1]);
+  const del = () => askConfirm('Bu aktivite silinsin mi?', 'Sil', () => {
+    Nav.pop(); Store.remove('activities', id);
+    toast('Silindi');
+  });
+  return html`<${Sheet} title=${t ? t.name : 'Aktivite'} right=${t && html`<button class="linkbtn" onClick=${() => (t.visit || a.approx ? Nav.push(VisitEditor, { id }) : Nav.push(ActivityEditor, { typeId: a.typeId, id }))}>Düzenle</button>`}>
+    <div class="hero"><${Badge} emoji=${t && t.emoji} color=${t && t.color} size="lg" /><div><h2>${Q.title(a)}</h2><div class="muted">${a.approx ? approxLabel(a.approx) : F.dayTitle(a.start)}${Q.planned(a) ? html` · <span class="tag plan">Planlı</span>` : ''}${(() => { // Tekrar izlenen film: kaçıncı izleyiş.
+      const fi = ((t && t.fields) || []).find((f) => f.kind === 'item' && a.values && a.values[f.id]), it = fi && Store.get('items', a.values[fi.id]), it2 = it && Store.get('types', it.typeId);
+      if (!it2 || !it2.useLabel || Q.planned(a)) return '';
+      const uses = Q.itemUses(it.id).filter((x) => !Q.planned(x)), n = uses.length - uses.findIndex((x) => x.id === a.id);
+      return uses.length > 1 && n <= uses.length ? html` · <span class="tag">${n}. izleyiş</span>` : '';
+    })()}</div></div></div>
+    <div class="section-h">Zaman</div>
+    ${a.approx ? html`<div class="group"><div class="field"><span class="lbl">Tarih</span><div class="ctl">${approxLabel(a.approx)}</div></div></div>` : html`<div class="group">
+      <div class="field"><span class="lbl">Başlangıç</span><div class="ctl">${F.dateTime(a.start)}</div></div>
+      ${a.end && html`<div class="field"><span class="lbl">Bitiş</span><div class="ctl">${F.dateTime(a.end)}</div></div>`}
+      ${d && html`<div class="field"><span class="lbl">Süre</span><div class="ctl num">${F.dur(d)}</div></div>`}
+    </div>`}
+    ${fields.length > 0 && html`<div class="section-h">Bilgiler</div><div class="group">${fields.map(([k, v, f]) => f.kind === 'item'
+      ? html`<button class="row tap" onClick=${() => Nav.push(ItemDetail, { id: a.values[f.id] })}><div class="main"><div class="sub">${k}</div><div class="title">${v}</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`
+      : html`<div class="field"><span class="lbl">${k}</span><div class="ctl" style=${{ textAlign: 'right' }}>${v}</div></div>`)}</div>`}
+    ${a.ticket && html`<div class="section-h">Bilet</div><div class="group">
+      <div class="field"><span class="lbl">Satın alındı</span><div class="ctl">${F.dateTime(a.ticket.boughtAt)}</div></div>
+      ${a.ticket.seller && html`<div class="field"><span class="lbl">Satın alma yeri</span><div class="ctl">${a.ticket.seller}</div></div>`}
+      ${a.ticket.seat && html`<div class="field"><span class="lbl">Koltuk</span><div class="ctl">${a.ticket.seat}</div></div>`}
+      ${a.ticket.code && html`<div class="field"><span class="lbl">Bilet / PNR no</span><div class="ctl">${a.ticket.code}</div></div>`}</div>`}
+    ${a.cost && html`<div class="section-h">Ücret</div><div class="group">
+      <div class="field"><span class="lbl">${a.cost.income ? 'Gelir' : 'Gider'}</span><div class=${'ctl num ' + (a.cost.income ? 'income' : 'expense')}>${F.money(a.cost.amount)}</div></div>
+      <div class="field"><span class="lbl">Kategori</span><div class="ctl">${M.path(M.resolve(a.cost, !!a.cost.income))}</div></div>
+      ${a.cost.accountId && Store.get('accounts', a.cost.accountId) && html`<div class="field"><span class="lbl">Hesap</span><div class="ctl">${Store.get('accounts', a.cost.accountId).name}</div></div>`}</div>`}
+    ${place && html`<div class="section-h">Mekân</div>
+      <${MiniMap} lat=${place.lat} lon=${place.lon} emoji=${t && t.emoji} color=${t && t.color} />
+      <div class="group" style=${{ marginTop: '10px' }}><button class="row tap" onClick=${() => Nav.push(PlaceSummary, { id: place.id })}>
+        <div class="main"><div class="title">${place.name}</div><div class="sub">${place.city || ''}</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`}
+    ${a.note && html`<div class="section-h">Not</div><div class="group"><div class="field" style=${{ whiteSpace: 'pre-wrap' }}>${a.note}</div></div>`}
+    <div style=${{ display: 'grid', gap: '10px', marginTop: '22px' }}>
+      ${!(t && t.visit) && html`<button class="btn block" onClick=${() => Nav.push(ActivityEditor, { typeId: a.typeId, templateId: id, closeAll: true })}>Tekrarla (şimdi)</button>`}
+      <button class="btn danger block" onClick=${del}>Aktiviteyi sil</button>
+    </div>
+  <//>`;
+}

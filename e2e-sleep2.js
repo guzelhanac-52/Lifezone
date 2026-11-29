@@ -1,0 +1,46 @@
+const { chromium } = require('playwright'); const fs = require('fs');
+(async () => {
+  const W = __dirname + '/', S = '/tmp/claude-0/sh/';
+  const body = fs.readFileSync(W + 'dist/lifezone.html', 'utf8');
+  const b = await chromium.launch(); const errs = [];
+  let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const now = Date.now(), D = 86400e3, acts = [];
+  for (let i = 1; i < 120; i++) {
+    const day = new Date(now - i * D); day.setHours(0, 0, 0, 0);
+    if (rnd() < 0.15) continue;
+    const st = day.getTime() - 3600e3 * (1 + rnd() * 2), dur = (5.5 + rnd() * 3.5) * 3600e3 * (i === 9 ? 1.6 : 1);
+    if (i % 4 === 0) { const n = day.getTime() + 14.5 * 3600e3; acts.push({ id: 'n' + i, typeId: 'sleep', start: n, end: n + 50 * 60e3 }); }
+    acts.push({ id: 's' + i, typeId: 'sleep', start: st, end: st + dur, values: { quality: 3 } });
+  }
+  const pre = { activities: acts, meta: [{ id: 'seed', v: 3 }], types: [{ id: 'sleep', name: 'Uyku', emoji: '😴', color: '#6366f1', mode: 'activity', usesDuration: true, fields: [{ id: 'quality', name: 'Kalite', kind: 'rating' }], order: 0 }] };
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  await ctx.addInitScript((d) => { if (!sessionStorage.getItem('x')) { localStorage.setItem('lifezone.local.v1', d); sessionStorage.setItem('x', 1); } localStorage.setItem('lifezone.tab', 'timeline'); }, JSON.stringify(pre));
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errs.push('PAGEERR ' + e.message));
+  await page.route('**/*', (route) => { const u = route.request().url();
+    const map = { 'standalone.umd.js': 'vendor/preact-htm.umd.js', 'leaflet/1.9.4/leaflet.js': 'vendor/leaflet.js', 'leaflet.markercluster.js': 'vendor/leaflet.markercluster.js' };
+    for (const [k, v] of Object.entries(map)) if (u.includes(k)) return route.fulfill({ body: fs.readFileSync(W + v), contentType: 'application/javascript' });
+    if (u.startsWith('http://app.test')) return route.fulfill({ body: `<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"></head><body>${body}</body></html>`, contentType: 'text/html' });
+    return route.abort(); });
+  await page.goto('http://app.test/'); await page.waitForTimeout(900);
+  const t = await page.evaluate(() => JSON.parse(localStorage.getItem('lifezone.local.v1')).types.find((x) => x.id === 'sleep'));
+  console.log('migrated sleep:', t.durationInput, t.fields.length);
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Uyku")'); await page.waitForTimeout(200);
+  const d = new Date(); const p = (n) => String(n).padStart(2, '0');
+  await page.fill('#act-start', `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T00:30`);
+  await page.selectOption('#act-dur-h', '7'); await page.selectOption('#act-dur-m', '15');
+  console.log('end shown:', await page.inputValue('#act-endtime'));
+  await page.screenshot({ path: S + 'z1-form.png' });
+  await page.click('.chip:has-text("8 sa")'); console.log('after chip:', await page.inputValue('#act-endtime'));
+  await page.fill('#act-start', `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T23:45`);
+  console.log('after start change:', await page.inputValue('#act-endtime'));
+  await page.fill('#act-start', `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T00:30`);
+  await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(200);
+  await page.screenshot({ path: S + 'z2-timeline.png' });
+  await page.click('.tab:has-text("Arşiv")'); await page.click('.chips.sections .chip:has-text("Uyku")'); await page.waitForTimeout(300);
+  await page.screenshot({ path: S + 'z3-stats.png', fullPage: true }); console.log(await page.evaluate(() => [...document.querySelectorAll('.tile')].map((t) => t.innerText.replace(/\n/g, ' ')).join(' | ')));
+  await page.click('button[aria-label="Önceki ay"]'); await page.waitForTimeout(150);
+  await page.click('.chart rect >> nth=8'); await page.waitForTimeout(150);
+  await page.screenshot({ path: S + 'z4-prev.png' });
+  console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();
+})();

@@ -1,0 +1,56 @@
+const { chromium } = require('playwright'); const fs = require('fs');
+(async () => {
+  const W = __dirname + '/', S = (process.env.SHOTS || '/tmp/shots/');
+  const body = fs.readFileSync(W + 'dist/lifezone.html', 'utf8');
+  const b = await chromium.launch(); const errs = [];
+  const now = Date.now(), D = 86400e3;
+  const items = [], acts = [];
+  acts.push({ id: 'f0', typeId: 'film', start: Date.now() - 20 * 86400e3, end: Date.now() - 20 * 86400e3 + 7200e3, values: { name: 'Eski', platform: 'Sinema' }, placeId: 'p1' });
+  const pre = { items, activities: acts, places: [{ id: 'p1', name: 'Cinemaximum Kanyon', lat: 41.08, lon: 29.01 }] };
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  await ctx.addInitScript((d) => { if (!sessionStorage.getItem('x')) { localStorage.setItem('lifezone.local.v1', d); sessionStorage.setItem('x', 1); } localStorage.setItem('lifezone.tab', 'timeline'); }, JSON.stringify(pre));
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errs.push('PAGEERR ' + e.message));
+  await page.route('**/*', (route) => { const u = route.request().url();
+    const map = { 'standalone.umd.js': 'vendor/preact-htm.umd.js', 'leaflet/1.9.4/leaflet.js': 'vendor/leaflet.js', 'leaflet.markercluster.js': 'vendor/leaflet.markercluster.js' };
+    for (const [k, v] of Object.entries(map)) if (u.includes(k)) return route.fulfill({ body: fs.readFileSync(W + v), contentType: 'application/javascript' });
+    if (u.startsWith('http://app.test')) return route.fulfill({ body: `<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"></head><body>${body}</body></html>`, contentType: 'text/html' });
+    return route.abort(); });
+  await page.goto('http://app.test/'); await page.waitForTimeout(900);
+  const db = () => page.evaluate(() => JSON.parse(localStorage.getItem('lifezone.local.v1')));
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Film izleme")'); await page.waitForTimeout(200);
+  console.log('prefill platform:', await page.inputValue('#f-platform'), '| place shown', await page.locator('text=Yer seç').count() + await page.locator('.section-h:has-text("Yer")').count(), '| dur', await page.inputValue('#act-dur-m'), await page.inputValue('#act-dur-h'));
+  await page.selectOption('#f-platform', 'Netflix'); await page.waitForTimeout(100);
+  console.log('netflix: place', await page.locator('.section-h:has-text("Yer")').count(), '| ticket', await page.locator('.section-h:has-text("Bilet")').count(), '| cat', await page.textContent('#act-cat'));
+  // Film arşivden seçilir: arşivde yoksa aynı yerden yeni film eklenir.
+  await page.click('#f-film'); await page.fill('#ip-q', 'Dune'); await page.click('button:has-text("+ Yeni film")'); await page.waitForTimeout(150);
+  console.log('item editor title:', await page.inputValue('#item-title'), '| release empty:', (await page.inputValue('#f-release')) === '');
+  await page.fill('#f-year', '2021'); await page.fill('#f-release', '2021-10-22');
+  await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(200);
+  console.log('picked film:', await page.textContent('#f-film'));
+  await page.selectOption('#f-platform', 'Netflix');
+  await page.screenshot({ path: S + 'fm1-netflix.png', fullPage: true });
+  await page.selectOption('#f-platform', 'Sinema'); await page.waitForTimeout(100);
+  console.log('sinema: place', await page.locator('.section-h:has-text("Yer")').count(), '| ticket', await page.locator('.section-h:has-text("Bilet")').count(), '| cat', await page.textContent('#act-cat'));
+  await page.fill('#act-amount', '250');
+  await page.screenshot({ path: S + 'fm2-sinema.png', fullPage: true });
+  await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(400);
+  const d1 = await db(), dune = d1.items.find((i) => i.title === 'Dune'), f = d1.activities.find((a) => a.values && a.values.film === dune.id);
+  console.log('saved:', JSON.stringify({ v: f.values, item: [dune.typeId, dune.status, dune.values], place: f.placeId, cost: f.cost && [f.cost.amount, f.cost.category] }));
+  // Eski kayıt ("Eski" adlı) arşive taşındı mı?
+  const old = d1.items.find((i) => i.title === 'Eski'), oa = d1.activities.find((a) => a.id === 'f0');
+  console.log('migrated old:', !!old, oa.values.film === (old && old.id), 'name gone', oa.values.name === undefined, 'platform kept', oa.values.platform);
+  // Aynı filmi tekrar izle: arşiv kartından "Film izleme ekle".
+  await page.getByText('Film izleme: Dune').first().click(); await page.waitForTimeout(250);
+  await page.click('.sheet >> nth=-1 >> .row:has-text("Dune")'); await page.waitForTimeout(250);
+  console.log('card tiles:', (await page.locator('.sheet >> nth=-1 >> .tiles').textContent()).replace(/\s+/g, ' '));
+  await page.click('.sheet >> nth=-1 >> button:has-text("Film izleme ekle")'); await page.waitForTimeout(200);
+  console.log('rewatch prefill:', await page.textContent('#f-film'));
+  await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(400);
+  console.log('card after rewatch:', (await page.locator('.sheet >> nth=-1 >> .tiles').textContent()).replace(/\s+/g, ' '), '| rating row', await page.locator('.sheet >> nth=-1 >> .lbl:has-text("Puanım")').count());
+  await page.screenshot({ path: S + 'fm3-card.png', fullPage: true });
+  await page.click('.sheet >> nth=-1 >> .group .row >> nth=1'); await page.waitForTimeout(250);
+  console.log('nth watch tag:', await page.locator('.sheet >> nth=-1 >> .tag').allTextContents());
+  await page.screenshot({ path: S + 'fm4-detail.png', fullPage: true });
+  console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();
+})();

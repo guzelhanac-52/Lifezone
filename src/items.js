@@ -1,0 +1,324 @@
+/* Arşivim: satın alınıp sonra tekrar tekrar kullanılan şeyler (kitap, dergi, oyun, dizi…). */
+
+const ACQ = [['buy', 'Satın aldım'], ['gift', 'Hediye'], ['free', 'Ücretsiz']];
+const statusesOf = (t) => (t && t.statuses) || ITEM_STATUS;
+const statusLabel = (k, t) => (statusesOf(t).find((x) => x[0] === k) || [null, ''])[1];
+
+function ItemRow({ it, onClick }) {
+  const t = Store.get('types', it.typeId);
+  const uses = Q.itemUses(it.id).length;
+  const rep = t && (t.replaceDays || t.single) && it.status === 'active';
+  const pr = t && t.shelf ? Q.progress(it) : t && t.episodic ? Q.series(it) : null;
+  const sub = [t && t.name, t && t.instant ? t.doneLabel || 'Okundu' : statusLabel(it.status, t), pr && pr.pct !== null && it.status === 'active' ? '%' + pr.pct : null, uses ? uses + ' ' + ((t && t.useLabel) || 'kullanım').toLocaleLowerCase(TR) : null, rep ? 'kullanımda ' + F.age(Q.itemAgeDays(it)) : it.buy && it.buy.date ? F.shortDate(it.buy.date) : null].filter(Boolean).join(' · ');
+  return html`<button class="row tap" onClick=${onClick || (() => Nav.push(ItemDetail, { id: it.id }))}>
+    <${Badge} emoji=${t ? t.emoji : '📦'} color=${t ? t.color : '#475569'} />
+    <div class="main"><div class="title">${it.title || 'Adsız'}</div><div class="sub">${sub}</div></div>
+    ${it.buy && it.buy.amount > 0 && html`<div class="end expense">${F.money(it.buy.amount)}</div>`}
+  </button>`;
+}
+
+/** Arşiv listesi: arama, tür ve durum filtresi. Arşiv ve istatistik ekranının Arşiv bölümünde durur. */
+function ItemsList() {
+  useStore();
+  const [tf, setTf] = useState('');
+  const [sf, setSf] = useState('');
+  const [q, setQ] = useState('');
+  const [view, setView] = useState('shelf');
+  const types = Q.itemTypes(true).filter((t) => Store.list('items').some((i) => i.typeId === t.id));
+  const all = Q.items();
+  const items = all.filter((i) => (!tf || i.typeId === tf) && (!sf || i.status === sf) &&
+    (!q || ((i.title || '') + ' ' + Object.values(i.values || {}).join(' ')).toLocaleLowerCase(TR).includes(q.toLocaleLowerCase(TR))));
+  const spent = items.reduce((s, i) => s + (i.buy && i.buy.amount > 0 ? i.buy.amount : 0), 0);
+  // Sadece kitaplar listeleniyorsa kitaplık (raf) görünümü.
+  const shelfOk = items.length > 0 && items.every((i) => (Store.get('types', i.typeId) || {}).shelf);
+  return html`
+    <div class="group" style=${{ marginTop: '12px' }}><div class="field"><span class="muted"><${Icon} name="search" size=${18} /></span>
+      <input class="in" id="items-q" style=${{ textAlign: 'left' }} placeholder="Kitap, film, dizi, oyun ara" value=${q} onInput=${(e) => setQ(e.target.value)} /></div></div>
+    ${types.length > 1 && html`<div class="chips" style=${{ marginTop: '10px' }}>
+      <button class=${'chip' + (!tf ? ' on' : '')} onClick=${() => setTf('')}>Hepsi</button>
+      ${types.map((t) => html`<button class=${'chip' + (tf === t.id ? ' on' : '')} onClick=${() => setTf(tf === t.id ? '' : t.id)}>${t.emoji} ${t.name}</button>`)}
+    </div>`}
+    <div class="chips" style=${{ marginTop: '8px' }}>
+      ${ITEM_STATUS.map(([k, l]) => html`<button class=${'chip' + (sf === k ? ' on' : '')} onClick=${() => setSf(sf === k ? '' : k)}>${l}</button>`)}
+    </div>
+    ${items.length > 0 && html`<div class="tiles" style=${{ marginTop: '12px' }}>
+      <${Tile} k="Öğe" v=${items.length} />
+      <${Tile} k="Bitti" v=${items.filter((i) => i.status === 'done').length} />
+      <${Tile} k="Harcanan" v=${F.money(spent)} cls=${spent ? 'expense' : ''} />
+    </div>`}
+    ${shelfOk && html`<div style=${{ marginTop: '12px' }}><${Seg} value=${view} options=${[['shelf', '📚 Kitaplık'], ['list', 'Liste']]} onChange=${setView} /></div>`}
+    ${shelfOk && view === 'shelf' ? html`<${Bookshelf} items=${items} />`
+      : items.length > 0
+      ? html`<div class="group" style=${{ marginTop: '12px' }}>${items.map((it) => html`<${ItemRow} it=${it} />`)}</div>`
+      : all.length > 0 ? html`<${Empty} title="Eşleşen öğe yok">Filtreyi veya aramayı değiştir.<//>`
+      : html`<${Empty} title="Arşivin boş">Aldığın kitapları, dergileri, oyunları, izlediğin filmleri ve dizileri buraya ekle. Sonra "Kitap okuma", "Oyun oynama" gibi aktivitelerde listeden seçersin; her öğenin kaç kez kullanıldığı birikir.<//>`}
+    <p class="note">Anında tüketilen alışverişleri (market, kahve…) aktivite olarak ekle. Arşiv, saklanan ve tekrar kullanılan şeyler içindir.</p>
+  `;
+}
+
+/** Kitaplık görünümü: her kitap rafta bir sırt; kalınlığı sayfa sayısından, rengi addan. */
+const SPINE_COLORS = ['#7c2d12', '#1e3a8a', '#14532d', '#581c87', '#831843', '#0f766e', '#92400e', '#334155', '#9f1239', '#3f6212', '#1d4ed8', '#a16207'];
+function spineColor(s) { let h = 0; for (const ch of s || '') h = (h * 31 + ch.charCodeAt(0)) >>> 0; return SPINE_COLORS[h % SPINE_COLORS.length]; }
+function Bookshelf({ items }) {
+  const sorted = [...items].sort((a, b) => (a.status === 'active' ? -1 : 0) - (b.status === 'active' ? -1 : 0) || Q.itemGot(b) - Q.itemGot(a));
+  const rows = [];
+  for (let i = 0; i < sorted.length; i += 9) rows.push(sorted.slice(i, i + 9));
+  return html`<div class="shelf" role="list">${rows.map((row) => html`<div class="shelf-row">${row.map((it) => {
+    const pages = it.values && typeof it.values.pages === 'number' ? it.values.pages : 250;
+    const w = Math.max(26, Math.min(48, 20 + pages / 25)), h = 120 + ((it.title || '').length * 7) % 34;
+    const pr = Q.progress(it), pct = it.status === 'done' ? 100 : pr.pct;
+    const author = it.values && it.values.author;
+    return html`<button role="listitem" class=${'spine' + (it.status === 'queue' ? ' queue' : '')} style=${{ width: w + 'px', height: h + 'px', '--c': spineColor(it.title) }}
+        title=${it.title} aria-label=${it.title + (author ? ', ' + author : '') + ', ' + statusLabel(it.status)} onClick=${() => Nav.push(ItemDetail, { id: it.id })}>
+      <span class="spine-t">${it.title}</span>
+      ${author && html`<span class="spine-a">${author}</span>`}
+      ${it.status === 'done' ? html`<i class="spine-done">✓</i>` : pct ? html`<i class="spine-bar" style=${{ height: pct + '%' }}></i>` : ''}
+    </button>`;
+  })}</div>`)}
+  <div class="shelf-key small muted">✓ okundu · sarı çizgi okunan kısım · soluk = sırada</div></div>`;
+}
+
+/** Değiştirme zamanı gelen öğeler için uyarı (ör. 6 ayı dolduran diş fırçası). */
+function WearWarn() {
+  useStore();
+  const worn = Q.wornItems();
+  if (!worn.length) return null;
+  return html`${worn.map((it) => {
+    const t = Store.get('types', it.typeId);
+    return html`<button class="banner warn tap" onClick=${() => Nav.push(ItemDetail, { id: it.id })}>
+      <b>⚠️ ${t.name} değiştirme zamanı</b><br />“${it.title}” kullanımda: ${F.shortDate(Q.itemSince(it))} başladın, ${F.age(Q.itemAgeDays(it))} oldu. Yenisini alınca bir sonraki fırçalamada seçmen yeter.</button>`;
+  })}`;
+}
+
+function ItemTypePick({ onSaved }) {
+  useStore();
+  return html`<${Sheet} title="Arşive ne ekliyorsun?" left=${html`<${Back} />`}>
+    <div class="tgrid">${Q.itemTypes().map((t) => html`<button class="tcell" onClick=${() => { Nav.pop(); Nav.push(ItemEditor, { typeId: t.id, onSaved }); }}>
+      <${Badge} emoji=${t.emoji} color=${t.color} size="lg" /><span>${t.name}</span></button>`)}</div>
+  <//>`;
+}
+
+function ItemEditor({ typeId, id, closeAll, onSaved, initialTitle = '' }) {
+  useStore();
+  const existing = Store.get('items', id);
+  const type = Store.get('types', existing ? existing.typeId : typeId);
+  const [s, setS] = useState(() => existing
+    ? { ...existing, values: { ...(existing.values || {}) }, buy: existing.buy ? { ...existing.buy, catId: M.resolve(existing.buy, false) } : null }
+    : { typeId, title: initialTitle, status: type && type.defaultStatus ? type.defaultStatus : type && (type.replaceDays || type.single) ? 'active' : 'queue', startedAt: type && (type.replaceDays || type.single) ? Date.now() : null, values: { ...Object.fromEntries(((type && type.fields) || []).filter((f) => f.kind === 'date' && type.instant && !type.noAutoDate).map((f) => [f.id, Date.now()])), ...(type && type.episodic ? { numbering: 'Sezon ve bölüm' } : {}) }, seasons: [], note: '', buy: type && type.usesCost && !type.noBuy ? { amount: null, date: Date.now(), seller: '', catId: M.typeCat(type), accountId: lastAccount() } : null });
+  if (!type) return html`<${Sheet} title="Arşiv"><${Empty} title="Tür bulunamadı">Bu tür silinmiş olabilir.<//><//>`;
+  const up = (p) => setS((x) => ({ ...x, ...p }));
+  const setVal = (fid, v) => setS((x) => {
+    const n = { ...x, values: { ...x.values, [fid]: v } };
+    // Türe göre gider kategorisi (giyside Ayakkabı → Giyim › Ayakkabı).
+    if (type.catBy && fid === type.catBy[0] && x.buy) n.buy = { ...x.buy, catId: M.byPath(false, type.catBy[1][v] || type.catBy[2]) || x.buy.catId };
+    return n;
+  });
+  const setBuy = (p) => setS((x) => ({ ...x, buy: { ...(x.buy || { amount: null, date: Date.now(), seller: '', catId: M.typeCat(type), accountId: lastAccount() }), ...p } }));
+  const ok = (s.title || '').trim().length > 0;
+  function save() {
+    if (!ok) { toast('Önce adını yaz'); return; }
+    const values = {};
+    for (const [k, v] of Object.entries(s.values)) if (v !== null && v !== undefined && v !== '') values[k] = v;
+    const bought = !type.acquire || (s.acq || 'buy') === 'buy';
+    const b = bought && !type.noBuy ? s.buy : null;
+    const seasons = type.episodic && !isFlat(s) ? (s.seasons || []).map((n) => (n > 0 ? Math.round(n) : 0)) : undefined;
+    // Yeni sezon/bölüm eklenince biten dizi yeniden "Devam ediyor" olur.
+    let status = type.instant ? 'done' : s.status || 'queue';
+    if (type.episodic && existing && status === 'done' && existing.status === 'done') { const pr = Q.series({ ...existing, values, seasons }); if (pr.pct !== null && pr.pct < 100 && pr.watched > 0) status = 'active'; }
+    const rec = {
+      id: existing ? existing.id : undefined, typeId: type.id, title: s.title.trim(), status, values, seasons, note: s.note || '',
+      finishedAt: type.instant ? (b && b.date) || (existing && existing.finishedAt) || Date.now() : status === 'done' ? (existing && existing.status === 'done' && existing.finishedAt) || Date.now() : null,
+      startedAt: s.startedAt || (s.status !== 'queue' && existing && existing.startedAt) || (s.status === 'active' ? Date.now() : null),
+      buy: b && (b.amount > 0 || b.seller) ? { amount: b.amount > 0 ? b.amount : null, date: b.date || Date.now(), seller: (b.seller || '').trim(), catId: b.catId || M.typeCat(type), category: M.path(b.catId || M.typeCat(type)), accountId: b.accountId || null } : null,
+      acq: type.acquire ? s.acq || 'buy' : undefined,
+      gotAt: type.acquire && !bought ? s.gotAt || Date.now() : null,
+      giftFrom: type.acquire && s.acq === 'gift' ? (s.giftFrom || '').trim() : '',
+      createdAt: existing ? existing.createdAt || Date.now() : Date.now(),
+    };
+    const nid = Store.save('items', rec);
+    toast(existing ? 'Güncellendi' : 'Arşive eklendi');
+    if (closeAll) Nav.popAll(); else Nav.pop();
+    if (onSaved) onSaved(nid);
+  }
+  return html`<${Sheet} title=${existing ? 'Düzenle' : type.name} left=${closeAll ? html`<${Back} />` : undefined}
+      right=${html`<button class="linkbtn" onClick=${save}>Kaydet</button>`}>
+    <div class="hero" style=${{ marginBottom: '12px' }}>
+      <${Badge} emoji=${type.emoji} color=${type.color} size="lg" />
+      <input class="in" id="item-title" style=${{ textAlign: 'left', fontSize: '19px', fontWeight: 700 }} placeholder=${type.name + ' adı'}
+        value=${s.title} onInput=${(e) => up({ title: e.target.value })} />
+    </div>
+    ${!type.instant && html`<${Seg} value=${s.status || 'queue'} options=${statusesOf(type)} onChange=${(v) => up({ status: v })} />`}
+    ${(type.replaceDays || type.single) && s.status !== 'queue' && html`<div class="group" style=${{ marginTop: '12px' }}>
+      <div class="field"><label for="item-start">Kullanmaya başladım</label><div class="ctl">
+        <input class="in" id="item-start" type="date" value=${s.startedAt ? dayKey(s.startedAt) : ''} onChange=${(e) => e.target.value && up({ startedAt: new Date(e.target.value + 'T12:00:00').getTime() })} /></div></div></div>
+      <p class="note">${type.replaceDays ? Math.round(type.replaceDays / 30) + ' ay dolunca uyarırım. ' : ''}Yenisini seçtiğinde bu otomatik "Bitti" olur.</p>`}
+    ${(type.fields || []).length > 0 && html`
+      <div class="section-h">Bilgiler</div>
+      <div class="group">${type.fields.filter((f) => fieldShown(f, s.values)).map((f) => html`<${FieldInput} f=${f} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
+    ${type.episodic && !isFlat(s) && html`<${SeasonEditor} seasons=${s.seasons || []} onChange=${(v) => up({ seasons: v })} />`}
+    ${type.episodic && isFlat(s) && html`<p class="note">Sıralı bölümde sezon sorulmaz; bölümler 1'den başlayıp sırayla gider. Toplam bölüm bilinmiyorsa boş bırak.</p>`}
+    ${type.acquire && html`<div class="section-h">Nasıl edindin?</div>
+      <${Seg} value=${s.acq || 'buy'} options=${ACQ} onChange=${(v) => up(v === 'buy' ? { acq: v, buy: s.buy || { amount: null, date: s.gotAt || Date.now(), seller: '', catId: M.typeCat(type), accountId: lastAccount() } } : { acq: v, gotAt: s.gotAt || (s.buy && s.buy.date) || Date.now() })} />`}
+    ${type.acquire && (s.acq || 'buy') !== 'buy' ? html`<div class="group" style=${{ marginTop: '12px' }}>
+        <div class="field"><label for="got-date">${s.acq === 'gift' ? 'Hediye edildiği tarih' : 'Edinme tarihi'}</label><div class="ctl">
+          <input class="in" id="got-date" type="date" value=${dayKey(s.gotAt || Date.now())} onChange=${(e) => e.target.value && up({ gotAt: new Date(e.target.value + 'T12:00:00').getTime() })} /></div></div>
+        ${s.acq === 'gift' && html`<div class="field"><label for="got-from">Kimden</label><div class="ctl"><input class="in" id="got-from" placeholder="ör. annem" value=${s.giftFrom || ''} onInput=${(e) => up({ giftFrom: e.target.value })} /></div></div>`}
+      </div><p class="note">Ücret yok, Para sekmesine bir şey yazılmaz.</p>`
+    : type.noBuy ? null : html`<div class="section-h">Satın alma <span class="right muted">${type.usesCost ? '' : 'isteğe bağlı'}</span></div>
+    ${s.buy ? html`<div class="group">
+        <div class="field"><label for="buy-amount">Ücret</label><div class="ctl"><${NumInput} id="buy-amount" value=${s.buy.amount} onChange=${(v) => setBuy({ amount: v })} /><span class="unit">₺</span></div></div>
+        <div class="field"><label for="buy-date">Satın alma tarihi</label><div class="ctl">
+          <input class="in" id="buy-date" type="datetime-local" value=${toLocalInput(s.buy.date)} onInput=${(e) => setBuy({ date: fromLocalInput(e.target.value) })} onChange=${(e) => setBuy({ date: fromLocalInput(e.target.value) })} /></div></div>
+        <div class="field"><label for="buy-seller">Satın alma yeri</label><div class="ctl"><input class="in" id="buy-seller" placeholder="D&R, PlayStation Store, Steam…" value=${s.buy.seller} onInput=${(e) => setBuy({ seller: e.target.value })} /></div></div>
+        <div class="field"><label for="buy-cat">Kategori</label><div class="ctl"><${CatButton} id="buy-cat" income=${false} value=${s.buy.catId} onChange=${(v) => setBuy({ catId: v })} /></div></div>
+        <div class="field"><label for="buy-acc">Hesap</label><div class="ctl"><${AccountSelect} id="buy-acc" value=${s.buy.accountId} onChange=${(v) => setBuy({ accountId: v })} /></div></div>
+        <button class="row tap" onClick=${() => up({ buy: null })}><span class="expense small" style=${{ fontWeight: 600 }}>Satın alma bilgisini kaldır</span></button>
+      </div>
+      <p class="note">Ücret, Para sekmesine satın alma tarihinde gider olarak yazılır.</p>`
+    : html`<div class="group"><button class="row tap" onClick=${() => setBuy({})}><span style=${{ color: 'var(--accent)', fontWeight: 700 }}>+ Satın alma bilgisi ekle</span></button></div>`}`}
+    <div class="section-h">Not</div>
+    <div class="group"><div class="field stack"><textarea class="in" id="item-note" placeholder="Not ekle" value=${s.note} onInput=${(e) => up({ note: e.target.value })}></textarea></div></div>
+    <div style=${{ marginTop: '20px' }}><button class="btn primary block" onClick=${save}>Kaydet</button></div>
+  <//>`;
+}
+
+/** Sezonlar ve her sezonun bölüm sayısı (yayında olan sezonda bilinen kadarı). */
+function SeasonEditor({ seasons, onChange }) {
+  const set = (i, v) => onChange(seasons.map((x, j) => (j === i ? v : x)));
+  return html`<div class="section-h">Sezonlar <span class="right muted">${seasons.length ? seasons.length + ' sezon · ' + seasons.reduce((t, n) => t + (n || 0), 0) + ' bölüm' : ''}</span></div>
+    <div class="group">
+      ${seasons.map((n, i) => html`<div class="field"><label for=${'season-' + (i + 1)}>${i + 1}. sezon</label><div class="ctl">
+        <${NumInput} id=${'season-' + (i + 1)} value=${n || null} onChange=${(v) => set(i, v || 0)} /><span class="unit">bölüm</span></div></div>`)}
+      <div class="field" style=${{ gap: '14px' }}>
+        <button class="linkbtn" id="season-add" onClick=${() => onChange([...seasons, seasons.length ? seasons[seasons.length - 1] : 0])}>+ Sezon ekle</button>
+        ${seasons.length > 0 && html`<button class="linkbtn expense" id="season-del" onClick=${() => onChange(seasons.slice(0, -1))}>Son sezonu sil</button>`}
+      </div>
+    </div>
+    <p class="note">Her sezonun bölüm sayısını yaz; izledikçe sezonun ve dizinin yüzde kaçı bittiği hesaplanır. Yeni sezon çıkınca buradan eklersin.</p>`;
+}
+
+/** TV Time gibi: sezon sezon bölüm kutuları; izlenen dolu (platform rengiyle), boşa dokununca o bölüm kaydedilir. */
+const PLAT_COLORS = { TV: '#475569', Netflix: '#e50914', 'Amazon Prime Video': '#00a8e1', 'Disney+': '#113ccf', Exxen: '#f6b800', 'HBO Max': '#5822b4', Tabii: '#0f766e', YouTube: '#ff0000', 'IP TV': '#ea580c', 'Diğer': '#64748b' };
+function SeasonGrid({ it, type }) {
+  const pr = Q.series(it);
+  const wt = usageTypesFor(it.typeId).find(([ut]) => ut.episodes);
+  const open = (s, e) => {
+    const a = pr.seen.get(s + ':' + e);
+    if (a) Nav.push(ActivityDetail, { id: a.id });
+    else if (wt) Nav.push(ActivityEditor, { typeId: wt[0].id, initValues: { ...nextEpValues(wt[0], { series: it.id }, null), season: s || undefined, episode: e, count: 1 } });
+  };
+  const plats = Object.entries(pr.plat).sort((a, b) => b[1] - a[1]);
+  return html`
+    <div class="tiles" style=${{ marginTop: '12px' }}>
+      <${Tile} k="İzlenen bölüm" v=${pr.watched} />
+      <${Tile} k="Toplam" v=${pr.total || '–'} />
+      <${Tile} k="Bitti" v=${pr.pct === null ? '–' : '%' + pr.pct} cls=${pr.pct === 100 ? 'income' : ''} />
+    </div>
+    ${wt && pr.next && it.status !== 'done' && html`<button class="btn primary block" id="ep-next" style=${{ marginTop: '10px' }} onClick=${() => Nav.push(ActivityEditor, { typeId: wt[0].id, initValues: nextEpValues(wt[0], { series: it.id }, null) })}>▶ ${epLabel(pr.next.s, pr.next.e)} izledim</button>`}
+    ${pr.seasons.map((x) => {
+      const n = Math.max(x.total, ...[...pr.seen.keys()].filter((k) => +k.split(':')[0] === x.n).map((k) => +k.split(':')[1]), 0);
+      return html`<div class="section-h"><span>${pr.flat ? 'Bölümler' : x.n + '. sezon'}</span><span class="right muted num">${x.total ? `${x.watched}/${x.total} · %${x.pct}` : x.watched ? x.watched + ' bölüm' : ''}</span></div>
+        ${x.total > 0 && html`<div class="wear" style=${{ margin: '0 0 8px' }}><i class=${x.pct >= 100 ? 'done' : ''} style=${{ width: x.pct + '%' }}></i></div>`}
+        <div class="eps" role="list">${Array.from({ length: n }, (_, i) => {
+          const a = pr.seen.get(x.n + ':' + (i + 1)), pf = a && a.values && a.values.platform;
+          return html`<button role="listitem" class=${'ep' + (a ? ' on' : '')} style=${pf ? { '--c': PLAT_COLORS[pf] || type.color } : { '--c': type.color }}
+            title=${epLabel(x.n, i + 1) + (a ? ' · ' + F.shortDate(a.start) + (pf ? ' · ' + pf : '') : ' · izlenmedi')} aria-label=${epLabel(x.n, i + 1) + (a ? ', izlendi' : ', izlenmedi')} onClick=${() => open(x.n, i + 1)}>${i + 1}</button>`;
+        })}${!x.total && html`<button class="ep add" aria-label="Sonraki bölüm" onClick=${() => open(x.n, n + 1)}>+</button>`}</div>`;
+    })}
+    ${!pr.seasons.length && html`<p class="note">Dizinin sezonlarını “Düzenle”den ekle.</p>`}
+    ${plats.length > 0 && html`<div class="section-h">Hangi platformdan izledim?</div>
+      <${HBars} rows=${plats.map(([name, value]) => ({ name, value }))} fmt=${(v) => v + ' bölüm'} />`}
+    <p class="note">Dolu kutular izlenen bölümler; rengi izlediğin platform. Boş kutuya dokununca o bölümü kaydedersin.</p>`;
+}
+
+/** Bu arşiv türünü seçebilen aktivite türleri (ör. Kitap → Kitap okuma). */
+function usageTypesFor(itemTypeId) {
+  const out = [];
+  for (const t of Q.types()) for (const f of t.fields || []) if (f.kind === 'item' && (f.itemTypes || []).includes(itemTypeId)) { out.push([t, f]); break; }
+  return out;
+}
+
+function ItemDetail({ id }) {
+  useStore();
+  const it = Store.get('items', id);
+  if (!it) return html`<${Sheet} title="Arşiv"><${Empty} title="Öğe bulunamadı">Silinmiş olabilir.<//><//>`;
+  const t = Store.get('types', it.typeId);
+  const fields = ((t && t.fields) || []).map((f) => [f.name, fieldDisplay(f, it.values && it.values[f.id])]).filter((x) => x[1]);
+  const uses = Q.itemUses(id);
+  const done = uses.filter((a) => !Q.planned(a));
+  const dur = done.reduce((s, a) => s + (Q.duration(a) || 0), 0);
+  // Kullanım kayıtlarındaki sayı alanlarının toplamı (ör. okunan sayfa).
+  const sums = {};
+  for (const a of done) {
+    const at = Store.get('types', a.typeId);
+    for (const f of (at && at.fields) || []) if (f.kind === 'number' && a.values && typeof a.values[f.id] === 'number' && !/sezon|bölüm/i.test(f.name)) {
+      const k = f.name;
+      sums[k] = (sums[k] || 0) + a.values[f.id];
+    }
+  }
+  const usage = usageTypesFor(it.typeId);
+  const since = Q.itemSince(it), age = Q.itemAgeDays(it);
+  const worn = t && t.replaceDays && it.status === 'active' && age >= t.replaceDays;
+  const del = () => askConfirm(`“${it.title}” arşivden silinsin mi? ${uses.length ? 'Kullanım kayıtları kalır ama bu öğeye bağlantıları kopar.' : ''}`, 'Sil', () => { Nav.pop(); Store.remove('items', id); toast('Silindi'); });
+  const setStatus = (v) => Store.save('items', { ...it, status: v, finishedAt: v === 'done' ? it.finishedAt || Date.now() : null, startedAt: it.startedAt || (v === 'active' ? Date.now() : null) });
+  return html`<${Sheet} title=${t ? t.name : 'Arşiv'} right=${html`<button class="linkbtn" onClick=${() => Nav.push(ItemEditor, { id })}>Düzenle</button>`}>
+    <div class="hero"><${Badge} emoji=${t && t.emoji} color=${t && t.color} size="lg" /><div><h2>${it.title || 'Adsız'}</h2><div class="muted">${t ? t.name : ''}</div></div></div>
+    ${!(t && t.instant) && html`<div style=${{ marginTop: '12px' }}><${Seg} value=${it.status || 'queue'} options=${statusesOf(t)} onChange=${setStatus} /></div>`}
+    ${worn && html`<div class="banner warn">⚠️ ${F.age(age)} oldu. ${Math.round(t.replaceDays / 30)} ayı geçti, değiştirme zamanı.</div>`}
+    ${t && (t.replaceDays || t.single) && since && it.status !== 'queue' && html`<div class="group" style=${{ marginTop: '12px' }}>
+      <div class="field"><span class="lbl">Ne zamandan beri</span><div class="ctl">${F.shortDate(since)}</div></div>
+      <div class="field"><span class="lbl">${it.status === 'done' ? 'Kullanım süresi' : 'Kullanılıyor'}</span><div class="ctl num">${F.age(Math.floor((((it.status === 'done' && it.finishedAt) || Date.now()) - since) / 86400000))}</div></div>
+      ${it.status === 'done' && it.finishedAt && html`<div class="field"><span class="lbl">Bıraktım</span><div class="ctl">${F.shortDate(it.finishedAt)}</div></div>`}
+    </div>`}
+    ${usage.length > 0 && !(t && t.episodic) && html`<div style=${{ display: 'grid', gap: '8px', marginTop: '12px' }}>${usage.map(([ut, f]) => html`
+      <button class="btn primary block" onClick=${() => Nav.push(ActivityEditor, { typeId: ut.id, initValues: { [f.id]: id }, closeAll: false })}>${ut.emoji} ${ut.name} ekle</button>`)}</div>`}
+    ${t && t.episodic && html`<${SeasonGrid} it=${it} type=${t} />`}
+    ${!(t && t.wardrobe) && html`<div class="tiles" style=${{ marginTop: '12px' }}>
+      <${Tile} k=${t && t.episodic ? 'İzleme' : (t && t.useLabel) || 'Kullanım'} v=${done.length} />
+      <${Tile} k="Süre" v=${dur ? F.dur(dur) : '–'} />
+      <${Tile} k="Son" v=${done.length ? F.shortDate(done[0].start) : '–'} />
+    </div>`}
+    ${(() => { // İzleyiş/kullanım puanları: son puan ve birden çoksa ortalama.
+      const rs = []; for (const a of done) { const at = Store.get('types', a.typeId); const rf = ((at && at.fields) || []).find((f) => f.kind === 'rating'); const r = rf && a.values && a.values[rf.id]; if (r > 0) rs.push(r); }
+      if (!rs.length) return null;
+      const avg = rs.reduce((x, y) => x + y, 0) / rs.length;
+      return html`<div class="group" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Puanım</span><div class="ctl">${'★'.repeat(rs[0]) + '☆'.repeat(Math.max(0, 5 - rs[0]))}${rs.length > 1 ? html` <span class="muted small num">ort. ${F.num(Math.round(avg * 10) / 10)}</span>` : ''}</div></div></div>`;
+    })()}
+    ${Object.keys(sums).length > 0 && html`<div class="group" style=${{ marginTop: '10px' }}>${Object.entries(sums).map(([k, v]) => html`<div class="field"><span class="lbl">Toplam ${k.toLocaleLowerCase(TR)}</span><div class="ctl num">${F.num(v)}</div></div>`)}</div>`}
+    ${fields.length > 0 && html`<div class="section-h">Bilgiler</div><div class="group">${fields.map(([k, v]) => html`<div class="field"><span class="lbl">${k}</span><div class="ctl" style=${{ textAlign: 'right' }}>${v}</div></div>`)}</div>`}
+    ${t && t.shelf && (() => { const pr = Q.progress(it); return pr.total ? html`<div class="group" style=${{ marginTop: '10px' }}><div class="field" style=${{ display: 'block' }}>
+      <div style=${{ display: 'flex', justifyContent: 'space-between' }}><span class="lbl">Okunan</span><b class="num">%${it.status === 'done' ? 100 : pr.pct}</b></div>
+      <div class="wear"><i style=${{ width: (it.status === 'done' ? 100 : pr.pct) + '%' }}></i></div>
+      <div class="small muted num" style=${{ marginTop: '6px' }}>${F.num(pr.read)} / ${F.num(pr.total)} sayfa</div></div></div>` : null; })()}
+    ${(it.acq === 'gift' || it.acq === 'free') && html`<div class="section-h">Edinme</div><div class="group">
+      <div class="field"><span class="lbl">${it.acq === 'gift' ? 'Hediye' : 'Ücretsiz'}</span><div class="ctl">${F.shortDate(it.gotAt || it.createdAt)}</div></div>
+      ${it.giftFrom && html`<div class="field"><span class="lbl">Kimden</span><div class="ctl">${it.giftFrom}</div></div>`}</div>`}
+    ${it.buy && html`<div class="section-h">Satın alma</div><div class="group">
+      ${it.buy.amount > 0 && html`<div class="field"><span class="lbl">Ücret</span><div class="ctl num expense">${F.money(it.buy.amount)}</div></div>`}
+      <div class="field"><span class="lbl">Tarih</span><div class="ctl">${F.shortDate(it.buy.date)}</div></div>
+      ${it.buy.seller && html`<div class="field"><span class="lbl">Yer</span><div class="ctl">${it.buy.seller}</div></div>`}</div>`}
+    ${uses.length > 0 && html`<div class="section-h">${t && t.useLabel ? t.useLabel + " geçmişi" : "Kullanım geçmişi"}</div><div class="group">${uses.map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>`}
+    ${it.note && html`<div class="section-h">Not</div><div class="group"><div class="field" style=${{ whiteSpace: 'pre-wrap' }}>${it.note}</div></div>`}
+    <div style=${{ marginTop: '22px' }}><button class="btn danger block" onClick=${del}>Arşivden sil</button></div>
+  <//>`;
+}
+
+function ItemPicker({ itemTypes, value, onPick }) {
+  useStore();
+  const [q, setQ] = useState('');
+  const allowed = (itemTypes || []).length ? itemTypes : Q.itemTypes(true).map((t) => t.id);
+  const items = Q.items().filter((i) => allowed.includes(i.typeId) && (!q || (i.title || '').toLocaleLowerCase(TR).includes(q.toLocaleLowerCase(TR))))
+    .sort((a, b) => (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1));
+  const pick = (id) => { onPick(id); Nav.pop(); };
+  const types = allowed.map((id) => Store.get('types', id)).filter(Boolean);
+  return html`<${Sheet} title="Arşivden seç" left=${html`<${Back} />`}>
+    <div class="group"><div class="field"><span class="muted"><${Icon} name="search" size=${18} /></span>
+      <input class="in" id="ip-q" style=${{ textAlign: 'left' }} placeholder="Ara" value=${q} onInput=${(e) => setQ(e.target.value)} /></div></div>
+    <div style=${{ display: 'grid', gap: '8px', marginTop: '12px' }}>${types.map((t) => html`
+      <button class="btn primary block" onClick=${() => Nav.push(ItemEditor, { typeId: t.id, initialTitle: q, onSaved: (nid) => pick(nid) })}>+ Yeni ${t.name.toLocaleLowerCase(TR)}${q ? `: “${q}”` : ''}</button>`)}</div>
+    ${value && html`<div style=${{ marginTop: '8px', textAlign: 'center' }}><button class="linkbtn" onClick=${() => pick(null)}>Seçimi kaldır</button></div>`}
+    ${items.length > 0 ? html`<div class="section-h">Arşivim</div>
+      <div class="group">${items.map((it) => html`<div style=${{ position: 'relative' }}><${ItemRow} it=${it} onClick=${() => pick(it.id)} />${it.id === value && html`<span class="income" style=${{ position: 'absolute', right: '14px', top: '14px', fontWeight: 800 }}>✓</span>`}</div>`)}</div>`
+      : !q && html`<${Empty} title="Henüz yok">Yukarıdan yenisini ekle; bir kere ekleyince sonraki seferlerde listeden seçersin.<//>`}
+  <//>`;
+}
