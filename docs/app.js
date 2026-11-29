@@ -278,7 +278,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.18';
+const APP_VERSION = 'v0.19';
 const SEED_VERSION = 31;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -736,6 +736,12 @@ const Q = {
   activities: () => Store.list('activities').filter((a) => !a.approx).sort((a, b) => b.start - a.start),
   /** Tarihi belirsiz olanlar dahil hepsi (harita, mekân özeti). */
   allActivities: () => Store.list('activities').sort((a, b) => b.start - a.start),
+  /** Sadece istatistikte kalan kayıtlar (boy, kilo gibi sağlık ölçümleri): akış, takvim, arama ve haritada görünmez. */
+  statsOnly(a) { if (a.typeId === 'measure') return true; const t = Store.get('types', a.typeId); return !!(t && t.measure); },
+  /** Akış/takvim/zaman çizelgesi için: tarihi belli ve sadece istatistiğe ait olmayan kayıtlar. */
+  feedActivities: () => Q.activities().filter((a) => !Q.statsOnly(a)),
+  /** Harita için: tarihi belirsizler dahil, sağlık ölçümleri hariç. */
+  mapActivities: () => Q.allActivities().filter((a) => !Q.statsOnly(a)),
   approxActivities: () => Store.list('activities').filter((a) => a.approx).sort((a, b) => b.start - a.start),
   places: () => Store.list('places').sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0)),
   /** Öğe ne zamandan beri kullanılıyor: başlama, yoksa satın alma, yoksa ekleme tarihi. */
@@ -3655,7 +3661,7 @@ function parseCoords(text) {
 }
 
 function placeStats(pid) {
-  const visits = Q.activities().filter((a) => a.placeId === pid);
+  const visits = Q.activities().filter((a) => a.placeId === pid && !Q.statsOnly(a));
   const spent = visits.reduce((s, a) => s + (a.cost && !a.cost.income ? a.cost.amount : 0), 0);
   return { visits, spent };
 }
@@ -4237,7 +4243,7 @@ function TimelineTab({ onMap }) {
   const first = startOfMonth(month), next = addMonths(first, 1);
   const lead = (first.getDay() + 6) % 7;
   const daysIn = Math.round((next - first) / 86400000);
-  const all = Q.activities();
+  const all = Q.feedActivities();
   const byDay = {};
   // Gün sınırını aşan kayıt (gece uykusu gibi) kapsadığı her güne yazılır.
   const spanDays = (a) => { const out = [], endK = dayKey(a.end && a.end > a.start ? a.end : a.start); let d = startOfDay(a.start); for (let i = 0; i < 31; i++) { const k = dayKey(d); out.push(k); if (k >= endK) break; d = addDays(d, 1); } return out; };
@@ -4297,7 +4303,7 @@ function SearchSheet() {
   const [typeFilter, setTypeFilter] = useState('');
   const [q, setQ] = useState('');
   const [limit, setLimit] = useState(60);
-  const all = Q.activities();
+  const all = Q.feedActivities();
   const items = all.filter((a) => (!typeFilter || a.typeId === typeFilter) &&
     (!q || (Q.title(a) + ' ' + (a.note || '') + ' ' + ((Store.get('places', a.placeId) || {}).name || '') + ' ' + Object.values(a.values || {}).join(' ')).toLocaleLowerCase(TR).includes(q.toLocaleLowerCase(TR))));
   const groups = [];
@@ -4332,7 +4338,7 @@ const kmText = (km) => (km < 1 ? `${Math.round(km * 1000)} m` : `${F.num(Math.ro
 /** Konumu olan mekân (yalnız adla kaydedilenler haritada durak olmaz). */
 const locPlace = (id) => { const p = Store.get('places', id); return hasLoc(p) ? p : null; };
 function dayTimeline(key) {
-  const acts = Q.activities().filter((a) => dayKey(a.start) === key).sort((a, b) => a.start - b.start);
+  const acts = Q.feedActivities().filter((a) => dayKey(a.start) === key).sort((a, b) => a.start - b.start);
   const items = [];
   for (const a of acts) {
     const t = Store.get('types', a.typeId);
@@ -4394,7 +4400,7 @@ const HEAT_RANGES = [['all', 'Tüm zamanlar'], ['year', 'Son 1 yıl'], ['month',
 function heatPoints(range) {
   const since = range === 'year' ? Date.now() - 365 * 864e5 : range === 'month' ? Date.now() - 30 * 864e5 : 0, now = Date.now();
   const pts = [];
-  for (const a of Q.allActivities()) {
+  for (const a of Q.mapActivities()) {
     if (a.start > now || Q.planned(a) || (since && (a.approx || a.start < since))) continue;
     const t = Store.get('types', a.typeId);
     if (t && t.transport) {
@@ -4494,7 +4500,7 @@ function visitedIndex() {
     x.last = Math.max(x.last, a.start);
   };
   // Tarihi belirsiz geçmiş ziyaretler de haritada sayılır (takvimde görünmezler).
-  for (const a of Q.allActivities()) {
+  for (const a of Q.mapActivities()) {
     if (a.start > now || Q.planned(a)) continue;
     const t = Store.get('types', a.typeId);
     if (t && t.transport) { const v = a.values || {}; if (v.from) add(v.from, a); if (v.to) add(v.to, a); continue; }
@@ -4590,7 +4596,7 @@ function MapTab({ onCalendar }) {
     if (r) { it.auto = r; tl.km += r.km - it.fromPrev; }
   }
   const dayDate = new Date(day + 'T12:00:00');
-  const daysWithPlaces = [...new Set(Q.activities().filter((a) => a.placeId).map((a) => dayKey(a.start)))].sort();
+  const daysWithPlaces = [...new Set(Q.feedActivities().filter((a) => a.placeId).map((a) => dayKey(a.start)))].sort();
 
   // Haritada gösterilecek işaretler: sekmeye ve seçime göre.
   let marks = [], shade = [];

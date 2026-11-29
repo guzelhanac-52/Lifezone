@@ -278,7 +278,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.18';
+const APP_VERSION = 'v0.19';
 const SEED_VERSION = 31;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -736,6 +736,12 @@ const Q = {
   activities: () => Store.list('activities').filter((a) => !a.approx).sort((a, b) => b.start - a.start),
   /** Tarihi belirsiz olanlar dahil hepsi (harita, mekân özeti). */
   allActivities: () => Store.list('activities').sort((a, b) => b.start - a.start),
+  /** Sadece istatistikte kalan kayıtlar (boy, kilo gibi sağlık ölçümleri): akış, takvim, arama ve haritada görünmez. */
+  statsOnly(a) { if (a.typeId === 'measure') return true; const t = Store.get('types', a.typeId); return !!(t && t.measure); },
+  /** Akış/takvim/zaman çizelgesi için: tarihi belli ve sadece istatistiğe ait olmayan kayıtlar. */
+  feedActivities: () => Q.activities().filter((a) => !Q.statsOnly(a)),
+  /** Harita için: tarihi belirsizler dahil, sağlık ölçümleri hariç. */
+  mapActivities: () => Q.allActivities().filter((a) => !Q.statsOnly(a)),
   approxActivities: () => Store.list('activities').filter((a) => a.approx).sort((a, b) => b.start - a.start),
   places: () => Store.list('places').sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0)),
   /** Öğe ne zamandan beri kullanılıyor: başlama, yoksa satın alma, yoksa ekleme tarihi. */

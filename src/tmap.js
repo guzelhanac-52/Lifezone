@@ -8,7 +8,7 @@ const HEAT_RANGES = [['all', 'Tüm zamanlar'], ['year', 'Son 1 yıl'], ['month',
 function heatPoints(range) {
   const since = range === 'year' ? Date.now() - 365 * 864e5 : range === 'month' ? Date.now() - 30 * 864e5 : 0, now = Date.now();
   const pts = [];
-  for (const a of Q.allActivities()) {
+  for (const a of Q.mapActivities()) {
     if (a.start > now || Q.planned(a) || (since && (a.approx || a.start < since))) continue;
     const t = Store.get('types', a.typeId);
     if (t && t.transport) {
@@ -108,7 +108,7 @@ function visitedIndex() {
     x.last = Math.max(x.last, a.start);
   };
   // Tarihi belirsiz geçmiş ziyaretler de haritada sayılır (takvimde görünmezler).
-  for (const a of Q.allActivities()) {
+  for (const a of Q.mapActivities()) {
     if (a.start > now || Q.planned(a)) continue;
     const t = Store.get('types', a.typeId);
     if (t && t.transport) { const v = a.values || {}; if (v.from) add(v.from, a); if (v.to) add(v.to, a); continue; }
@@ -204,7 +204,7 @@ function MapTab({ onCalendar }) {
     if (r) { it.auto = r; tl.km += r.km - it.fromPrev; }
   }
   const dayDate = new Date(day + 'T12:00:00');
-  const daysWithPlaces = [...new Set(Q.activities().filter((a) => a.placeId).map((a) => dayKey(a.start)))].sort();
+  const daysWithPlaces = [...new Set(Q.feedActivities().filter((a) => a.placeId).map((a) => dayKey(a.start)))].sort();
 
   // Haritada gösterilecek işaretler: sekmeye ve seçime göre.
   let marks = [], shade = [];

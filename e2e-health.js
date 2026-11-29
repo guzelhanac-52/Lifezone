@@ -25,7 +25,12 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.screenshot({ path: S + 'hl1.png', fullPage: true });
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(300);
   const x = (await db()).activities.filter((q) => q.typeId === 'measure').sort((a, b) => b.start - a.start)[0];
-  console.log('saved:', JSON.stringify(x.values), '| title:', await page.locator('.tl-item .title, .tl-item h3, .tl-item').first().textContent());
+  console.log('saved:', JSON.stringify(x.values));
+  // Sağlık ölçümü akışta/takvimde, aramada ve haritada görünmemeli (yalnız Arşiv › Sağlık).
+  const inFeed = await page.locator('.tl-item:has-text("Sağlık"), .tl-item:has-text("🩺")').count();
+  console.log(inFeed === 0 ? 'OK not in feed' : 'FAIL measure in feed: ' + inFeed);
+  const hidden = await page.evaluate(() => [Q.feedActivities().some((a) => a.typeId === 'measure'), Q.mapActivities().some((a) => a.typeId === 'measure'), Q.activities().some((a) => a.typeId === 'measure')]);
+  console.log(!hidden[0] && !hidden[1] && hidden[2] ? 'OK hidden from feed+map, kept for stats' : 'FAIL hidden=' + JSON.stringify(hidden));
   await page.click('.tab:has-text("Arşiv")'); await page.click('.chips.sections .chip:has-text("Sağlık")'); await page.waitForTimeout(300);
   await page.screenshot({ path: S + 'hl2.png', fullPage: true });
   await page.click('.chip:has-text("Son 3 ay")'); await page.waitForTimeout(200);

@@ -54,7 +54,7 @@ function TimelineTab({ onMap }) {
   const first = startOfMonth(month), next = addMonths(first, 1);
   const lead = (first.getDay() + 6) % 7;
   const daysIn = Math.round((next - first) / 86400000);
-  const all = Q.activities();
+  const all = Q.feedActivities();
   const byDay = {};
   // Gün sınırını aşan kayıt (gece uykusu gibi) kapsadığı her güne yazılır.
   const spanDays = (a) => { const out = [], endK = dayKey(a.end && a.end > a.start ? a.end : a.start); let d = startOfDay(a.start); for (let i = 0; i < 31; i++) { const k = dayKey(d); out.push(k); if (k >= endK) break; d = addDays(d, 1); } return out; };
@@ -114,7 +114,7 @@ function SearchSheet() {
   const [typeFilter, setTypeFilter] = useState('');
   const [q, setQ] = useState('');
   const [limit, setLimit] = useState(60);
-  const all = Q.activities();
+  const all = Q.feedActivities();
   const items = all.filter((a) => (!typeFilter || a.typeId === typeFilter) &&
     (!q || (Q.title(a) + ' ' + (a.note || '') + ' ' + ((Store.get('places', a.placeId) || {}).name || '') + ' ' + Object.values(a.values || {}).join(' ')).toLocaleLowerCase(TR).includes(q.toLocaleLowerCase(TR))));
   const groups = [];
@@ -149,7 +149,7 @@ const kmText = (km) => (km < 1 ? `${Math.round(km * 1000)} m` : `${F.num(Math.ro
 /** Konumu olan mekân (yalnız adla kaydedilenler haritada durak olmaz). */
 const locPlace = (id) => { const p = Store.get('places', id); return hasLoc(p) ? p : null; };
 function dayTimeline(key) {
-  const acts = Q.activities().filter((a) => dayKey(a.start) === key).sort((a, b) => a.start - b.start);
+  const acts = Q.feedActivities().filter((a) => dayKey(a.start) === key).sort((a, b) => a.start - b.start);
   const items = [];
   for (const a of acts) {
     const t = Store.get('types', a.typeId);
