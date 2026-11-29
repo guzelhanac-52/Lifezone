@@ -154,7 +154,7 @@ function parseCoords(text) {
 }
 
 function placeStats(pid) {
-  const visits = Q.activities().filter((a) => a.placeId === pid && !Q.statsOnly(a));
+  const visits = Q.activities().filter((a) => a.placeId === pid && !Q.hiddenIn(a, 'map'));
   const spent = visits.reduce((s, a) => s + (a.cost && !a.cost.income ? a.cost.amount : 0), 0);
   return { visits, spent };
 }

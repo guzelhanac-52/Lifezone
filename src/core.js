@@ -190,9 +190,14 @@ const HOSPITAL = { name: 'Hastane randevusu', emoji: '🏥', color: '#e11d48', u
     fld('visit', 'Randevu türü', 'choice', opts('Muayene', 'Kontrol', 'Tahlil', 'Görüntüleme (röntgen, MR…)', 'Acil', 'Aşı', 'Diğer')),
     fld('meds', 'Reçete / ilaçlar', 'text'), fld('nextCheck', 'Sonraki kontrol', 'date')] };
 // Sağlık ölçümü: hangisini ölçtüysen onu girersin; boy son ölçümden gelir, VKİ kilo ve boydan hesaplanır.
-const MEASURE = { name: 'Sağlık ölçümü', emoji: '🩺', color: '#0f766e', usesDuration: false, usesCost: false, usesPlace: false, measure: true, sticky: ['height'], category: 'Sağlık',
+const MEASURE = { name: 'Sağlık ölçümü', emoji: '🩺', color: '#0f766e', usesDuration: false, usesCost: false, usesPlace: false, measure: true, noFeed: true, noMap: true, sticky: ['height'], category: 'Sağlık',
   fields: [fld('weight', 'Kilo', 'number', { unit: 'kg' }), fld('height', 'Boy', 'number', { unit: 'cm' }), fld('temp', 'Ateş', 'number', { unit: '°C' }), fld('spo2', 'SpO₂', 'number', { unit: '%' }),
     fld('pulse', 'Nabız', 'number', { unit: 'atım/dk' }), fld('sys', 'Büyük tansiyon', 'number', { unit: 'mmHg' }), fld('dia', 'Küçük tansiyon', 'number', { unit: 'mmHg' })] };
+// Alışveriş: mağazada (akışta ve haritada görünür) ya da internetten sipariş (sadece gelir-gider ve arşiv).
+const ONLINE = 'İnternetten';
+const SHOPPING = { id: 'shopping', name: 'Alışveriş', emoji: '🛍️', color: '#059669', usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60, 90, 120], usesCost: true, usesPlace: true, category: 'Alışveriş',
+  placeIf: ['where', 'Mağazada'], defaultVals: { where: 'Mağazada' }, quietIf: ['where', ONLINE],
+  fields: [fld('where', 'Nereden', 'choice', { options: ['Mağazada', ONLINE], seg: true }), fld('what', 'Ne aldım', 'text')] };
 const bmiOf = (kg, cm) => (kg > 0 && cm > 0 ? Math.round((kg / ((cm / 100) ** 2)) * 10) / 10 : null);
 const bmiLabel = (b) => (b < 18.5 ? 'Zayıf' : b < 25 ? 'Normal' : b < 30 ? 'Fazla kilolu' : 'Obez');
 // Yemek: öğün seçimli (kahvaltı, öğle, akşam); + ekranında üç ayrı düğme aynı türü açar.
@@ -259,7 +264,7 @@ const DEFAULT_TYPES = [
   act({ id: 'hospital', ...HOSPITAL }),
   act({ id: 'education', name: 'Eğitim', emoji: '🎓', color: '#2563eb', durationInput: true, defaultDur: 60, quick: [30, 45, 60, 90, 120, 180, 240], placeLabel: 'Eğitim yeri', usesCost: true, usesPlace: true, category: 'Eğitim', fields: [fld('name', 'Ad', 'text'), fld('inst', 'Kurum', 'text')] }),
   act({ id: 'exam', name: 'Sınav', emoji: '✏️', color: '#ca8a04', durationInput: true, defaultDur: 60, quick: [45, 60, 90, 120, 150, 180], placeLabel: 'Sınav yeri', usesCost: true, usesPlace: true, category: 'Eğitim', fields: [fld('name', 'Ad', 'text'), fld('inst', 'Kurum', 'text'), fld('score', 'Sonuç puanı', 'number'), fld('rank', 'Sonuç sıralama', 'number')] }),
-  act({ id: 'shopping', name: 'Alışveriş', emoji: '🛍️', color: '#059669', usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60, 90, 120], usesCost: true, usesPlace: true, category: 'Alışveriş', fields: [fld('what', 'Ne aldım', 'text')] }),
+  act(SHOPPING),
   act({ id: 'food', ...FOOD }),
   act({ id: 'coffee', name: 'Kahve', emoji: '☕', color: '#92400e', usesDuration: false, usesCost: true, usesPlace: true, category: 'Kafe', fields: [fld('drink', 'İçecek', 'text')] }),
   // Arşiv türleri
@@ -278,8 +283,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.19';
-const SEED_VERSION = 31;
+const APP_VERSION = 'v0.20';
+const SEED_VERSION = 32;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -631,6 +636,16 @@ const Store = {
       const tr = this.get('types', 'travel'), def = DEFAULT_TYPES.find((t) => t.id === 'visit');
       this.save('types', { ...def, order: tr ? (tr.order ?? 10) + 0.5 : 10 });
     }
+    if (v < 32 && v > 0) {
+      // Akış/harita ayarı: sağlık ölçümü ikisinde de görünmez; alışverişe Mağazada / İnternetten seçimi (internetten olan görünmez).
+      const ms = this.get('types', 'measure');
+      if (ms && ms.noFeed == null && ms.noMap == null) this.save('types', { ...ms, noFeed: true, noMap: true });
+      const sh = this.get('types', 'shopping');
+      if (sh && !(sh.fields || []).some((f) => f.id === 'where')) {
+        this.save('types', { ...sh, placeIf: SHOPPING.placeIf, defaultVals: SHOPPING.defaultVals, quietIf: SHOPPING.quietIf, fields: [SHOPPING.fields[0], ...(sh.fields || [])] });
+        for (const a of this.list('activities')) if (a.typeId === 'shopping' && !(a.values && a.values.where)) this.save('activities', { ...a, values: { ...(a.values || {}), where: 'Mağazada' } });
+      }
+    }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
 
@@ -736,12 +751,21 @@ const Q = {
   activities: () => Store.list('activities').filter((a) => !a.approx).sort((a, b) => b.start - a.start),
   /** Tarihi belirsiz olanlar dahil hepsi (harita, mekân özeti). */
   allActivities: () => Store.list('activities').sort((a, b) => b.start - a.start),
-  /** Sadece istatistikte kalan kayıtlar (boy, kilo gibi sağlık ölçümleri): akış, takvim, arama ve haritada görünmez. */
-  statsOnly(a) { if (a.typeId === 'measure') return true; const t = Store.get('types', a.typeId); return !!(t && t.measure); },
-  /** Akış/takvim/zaman çizelgesi için: tarihi belli ve sadece istatistiğe ait olmayan kayıtlar. */
-  feedActivities: () => Q.activities().filter((a) => !Q.statsOnly(a)),
-  /** Harita için: tarihi belirsizler dahil, sağlık ölçümleri hariç. */
-  mapActivities: () => Q.allActivities().filter((a) => !Q.statsOnly(a)),
+  /** Kayıt akışta/takvimde (where='feed') ya da haritada (where='map') gizli mi? Türün ayarı (noFeed/noMap; sağlık ölçümü
+     varsayılan olarak ikisinde de gizli) ya da kaydın kendi seçimi (quietIf: ör. internetten alışveriş) belirler.
+     Gizli kayıtlar istatistikte, gelir-giderde ve arşivde yine sayılır. */
+  hiddenIn(a, where) {
+    const t = Store.get('types', a.typeId);
+    if (!t) return false;
+    if (where === 'feed' ? t.noFeed : t.noMap) return true;
+    return !!(t.quietIf && a.values && a.values[t.quietIf[0]] === t.quietIf[1]);
+  },
+  /** İkisinde de gizli (yalnız istatistik/arşivde). */
+  statsOnly: (a) => Q.hiddenIn(a, 'feed') && Q.hiddenIn(a, 'map'),
+  /** Akış/takvim/zaman çizelgesi için: tarihi belli ve akışta gizli olmayan kayıtlar. */
+  feedActivities: () => Q.activities().filter((a) => !Q.hiddenIn(a, 'feed')),
+  /** Harita için: tarihi belirsizler dahil, haritada gizli olanlar hariç. */
+  mapActivities: () => Q.allActivities().filter((a) => !Q.hiddenIn(a, 'map')),
   approxActivities: () => Store.list('activities').filter((a) => a.approx).sort((a, b) => b.start - a.start),
   places: () => Store.list('places').sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0)),
   /** Öğe ne zamandan beri kullanılıyor: başlama, yoksa satın alma, yoksa ekleme tarihi. */
