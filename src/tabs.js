@@ -8,7 +8,7 @@ function TopBar({ title, children }) {
 const VEHICLE = { 'Uçak': '✈️', 'Otobüs': '🚌', 'Tren': '🚆', 'Araba': '🚗', 'Gemi': '⛴️' };
 
 /** Zaman çizelgesinde bir kaydın başlığı ve ayrıntı satırları. */
-function timelineInfo(a) {
+function timelineInfo(a, inPlace) {
   const t = Store.get('types', a.typeId) || { name: 'Aktivite', fields: [] };
   const v = a.values || {};
   const lines = [];
@@ -26,23 +26,77 @@ function timelineInfo(a) {
   const d = Q.duration(a);
   if (d) lines.push(['⏱️', F.time(a.start) + '–' + F.time(a.end) + ' · ' + F.dur(d)]);
   const p = Store.get('places', a.placeId);
-  if (p) lines.push(['📍', [p.name, p.city].filter(Boolean).join(', ')]);
+  if (p && !inPlace) lines.push(['📍', [p.name, p.city].filter(Boolean).join(', ')]);
   if (a.ticket) lines.push(['🎟️', ['Bilet alındı', a.ticket.seat && 'Koltuk ' + a.ticket.seat].filter(Boolean).join(' · ')]);
   return { t, title, lines };
 }
 
+/** Saat etiketi: önceki günden başlayan ya da ertesi güne taşan kayıtlarda küçük not. */
+function tlTime(start, end, day) {
+  return html`${day && dayKey(start) < day ? html`<small>${dayKey(start) === dayKey(addDays(new Date(day + 'T12:00:00'), -1)) ? 'dünden' : F.shortDate(start).replace(/ \d{4}$/, '')}</small>${F.time(start)}` : F.time(start)}${day && end && dayKey(end) > day ? html`<small>yarına</small>` : ''}`;
+}
+
+function TlRow({ a, day, inPlace }) {
+  const { t, title, lines } = timelineInfo(a, inPlace);
+  const s = Q.signed(a);
+  return html`<button class=${'tl-item' + (inPlace ? ' inplace' : '')} style=${{ '--c': t.color || '#475569' }} onClick=${() => Nav.push(ActivityDetail, { id: a.id })}>
+    <span class="tl-time num">${tlTime(a.start, a.end, day)}</span>
+    <span class="tl-dot">${t.emoji || '⭐'}</span>
+    <span class="tl-card">
+      <span class="tl-title"><b>${title}</b>${Q.planned(a) ? html` <span class="tag plan">Planlı</span>` : ''}${s !== null ? html`<span class=${'tl-cost num ' + (s < 0 ? 'expense' : 'income')}>${(s < 0 ? '−' : '+') + F.money(Math.abs(s))}</span>` : ''}</span>
+      ${lines.map(([ic, txt]) => html`<span class="tl-line"><i>${ic}</i>${txt}</span>`)}
+    </span>
+  </button>`;
+}
+
 function DayTimeline({ acts, day }) {
-  return html`<div class="tl">${acts.map((a) => {
-    const { t, title, lines } = timelineInfo(a);
-    const s = Q.signed(a);
-    return html`<button class="tl-item" style=${{ '--c': t.color || '#475569' }} onClick=${() => Nav.push(ActivityDetail, { id: a.id })}>
-      <span class="tl-time num">${day && dayKey(a.start) < day ? html`<small>${dayKey(a.start) === dayKey(addDays(new Date(day + 'T12:00:00'), -1)) ? 'dünden' : F.shortDate(a.start).replace(/ \d{4}$/, '')}</small>${F.time(a.start)}` : F.time(a.start)}${day && a.end && dayKey(a.end) > day ? html`<small>yarına</small>` : ''}</span>
-      <span class="tl-dot">${t.emoji || '⭐'}</span>
-      <span class="tl-card">
-        <span class="tl-title"><b>${title}</b>${Q.planned(a) ? html` <span class="tag plan">Planlı</span>` : ''}${s !== null ? html`<span class=${'tl-cost num ' + (s < 0 ? 'expense' : 'income')}>${(s < 0 ? '−' : '+') + F.money(Math.abs(s))}</span>` : ''}</span>
-        ${lines.map(([ic, txt]) => html`<span class="tl-line"><i>${ic}</i>${txt}</span>`)}
-      </span>
-    </button>`;
+  return html`<div class="tl">${acts.map((a) => html`<${TlRow} a=${a} day=${day} />`)}</div>`;
+}
+
+/** Günü mekân bloklarına böler (Google Maps zaman çizelgesi gibi): aynı mekânda art arda yapılanlar tek blok,
+   ulaşım iki mekân arasında ayrı satır, mekânı bilinmeyen kayıt kendi başına durur (mekân uydurulmaz).
+   Mekân: kaydın kendi mekânı, yoksa ev rutinlerinde Ev (actPlaceId). Bloğun saati içindeki kayıtlardan gelir;
+   bu mekâna varan / buradan çıkan ulaşım kaydı varsa onun saatine kadar uzar. */
+function placeBlocks(acts) {
+  const out = [];
+  for (const a of acts) {
+    const t = Store.get('types', a.typeId) || {};
+    if (t.transport) { out.push({ kind: 'move', a }); continue; }
+    const pid = actPlaceId(a), p = pid && Store.get('places', pid);
+    const last = out[out.length - 1];
+    if (p && last && last.kind === 'place' && last.place.id === p.id) { last.acts.push(a); last.end = Math.max(last.end, a.end || a.start); continue; }
+    out.push(p ? { kind: 'place', place: p, acts: [a], start: a.start, end: a.end || a.start } : { kind: 'act', a });
+  }
+  for (let i = 0; i < out.length; i++) {
+    const b = out[i]; if (b.kind !== 'place') continue;
+    const pv = out[i - 1], nx = out[i + 1];
+    if (pv && pv.kind === 'move' && (pv.a.values || {}).to === b.place.id && pv.a.end) b.start = Math.min(b.start, pv.a.end);
+    if (nx && nx.kind === 'move' && (nx.a.values || {}).from === b.place.id) b.end = Math.max(b.end, nx.a.start);
+  }
+  return out;
+}
+
+function PlaceDay({ acts, day }) {
+  return html`<div class="tl">${placeBlocks(acts).map((b) => {
+    if (b.kind !== 'place') return html`<${TlRow} a=${b.a} day=${day} />`;
+    const p = b.place, visits = b.acts.filter((a) => (Store.get('types', a.typeId) || {}).visit), rest = b.acts.filter((a) => !visits.includes(a));
+    const t0 = Store.get('types', (rest[0] || b.acts[0]).typeId) || {};
+    const pe = placeEmoji(p) || t0.emoji || '📍';
+    const cost = b.acts.reduce((s, a) => s + (a.cost && !a.cost.income ? a.cost.amount : 0), 0);
+    const note = visits.map((a) => a.note).filter(Boolean).join(' · ');
+    const open = () => (visits.length === 1 && !rest.length ? Nav.push(ActivityDetail, { id: visits[0].id }) : Nav.push(PlaceSummary, { id: p.id }));
+    return html`<div class="tl-place" style=${{ '--c': '#c2413a' }}>
+      <button class="tl-phead" onClick=${open}>
+        <span class="tl-time num">${tlTime(b.start, b.end, day)}${b.end > b.start && dayKey(b.end) <= day ? html`<small class="tl-to">${F.time(b.end)}</small>` : ''}</span>
+        <span class="tl-dot pdot">${pe}</span>
+        <span class="tl-card pcard">
+          <span class="tl-title"><b>${p.name}</b>${p.id === homeId() && p.name !== 'Ev' ? html` <span class="tag">Ev</span>` : ''}${cost ? html`<span class="tl-cost num expense">−${F.money(cost)}</span>` : ''}</span>
+          <span class="tl-line"><i>⏱️</i>${[F.time(b.start) + (b.end > b.start ? '–' + F.time(b.end) : ''), b.end > b.start ? F.dur((b.end - b.start) / 60000) : null, p.kind, p.city].filter(Boolean).join(' · ')}</span>
+          ${note && html`<span class="tl-line"><i>📝</i>${note}</span>`}
+        </span>
+      </button>
+      ${rest.length > 0 && html`<div class="tl-sub">${rest.map((a) => html`<${TlRow} a=${a} day=${day} inPlace=${true} />`)}</div>`}
+    </div>`;
   })}</div>`;
 }
 
@@ -100,7 +154,7 @@ function TimelineTab({ onMap }) {
       </div>
       ${Store.mode === 'cloud' && !Store.ready && html`<div class="banner">${Store.slow ? 'Kayıtlara henüz ulaşılamadı. Bağlantı gelince kendiliğinden yüklenir.' : 'Kayıtlar yükleniyor…'}</div>`}
       ${Store.mode === 'local' && html`<div class="banner">Bu görünümde bulut kaydı kapalı: kayıtlar sadece bu tarayıcıda tutuluyor.</div>`}
-      ${acts.length > 0 ? html`<${DayTimeline} acts=${acts} day=${sel} />`
+      ${acts.length > 0 ? html`<${PlaceDay} acts=${acts} day=${sel} />`
         : html`<div class="group"><div class="row muted">${Store.ready && all.length === 0 ? 'İlk aktiviteni alttaki + ile ekle.' : 'Bu gün için kayıt yok.'}</div></div>`}
       <div style=${{ marginTop: '12px' }}><button class="btn block" onClick=${() => Nav.push(AddFlow, { day: sel })}>+ ${isToday ? 'Bugüne' : F.dayTitle(selDate) + ' gününe'} ekle</button></div>
       <${WearWarn} />
@@ -162,7 +216,7 @@ function dayTimeline(key) {
       if (to) items.push({ place: to, acts: [], start: a.end || a.start, end: a.end || a.start, via: a });
       continue;
     }
-    const p = locPlace(a.placeId);
+    const p = locPlace(actPlaceId(a));
     const last = items[items.length - 1];
     if (p && last && last.place && last.place.id === p.id) { last.acts.push(a); last.end = Math.max(last.end, a.end || a.start); continue; }
     items.push({ place: p, acts: [a], start: a.start, end: a.end || a.start });

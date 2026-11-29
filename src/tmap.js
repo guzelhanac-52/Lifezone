@@ -221,7 +221,7 @@ function MapTab({ onCalendar }) {
 
   const heat = tab === 'heat' ? heatPoints(heatRange) : [];
   const sig = tab === 'heat' ? 'heat|' + heatRange + '|' + heat.length + '|' + heat.reduce((s, p) => s + p[0] + p[1], 0).toFixed(4) : tab === 'day'
-    ? 'tl|' + day + '|' + tl.stops.map((s) => s.place.id + ':' + s.place.lat + ':' + s.place.lon + ':' + s.acts.length + ':' + (s.acts[0] ? (Store.get('types', s.acts[0].typeId) || {}).emoji : '') + ':' + (s.via ? s.via.id + (s.via.values || {}).by + (s.via.route ? s.via.route.line.length + s.via.route.line.slice(-6) : '') : s.auto ? 'auto' + s.auto.line.length : '')).join('|')
+    ? 'tl|' + day + '|' + tl.stops.map((s) => s.place.id + ':' + s.place.lat + ':' + s.place.lon + ':' + (placeEmoji(s.place) || '') + ':' + s.acts.length + ':' + (s.acts[0] ? (Store.get('types', s.acts[0].typeId) || {}).emoji : '') + ':' + (s.via ? s.via.id + (s.via.values || {}).by + (s.via.route ? s.via.route.line.length + s.via.route.line.slice(-6) : '') : s.auto ? 'auto' + s.auto.line.length : '')).join('|')
     : tab + '|' + (sel ? sel.kind + sel.key : '') + '|' + marks.map((m) => m.k + ':' + m.lat + ':' + m.lon + ':' + m.label + ':' + (m.n || '') + (m.emoji || '')).join('|') + '|' + shade.map((g) => g.key).join(',');
 
   useEffect(() => {
@@ -271,7 +271,7 @@ function MapTab({ onCalendar }) {
         const m = L.marker([s.place.lat, s.place.lon], {
           title: s.place.name, zIndexOffset: 1000 - s.no,
           icon: L.divIcon({ className: '', iconSize: [40, 40], iconAnchor: [20, 20],
-            html: `<div class="stop" style="--c:${t.color || '#46535f'}"><span>${esc(t.emoji || '📍')}</span><em>${nums}</em></div><b class="stoplbl">${esc(s.place.name)}</b>` }),
+            html: `<div class="stop" style="--c:${t.color || '#46535f'}"><span>${esc(placeEmoji(s.place) || t.emoji || '📍')}</span><em>${nums}</em></div><b class="stoplbl">${esc(s.place.name)}</b>` }),
         });
         m.on('click', () => setFocus(s.no));
         m.addTo(g);
@@ -415,7 +415,7 @@ function MapTab({ onCalendar }) {
               <div class="tltime num">${F.time(it.start)}${dur ? html`<br /><span class="muted">${F.time(it.end)}</span>` : ''}</div>
               <div class="tldot" style=${{ '--c': t.color || (veh ? veh[2] : '#46535f') }}>${it.no || '·'}</div>
               <button class="tlbody" onClick=${() => it.place ? setFocus(it.no) : Nav.push(ActivityDetail, { id: it.acts[0].id })}>
-                <div class="title">${it.place ? it.place.name : 'Konumsuz'}</div>
+                <div class="title">${it.place ? (placeEmoji(it.place) ? placeEmoji(it.place) + ' ' : '') + it.place.name : 'Konumsuz'}</div>
                 <div class="sub">${it.acts.length ? it.acts.map((a) => ((Store.get('types', a.typeId) || {}).emoji || '') + ' ' + Q.title(a)).join(' · ') : it.via ? 'Varış' : 'Çıkış'}</div>
                 <div class="sub num">${[dur ? F.dur(dur) : null, cost ? F.money(cost) : null, it.place ? it.place.city : null].filter(Boolean).join(' · ')}</div>
               </button>

@@ -242,11 +242,11 @@ const whenText = (a) => (a.approx ? approxLabel(a.approx) : F.shortDate(a.start)
 const BRUSH_FIELDS = () => [fld('brush', 'Fırça', 'item', { itemTypes: ['i_toothbrush'] }), fld('head', 'Başlık', 'item', { itemTypes: ['i_brushhead'] })];
 const DEFAULT_TYPES = [
   // durationInput: bitiş saati sorulmaz; süre girilir, bitiş kendiliğinden hesaplanır.
-  act({ id: 'sleep', name: 'Uyku', emoji: '😴', color: '#6366f1', durationInput: true, defaultDur: 480, quick: [360, 420, 450, 480, 510, 540], fields: [] }),
-  act({ id: 'shower', name: 'Duş', emoji: '🚿', color: '#0e7490', durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30] }),
+  act({ id: 'sleep', name: 'Uyku', emoji: '😴', color: '#6366f1', atHome: true, durationInput: true, defaultDur: 480, quick: [360, 420, 450, 480, 510, 540], fields: [] }),
+  act({ id: 'shower', name: 'Duş', emoji: '🚿', color: '#0e7490', atHome: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30] }),
   // Fırça ve başlık arşivden seçilir; bir sonraki kayıtta otomatik gelir.
-  act({ id: 'brush', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', durationInput: true, defaultDur: 2, quick: [1, 2, 3, 4, 5], fields: BRUSH_FIELDS() }),
-  act({ id: 'haircut', ...HAIRCUT, category: 'Kişisel bakım' }),
+  act({ id: 'brush', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', atHome: true, durationInput: true, defaultDur: 2, quick: [1, 2, 3, 4, 5], fields: BRUSH_FIELDS() }),
+  act({ id: 'haircut', ...HAIRCUT, category: 'Kişisel bakım', atHome: true, homeIf: ['where', 'Evde'] }),
   act({ id: 'intimacy', name: 'Cinsel aktivite', emoji: '❤️', color: '#db2777', durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60], fields: [fld('protection', 'Korunma', 'choice', opts('Var', 'Yok'))] }),
   act({ id: 'football', ...FOOTBALL, category: 'Spor' }),
   act({ id: 'gym', name: 'Spor salonu', emoji: '🏋️', color: '#ea580c', archived: true, usesCost: true, usesPlace: true, category: 'Spor', fields: [fld('area', 'Bölge', 'choice', opts('Üst vücut', 'Alt vücut', 'Tüm vücut', 'Kardiyo'))] }),
@@ -256,7 +256,7 @@ const DEFAULT_TYPES = [
   act({ id: 'game_play', name: 'Oyun oynama', emoji: '🎮', color: '#4f46e5', fields: [fld('game', 'Oyun', 'item', { itemTypes: ['i_ps5', 'i_pc'] })] }),
   act({ id: 'theatre', ...THEATRE }),
   act({ id: 'concert', ...CONCERT }),
-  act({ id: 'match', ...MATCH }),
+  act({ id: 'match', ...MATCH, atHome: true, homeIf: ['where', 'Evde / TV'] }),
   act({ id: 'transport', ...TRANSPORT }),
   act({ id: 'travel', ...TRAVEL }),
   act({ id: 'visit', ...VISIT }),
@@ -283,8 +283,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.20';
-const SEED_VERSION = 32;
+const APP_VERSION = 'v0.21';
+const SEED_VERSION = 33;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -644,6 +644,13 @@ const Store = {
       if (sh && !(sh.fields || []).some((f) => f.id === 'where')) {
         this.save('types', { ...sh, placeIf: SHOPPING.placeIf, defaultVals: SHOPPING.defaultVals, quietIf: SHOPPING.quietIf, fields: [SHOPPING.fields[0], ...(sh.fields || [])] });
         for (const a of this.list('activities')) if (a.typeId === 'shopping' && !(a.values && a.values.where)) this.save('activities', { ...a, values: { ...(a.values || {}), where: 'Mağazada' } });
+      }
+    }
+    if (v < 33 && v > 0) {
+      // Mekân odaklı zaman çizelgesi: mekânsız girilen ev rutinleri Ayarlar › Ev'de seçilen mekânın altına düşer.
+      for (const id of ['sleep', 'shower', 'brush', 'haircut', 'match']) {
+        const t = this.get('types', id), def = DEFAULT_TYPES.find((x) => x.id === id);
+        if (t && t.atHome == null && def) this.save('types', { ...t, atHome: true, ...(def.homeIf ? { homeIf: def.homeIf } : {}) });
       }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });

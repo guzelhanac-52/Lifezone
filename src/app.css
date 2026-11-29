@@ -509,3 +509,17 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
 .lz-heat { pointer-events: none; }
 .heatlegend { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin: 6px 0; }
 .heatlegend i { flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #4f6bff, #22d3ee, #4ade80, #facc15, #f97316, #e2483d); }
+
+/* Mekân odaklı akış: büyük satır mekân (kendi sembolü), altında orada yapılanlar. */
+.tl-place { display: grid; gap: 6px; }
+.tl-phead { position: relative; display: grid; grid-template-columns: 46px 40px 1fr; align-items: start; gap: 0; border: 0; background: none; padding: 0; text-align: left; color: inherit; font: inherit; }
+.tl-phead .tl-time { color: inherit; }
+.tl-time small.tl-to { font-size: 12px; color: var(--muted); opacity: 1; margin-top: 2px; }
+.tl-dot.pdot { border-radius: 12px; font-size: 21px; background: var(--surface); box-shadow: 0 0 0 3px var(--bg), inset 0 0 0 2px var(--c); }
+.tl-card.pcard { background: color-mix(in srgb, var(--c) 7%, var(--surface)); border-left-width: 5px; }
+.tl-phead:active .tl-card { background: var(--surface-2); }
+.tl-phead .tl-title b { font-size: 17px; }
+.tl-sub { display: grid; gap: 6px; }
+.tl-item.inplace .tl-time { font-size: 12.5px; font-weight: 600; padding-top: 7px; }
+.tl-item.inplace .tl-dot { width: 30px; height: 30px; font-size: 15px; justify-self: center; margin-top: 3px; }
+.tl-item.inplace .tl-card { margin-left: 22px; padding: 6px 10px 7px; box-shadow: none; border: 1px solid var(--line); border-left: 3px solid var(--c); }

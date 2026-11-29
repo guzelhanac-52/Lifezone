@@ -161,7 +161,7 @@ function placeStats(pid) {
 
 /* Mekân türleri: ad + varsayılan emoji. Emoji isteğe bağlı olarak değiştirilebilir. */
 const PLACE_KINDS = [['Ev', '🏠'], ['Arkadaş / akraba evi', '🏡'], ['İş', '💼'], ['Okul', '🏫'], ['Restoran', '🍽️'], ['Kafe', '☕'], ['Bar', '🍺'], ['Market', '🛒'],
-  ['AVM', '🛍️'], ['Mağaza', '🏬'], ['Berber / kuaför', '💈'], ['Halısaha', '⚽'], ['Spor salonu', '🏋️'], ['Stadyum', '🏟️'], ['Sinema', '🎬'], ['Tiyatro', '🎭'],
+  ['AVM', '🛍️'], ['Mağaza', '🏬'], ['Berber / kuaför', '💈'], ['Halısaha', '🥅'], ['Spor salonu', '🏋️'], ['Stadyum', '🏟️'], ['Sinema', '🎬'], ['Tiyatro', '🎭'],
   ['Konser salonu', '🎵'], ['Hastane', '🏥'], ['Eczane', '💊'], ['Park', '🌳'], ['Plaj', '🏖️'], ['Cami', '🕌'], ['Müze', '🏛️'], ['Otel', '🏨'],
   ['Havalimanı', '✈️'], ['İstasyon / durak', '🚉'], ['İskele', '⛴️'], ['Benzinlik', '⛽'], ['Banka', '🏦'], ['Diğer', '📍']];
 /** Konumu girilmiş mi? Acele kaydedilen (yalnız adı olan) mekânlarda konum yoktur. */
@@ -180,6 +180,18 @@ const kindEmoji = (k) => {
   const p = Store.list('places').find((x) => x.kind === k && (x.kindEmoji || x.emoji));
   return p ? p.kindEmoji || p.emoji : null;
 };
+/** Ev: Ayarlar › Ev'de seçilen mekân (meta/prefs.homeId). Silinmişse null. */
+const homeId = () => { const m = Store.get('meta', 'prefs'), id = m && m.homeId; return id && Store.get('places', id) ? id : null; };
+const setHome = (id) => Store.save('meta', { ...(Store.get('meta', 'prefs') || {}), id: 'prefs', homeId: id || null });
+/** Kaydın zaman çizelgesindeki mekânı: kendi mekânı, yoksa türü "evde yapılır" ise (atHome; homeIf: ör. tıraşta Evde) Ev.
+   Ulaşım kayıtlarının mekânı yoktur (iki mekân arası). */
+function actPlaceId(a) {
+  if (a.placeId) return a.placeId;
+  const t = Store.get('types', a.typeId);
+  if (!t || t.transport || !t.atHome) return null;
+  if (t.homeIf && !(a.values && a.values[t.homeIf[0]] === t.homeIf[1])) return null;
+  return homeId();
+}
 /** Mekânın kendi emojisi (elle girilen ya da türünden); yoksa null. */
 const placeEmoji = (p) => (p && (p.emoji || kindEmoji(p.kind))) || null;
 // OpenStreetMap etiketinden mekân türü tahmini.

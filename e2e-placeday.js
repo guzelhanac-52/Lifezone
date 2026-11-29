@@ -1,0 +1,97 @@
+// Mekân odaklı akış: mekân blokları + altında aktiviteler, ulaşım arada, Ev varsayılan mekân, mekân sembolü (v0.21).
+const { chromium } = require('playwright'); const fs = require('fs');
+(async () => {
+  const W = __dirname + '/', S = (process.env.SHOTS || '/tmp/shots/');
+  const body = fs.readFileSync(W + 'dist/lifezone.html', 'utf8');
+  const b = await chromium.launch(); const errs = [];
+  const ok = (c, m) => console.log((c ? 'OK ' : 'FAIL ') + m);
+  const open = async (pre, tab = 'timeline') => {
+    const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
+    await ctx.addInitScript(([d, tb]) => { if (!sessionStorage.getItem('x')) { if (d) localStorage.setItem('lifezone.local.v1', d); sessionStorage.setItem('x', 1); } localStorage.setItem('lifezone.tab', tb); localStorage.setItem('lifezone.flowview', 'cal'); }, [pre ? JSON.stringify(pre) : null, tab]);
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => errs.push('PAGEERR ' + e.message));
+    await page.route('**/*', (route) => { const u = route.request().url();
+      const map = { 'standalone.umd.js': 'vendor/preact-htm.umd.js', 'leaflet/1.9.4/leaflet.js': 'vendor/leaflet.js', 'leaflet.markercluster.js': 'vendor/leaflet.markercluster.js' };
+      for (const [k, v] of Object.entries(map)) if (u.includes(k)) return route.fulfill({ body: fs.readFileSync(W + v), contentType: 'application/javascript' });
+      if (u.startsWith('http://app.test')) return route.fulfill({ body: `<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"></head><body>${body}</body></html>`, contentType: 'text/html' });
+      return route.abort(); });
+    await page.goto('http://app.test/'); await page.waitForTimeout(900);
+    return page;
+  };
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  const at = (h, m) => { const d = new Date(y); d.setHours(h, m, 0, 0); return d.getTime(); };
+  const places = [{ id: 'ph', name: 'Evim', kind: 'Ev', city: 'Ankara', lat: 39.97, lon: 32.63 }, { id: 'p2', name: 'Cumhuriyet Halısahası', kind: 'Halısaha', city: 'Ankara', lat: 39.99, lon: 32.70 },
+    { id: 'p3', name: 'Göksu Parkı', kind: 'Park', city: 'Ankara', lat: 39.96, lon: 32.62 }];
+  const acts = [
+    { id: 'a1', typeId: 'brush', start: at(11, 26), end: at(11, 28), values: {} },
+    { id: 'a2', typeId: 'shower', start: at(13, 30), end: at(13, 40), values: {} },
+    { id: 'a3', typeId: 'transport', start: at(16, 0), end: at(16, 30), values: { from: 'ph', to: 'p2', by: 'Araba' } },
+    { id: 'a4', typeId: 'football', start: at(16, 30), end: at(17, 30), placeId: 'p2', values: {}, cost: { amount: 150 } },
+    { id: 'a5', typeId: 'book', start: at(18, 0), end: at(18, 30), values: {} },
+    { id: 'a6', typeId: 'haircut', start: at(19, 0), end: at(19, 20), values: { where: 'Berberde', what: 'Saç' } },
+    { id: 'a7', typeId: 'visit', start: at(20, 0), placeId: 'p3', values: {}, note: 'Bankta oturdum' },
+  ];
+  // 1) Ev seçilmemişken: ev rutinleri mekânsız kalır (uydurulmaz).
+  let page = await open({ places, activities: acts });
+  await page.click('button[aria-label="Önceki gün"]'); await page.waitForTimeout(300);
+  let n = await page.evaluate(() => [document.querySelectorAll('.tl-place').length, document.querySelectorAll('.tl-item').length]);
+  ok(n[0] === 2, 'no home: 2 place blocks (halısaha, park) ' + n);
+  await page.context().close();
+
+  // 2) Ev seçilince: Ev bloğu > diş + duş, sonra araba, sonra Halısaha > maç.
+  page = await open({ places, activities: acts, meta: [{ id: 'prefs', homeId: 'ph' }] });
+  await page.click('button[aria-label="Önceki gün"]'); await page.waitForTimeout(300);
+  await page.screenshot({ path: S + 'pd1-feed.png', fullPage: true });
+  const blocks = await page.evaluate(() => [...document.querySelectorAll('.tl > *')].map((el) => el.classList.contains('tl-place')
+    ? { place: el.querySelector('.tl-phead b').textContent, dot: el.querySelector('.pdot').textContent, head: el.querySelector('.tl-phead').textContent, kids: [...el.querySelectorAll('.tl-sub .tl-item b')].map((x) => x.textContent) }
+    : { item: el.querySelector('b').textContent, text: el.textContent }));
+  console.log(JSON.stringify(blocks));
+  ok(blocks.length === 6, 'six rows');
+  ok(blocks[0].place === 'Evim' && blocks[0].dot === '🏠' && blocks[0].kids.length === 2 && /Diş/.test(blocks[0].kids[0]) && /Duş/.test(blocks[0].kids[1]), 'home block with brush + shower');
+  ok(/11:26/.test(blocks[0].head) && /16:00/.test(blocks[0].head), 'home block 11:26–16:00 (until car leaves)');
+  ok(blocks[1].item && /Araba/.test(blocks[1].text), 'transport between places');
+  ok(blocks[2].place === 'Cumhuriyet Halısahası' && blocks[2].dot === '🥅' && blocks[2].kids.length === 1 && /16:30/.test(blocks[2].head) && /17:30/.test(blocks[2].head), 'pitch block 🥅 with match');
+  ok(await page.locator('.tl-place:has-text("Cumhuriyet") .tl-sub .tl-dot').first().textContent() === '⚽', 'activity keeps own emoji');
+  ok(blocks[3].item && blocks[4].item && /Berber|Saç/.test(blocks[4].text), 'placeless book + barber haircut stand alone');
+  ok(blocks[5].place === 'Göksu Parkı' && blocks[5].dot === '🌳' && blocks[5].kids.length === 0 && /Bankta/.test(blocks[5].head), 'visit-only park block with note');
+  ok(!(await page.locator('.tl-sub .tl-line:has-text("📍")').count()), 'no redundant place line under block');
+  // Mekân bloğuna dokununca mekân özeti; ziyaret bloğunda ziyaret kaydı.
+  await page.click('.tl-phead:has-text("Cumhuriyet")'); await page.waitForTimeout(300);
+  ok(await page.locator('.sheet >> nth=-1').textContent().then((t) => t.includes('Cumhuriyet')), 'tap block opens place');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(100);
+  // Harita Gün: Ev ilk durak, işaretlerde mekân sembolü.
+  const tl = await page.evaluate(() => { const k = dayKey(Date.now() - 864e5); const d = dayTimeline(k); return d.stops.map((s) => s.place.id); });
+  ok(tl[0] === 'ph' && tl.includes('p2'), 'map day: home stop first ' + tl);
+  await page.context().close();
+
+  page = await open({ places, activities: acts, meta: [{ id: 'prefs', homeId: 'ph' }] }, 'timeline');
+  await page.click('#to-map'); await page.waitForTimeout(900);
+  const pick = page.locator('#tl-date'); if (await pick.count()) { await pick.fill(await page.evaluate(() => dayKey(Date.now() - 864e5))); await page.waitForTimeout(600); }
+  await page.screenshot({ path: S + 'pd2-map.png' });
+  const marks = await page.evaluate(() => [...document.querySelectorAll('.stop span')].map((x) => x.textContent));
+  ok(marks.includes('🏠') && marks.includes('🥅'), 'map markers use place emoji ' + marks);
+  await page.context().close();
+
+  // 3) Ayarlar › Ev: seç / kaldır; tür ayarı.
+  page = await open({ places: [{ id: 'q1', name: 'Bizim ev', city: 'Ankara', lat: 39.9, lon: 32.8 }], activities: [] });
+  await page.click('.tab:has-text("Ayarlar")'); await page.waitForTimeout(200);
+  await page.click('.row:has-text("Ev") >> text=Seçilmedi'); await page.waitForTimeout(300);
+  await page.click('#home-pick'); await page.waitForTimeout(300);
+  await page.click('.row:has-text("Bizim ev")'); await page.waitForTimeout(300);
+  let r = await page.evaluate(() => [homeId(), Store.get('places', 'q1').kind]);
+  ok(r[0] === 'q1' && r[1] === 'Ev', 'home picked, kind set ' + r);
+  await page.screenshot({ path: S + 'pd3-home.png', fullPage: true });
+  ok(await page.locator('.sheet >> nth=-1 >> text=Uyku').count() > 0, 'home types listed');
+  await page.click('#home-clear'); await page.waitForTimeout(200);
+  ok(await page.evaluate(() => homeId()) === null, 'home cleared');
+  await page.context().close();
+
+  // 4) v32'den göç: ev rutinleri atHome alır.
+  page = await open({ meta: [{ id: 'seed', v: 32 }], types: [{ id: 'sleep', name: 'Uyku', emoji: '😴', mode: 'activity', fields: [] }, { id: 'haircut', name: 'Tıraş', emoji: '💈', mode: 'activity', fields: [] }], activities: [] });
+  r = await page.evaluate(() => [Store.get('types', 'sleep').atHome, JSON.stringify(Store.get('types', 'haircut').homeIf), Store.get('meta', 'seed').v]);
+  ok(r[0] === true && r[1] === '["where","Evde"]' && r[2] === 33, 'migration v33 ' + r);
+  await page.click('.tab:has-text("Ayarlar")'); await page.click('text=Türler'); await page.waitForTimeout(300);
+  await page.click('.row:has-text("Uyku")'); await page.waitForTimeout(300);
+  ok(await page.isChecked('#t-home'), 'type editor home toggle');
+  console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();
+})();

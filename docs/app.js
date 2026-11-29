@@ -242,11 +242,11 @@ const whenText = (a) => (a.approx ? approxLabel(a.approx) : F.shortDate(a.start)
 const BRUSH_FIELDS = () => [fld('brush', 'Fırça', 'item', { itemTypes: ['i_toothbrush'] }), fld('head', 'Başlık', 'item', { itemTypes: ['i_brushhead'] })];
 const DEFAULT_TYPES = [
   // durationInput: bitiş saati sorulmaz; süre girilir, bitiş kendiliğinden hesaplanır.
-  act({ id: 'sleep', name: 'Uyku', emoji: '😴', color: '#6366f1', durationInput: true, defaultDur: 480, quick: [360, 420, 450, 480, 510, 540], fields: [] }),
-  act({ id: 'shower', name: 'Duş', emoji: '🚿', color: '#0e7490', durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30] }),
+  act({ id: 'sleep', name: 'Uyku', emoji: '😴', color: '#6366f1', atHome: true, durationInput: true, defaultDur: 480, quick: [360, 420, 450, 480, 510, 540], fields: [] }),
+  act({ id: 'shower', name: 'Duş', emoji: '🚿', color: '#0e7490', atHome: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30] }),
   // Fırça ve başlık arşivden seçilir; bir sonraki kayıtta otomatik gelir.
-  act({ id: 'brush', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', durationInput: true, defaultDur: 2, quick: [1, 2, 3, 4, 5], fields: BRUSH_FIELDS() }),
-  act({ id: 'haircut', ...HAIRCUT, category: 'Kişisel bakım' }),
+  act({ id: 'brush', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', atHome: true, durationInput: true, defaultDur: 2, quick: [1, 2, 3, 4, 5], fields: BRUSH_FIELDS() }),
+  act({ id: 'haircut', ...HAIRCUT, category: 'Kişisel bakım', atHome: true, homeIf: ['where', 'Evde'] }),
   act({ id: 'intimacy', name: 'Cinsel aktivite', emoji: '❤️', color: '#db2777', durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60], fields: [fld('protection', 'Korunma', 'choice', opts('Var', 'Yok'))] }),
   act({ id: 'football', ...FOOTBALL, category: 'Spor' }),
   act({ id: 'gym', name: 'Spor salonu', emoji: '🏋️', color: '#ea580c', archived: true, usesCost: true, usesPlace: true, category: 'Spor', fields: [fld('area', 'Bölge', 'choice', opts('Üst vücut', 'Alt vücut', 'Tüm vücut', 'Kardiyo'))] }),
@@ -256,7 +256,7 @@ const DEFAULT_TYPES = [
   act({ id: 'game_play', name: 'Oyun oynama', emoji: '🎮', color: '#4f46e5', fields: [fld('game', 'Oyun', 'item', { itemTypes: ['i_ps5', 'i_pc'] })] }),
   act({ id: 'theatre', ...THEATRE }),
   act({ id: 'concert', ...CONCERT }),
-  act({ id: 'match', ...MATCH }),
+  act({ id: 'match', ...MATCH, atHome: true, homeIf: ['where', 'Evde / TV'] }),
   act({ id: 'transport', ...TRANSPORT }),
   act({ id: 'travel', ...TRAVEL }),
   act({ id: 'visit', ...VISIT }),
@@ -283,8 +283,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.20';
-const SEED_VERSION = 32;
+const APP_VERSION = 'v0.21';
+const SEED_VERSION = 33;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -644,6 +644,13 @@ const Store = {
       if (sh && !(sh.fields || []).some((f) => f.id === 'where')) {
         this.save('types', { ...sh, placeIf: SHOPPING.placeIf, defaultVals: SHOPPING.defaultVals, quietIf: SHOPPING.quietIf, fields: [SHOPPING.fields[0], ...(sh.fields || [])] });
         for (const a of this.list('activities')) if (a.typeId === 'shopping' && !(a.values && a.values.where)) this.save('activities', { ...a, values: { ...(a.values || {}), where: 'Mağazada' } });
+      }
+    }
+    if (v < 33 && v > 0) {
+      // Mekân odaklı zaman çizelgesi: mekânsız girilen ev rutinleri Ayarlar › Ev'de seçilen mekânın altına düşer.
+      for (const id of ['sleep', 'shower', 'brush', 'haircut', 'match']) {
+        const t = this.get('types', id), def = DEFAULT_TYPES.find((x) => x.id === id);
+        if (t && t.atHome == null && def) this.save('types', { ...t, atHome: true, ...(def.homeIf ? { homeIf: def.homeIf } : {}) });
       }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
@@ -3692,7 +3699,7 @@ function placeStats(pid) {
 
 /* Mekân türleri: ad + varsayılan emoji. Emoji isteğe bağlı olarak değiştirilebilir. */
 const PLACE_KINDS = [['Ev', '🏠'], ['Arkadaş / akraba evi', '🏡'], ['İş', '💼'], ['Okul', '🏫'], ['Restoran', '🍽️'], ['Kafe', '☕'], ['Bar', '🍺'], ['Market', '🛒'],
-  ['AVM', '🛍️'], ['Mağaza', '🏬'], ['Berber / kuaför', '💈'], ['Halısaha', '⚽'], ['Spor salonu', '🏋️'], ['Stadyum', '🏟️'], ['Sinema', '🎬'], ['Tiyatro', '🎭'],
+  ['AVM', '🛍️'], ['Mağaza', '🏬'], ['Berber / kuaför', '💈'], ['Halısaha', '🥅'], ['Spor salonu', '🏋️'], ['Stadyum', '🏟️'], ['Sinema', '🎬'], ['Tiyatro', '🎭'],
   ['Konser salonu', '🎵'], ['Hastane', '🏥'], ['Eczane', '💊'], ['Park', '🌳'], ['Plaj', '🏖️'], ['Cami', '🕌'], ['Müze', '🏛️'], ['Otel', '🏨'],
   ['Havalimanı', '✈️'], ['İstasyon / durak', '🚉'], ['İskele', '⛴️'], ['Benzinlik', '⛽'], ['Banka', '🏦'], ['Diğer', '📍']];
 /** Konumu girilmiş mi? Acele kaydedilen (yalnız adı olan) mekânlarda konum yoktur. */
@@ -3711,6 +3718,18 @@ const kindEmoji = (k) => {
   const p = Store.list('places').find((x) => x.kind === k && (x.kindEmoji || x.emoji));
   return p ? p.kindEmoji || p.emoji : null;
 };
+/** Ev: Ayarlar › Ev'de seçilen mekân (meta/prefs.homeId). Silinmişse null. */
+const homeId = () => { const m = Store.get('meta', 'prefs'), id = m && m.homeId; return id && Store.get('places', id) ? id : null; };
+const setHome = (id) => Store.save('meta', { ...(Store.get('meta', 'prefs') || {}), id: 'prefs', homeId: id || null });
+/** Kaydın zaman çizelgesindeki mekânı: kendi mekânı, yoksa türü "evde yapılır" ise (atHome; homeIf: ör. tıraşta Evde) Ev.
+   Ulaşım kayıtlarının mekânı yoktur (iki mekân arası). */
+function actPlaceId(a) {
+  if (a.placeId) return a.placeId;
+  const t = Store.get('types', a.typeId);
+  if (!t || t.transport || !t.atHome) return null;
+  if (t.homeIf && !(a.values && a.values[t.homeIf[0]] === t.homeIf[1])) return null;
+  return homeId();
+}
 /** Mekânın kendi emojisi (elle girilen ya da türünden); yoksa null. */
 const placeEmoji = (p) => (p && (p.emoji || kindEmoji(p.kind))) || null;
 // OpenStreetMap etiketinden mekân türü tahmini.
@@ -4221,7 +4240,7 @@ function TopBar({ title, children }) {
 const VEHICLE = { 'Uçak': '✈️', 'Otobüs': '🚌', 'Tren': '🚆', 'Araba': '🚗', 'Gemi': '⛴️' };
 
 /** Zaman çizelgesinde bir kaydın başlığı ve ayrıntı satırları. */
-function timelineInfo(a) {
+function timelineInfo(a, inPlace) {
   const t = Store.get('types', a.typeId) || { name: 'Aktivite', fields: [] };
   const v = a.values || {};
   const lines = [];
@@ -4239,23 +4258,77 @@ function timelineInfo(a) {
   const d = Q.duration(a);
   if (d) lines.push(['⏱️', F.time(a.start) + '–' + F.time(a.end) + ' · ' + F.dur(d)]);
   const p = Store.get('places', a.placeId);
-  if (p) lines.push(['📍', [p.name, p.city].filter(Boolean).join(', ')]);
+  if (p && !inPlace) lines.push(['📍', [p.name, p.city].filter(Boolean).join(', ')]);
   if (a.ticket) lines.push(['🎟️', ['Bilet alındı', a.ticket.seat && 'Koltuk ' + a.ticket.seat].filter(Boolean).join(' · ')]);
   return { t, title, lines };
 }
 
+/** Saat etiketi: önceki günden başlayan ya da ertesi güne taşan kayıtlarda küçük not. */
+function tlTime(start, end, day) {
+  return html`${day && dayKey(start) < day ? html`<small>${dayKey(start) === dayKey(addDays(new Date(day + 'T12:00:00'), -1)) ? 'dünden' : F.shortDate(start).replace(/ \d{4}$/, '')}</small>${F.time(start)}` : F.time(start)}${day && end && dayKey(end) > day ? html`<small>yarına</small>` : ''}`;
+}
+
+function TlRow({ a, day, inPlace }) {
+  const { t, title, lines } = timelineInfo(a, inPlace);
+  const s = Q.signed(a);
+  return html`<button class=${'tl-item' + (inPlace ? ' inplace' : '')} style=${{ '--c': t.color || '#475569' }} onClick=${() => Nav.push(ActivityDetail, { id: a.id })}>
+    <span class="tl-time num">${tlTime(a.start, a.end, day)}</span>
+    <span class="tl-dot">${t.emoji || '⭐'}</span>
+    <span class="tl-card">
+      <span class="tl-title"><b>${title}</b>${Q.planned(a) ? html` <span class="tag plan">Planlı</span>` : ''}${s !== null ? html`<span class=${'tl-cost num ' + (s < 0 ? 'expense' : 'income')}>${(s < 0 ? '−' : '+') + F.money(Math.abs(s))}</span>` : ''}</span>
+      ${lines.map(([ic, txt]) => html`<span class="tl-line"><i>${ic}</i>${txt}</span>`)}
+    </span>
+  </button>`;
+}
+
 function DayTimeline({ acts, day }) {
-  return html`<div class="tl">${acts.map((a) => {
-    const { t, title, lines } = timelineInfo(a);
-    const s = Q.signed(a);
-    return html`<button class="tl-item" style=${{ '--c': t.color || '#475569' }} onClick=${() => Nav.push(ActivityDetail, { id: a.id })}>
-      <span class="tl-time num">${day && dayKey(a.start) < day ? html`<small>${dayKey(a.start) === dayKey(addDays(new Date(day + 'T12:00:00'), -1)) ? 'dünden' : F.shortDate(a.start).replace(/ \d{4}$/, '')}</small>${F.time(a.start)}` : F.time(a.start)}${day && a.end && dayKey(a.end) > day ? html`<small>yarına</small>` : ''}</span>
-      <span class="tl-dot">${t.emoji || '⭐'}</span>
-      <span class="tl-card">
-        <span class="tl-title"><b>${title}</b>${Q.planned(a) ? html` <span class="tag plan">Planlı</span>` : ''}${s !== null ? html`<span class=${'tl-cost num ' + (s < 0 ? 'expense' : 'income')}>${(s < 0 ? '−' : '+') + F.money(Math.abs(s))}</span>` : ''}</span>
-        ${lines.map(([ic, txt]) => html`<span class="tl-line"><i>${ic}</i>${txt}</span>`)}
-      </span>
-    </button>`;
+  return html`<div class="tl">${acts.map((a) => html`<${TlRow} a=${a} day=${day} />`)}</div>`;
+}
+
+/** Günü mekân bloklarına böler (Google Maps zaman çizelgesi gibi): aynı mekânda art arda yapılanlar tek blok,
+   ulaşım iki mekân arasında ayrı satır, mekânı bilinmeyen kayıt kendi başına durur (mekân uydurulmaz).
+   Mekân: kaydın kendi mekânı, yoksa ev rutinlerinde Ev (actPlaceId). Bloğun saati içindeki kayıtlardan gelir;
+   bu mekâna varan / buradan çıkan ulaşım kaydı varsa onun saatine kadar uzar. */
+function placeBlocks(acts) {
+  const out = [];
+  for (const a of acts) {
+    const t = Store.get('types', a.typeId) || {};
+    if (t.transport) { out.push({ kind: 'move', a }); continue; }
+    const pid = actPlaceId(a), p = pid && Store.get('places', pid);
+    const last = out[out.length - 1];
+    if (p && last && last.kind === 'place' && last.place.id === p.id) { last.acts.push(a); last.end = Math.max(last.end, a.end || a.start); continue; }
+    out.push(p ? { kind: 'place', place: p, acts: [a], start: a.start, end: a.end || a.start } : { kind: 'act', a });
+  }
+  for (let i = 0; i < out.length; i++) {
+    const b = out[i]; if (b.kind !== 'place') continue;
+    const pv = out[i - 1], nx = out[i + 1];
+    if (pv && pv.kind === 'move' && (pv.a.values || {}).to === b.place.id && pv.a.end) b.start = Math.min(b.start, pv.a.end);
+    if (nx && nx.kind === 'move' && (nx.a.values || {}).from === b.place.id) b.end = Math.max(b.end, nx.a.start);
+  }
+  return out;
+}
+
+function PlaceDay({ acts, day }) {
+  return html`<div class="tl">${placeBlocks(acts).map((b) => {
+    if (b.kind !== 'place') return html`<${TlRow} a=${b.a} day=${day} />`;
+    const p = b.place, visits = b.acts.filter((a) => (Store.get('types', a.typeId) || {}).visit), rest = b.acts.filter((a) => !visits.includes(a));
+    const t0 = Store.get('types', (rest[0] || b.acts[0]).typeId) || {};
+    const pe = placeEmoji(p) || t0.emoji || '📍';
+    const cost = b.acts.reduce((s, a) => s + (a.cost && !a.cost.income ? a.cost.amount : 0), 0);
+    const note = visits.map((a) => a.note).filter(Boolean).join(' · ');
+    const open = () => (visits.length === 1 && !rest.length ? Nav.push(ActivityDetail, { id: visits[0].id }) : Nav.push(PlaceSummary, { id: p.id }));
+    return html`<div class="tl-place" style=${{ '--c': '#c2413a' }}>
+      <button class="tl-phead" onClick=${open}>
+        <span class="tl-time num">${tlTime(b.start, b.end, day)}${b.end > b.start && dayKey(b.end) <= day ? html`<small class="tl-to">${F.time(b.end)}</small>` : ''}</span>
+        <span class="tl-dot pdot">${pe}</span>
+        <span class="tl-card pcard">
+          <span class="tl-title"><b>${p.name}</b>${p.id === homeId() && p.name !== 'Ev' ? html` <span class="tag">Ev</span>` : ''}${cost ? html`<span class="tl-cost num expense">−${F.money(cost)}</span>` : ''}</span>
+          <span class="tl-line"><i>⏱️</i>${[F.time(b.start) + (b.end > b.start ? '–' + F.time(b.end) : ''), b.end > b.start ? F.dur((b.end - b.start) / 60000) : null, p.kind, p.city].filter(Boolean).join(' · ')}</span>
+          ${note && html`<span class="tl-line"><i>📝</i>${note}</span>`}
+        </span>
+      </button>
+      ${rest.length > 0 && html`<div class="tl-sub">${rest.map((a) => html`<${TlRow} a=${a} day=${day} inPlace=${true} />`)}</div>`}
+    </div>`;
   })}</div>`;
 }
 
@@ -4313,7 +4386,7 @@ function TimelineTab({ onMap }) {
       </div>
       ${Store.mode === 'cloud' && !Store.ready && html`<div class="banner">${Store.slow ? 'Kayıtlara henüz ulaşılamadı. Bağlantı gelince kendiliğinden yüklenir.' : 'Kayıtlar yükleniyor…'}</div>`}
       ${Store.mode === 'local' && html`<div class="banner">Bu görünümde bulut kaydı kapalı: kayıtlar sadece bu tarayıcıda tutuluyor.</div>`}
-      ${acts.length > 0 ? html`<${DayTimeline} acts=${acts} day=${sel} />`
+      ${acts.length > 0 ? html`<${PlaceDay} acts=${acts} day=${sel} />`
         : html`<div class="group"><div class="row muted">${Store.ready && all.length === 0 ? 'İlk aktiviteni alttaki + ile ekle.' : 'Bu gün için kayıt yok.'}</div></div>`}
       <div style=${{ marginTop: '12px' }}><button class="btn block" onClick=${() => Nav.push(AddFlow, { day: sel })}>+ ${isToday ? 'Bugüne' : F.dayTitle(selDate) + ' gününe'} ekle</button></div>
       <${WearWarn} />
@@ -4375,7 +4448,7 @@ function dayTimeline(key) {
       if (to) items.push({ place: to, acts: [], start: a.end || a.start, end: a.end || a.start, via: a });
       continue;
     }
-    const p = locPlace(a.placeId);
+    const p = locPlace(actPlaceId(a));
     const last = items[items.length - 1];
     if (p && last && last.place && last.place.id === p.id) { last.acts.push(a); last.end = Math.max(last.end, a.end || a.start); continue; }
     items.push({ place: p, acts: [a], start: a.start, end: a.end || a.start });
@@ -4637,7 +4710,7 @@ function MapTab({ onCalendar }) {
 
   const heat = tab === 'heat' ? heatPoints(heatRange) : [];
   const sig = tab === 'heat' ? 'heat|' + heatRange + '|' + heat.length + '|' + heat.reduce((s, p) => s + p[0] + p[1], 0).toFixed(4) : tab === 'day'
-    ? 'tl|' + day + '|' + tl.stops.map((s) => s.place.id + ':' + s.place.lat + ':' + s.place.lon + ':' + s.acts.length + ':' + (s.acts[0] ? (Store.get('types', s.acts[0].typeId) || {}).emoji : '') + ':' + (s.via ? s.via.id + (s.via.values || {}).by + (s.via.route ? s.via.route.line.length + s.via.route.line.slice(-6) : '') : s.auto ? 'auto' + s.auto.line.length : '')).join('|')
+    ? 'tl|' + day + '|' + tl.stops.map((s) => s.place.id + ':' + s.place.lat + ':' + s.place.lon + ':' + (placeEmoji(s.place) || '') + ':' + s.acts.length + ':' + (s.acts[0] ? (Store.get('types', s.acts[0].typeId) || {}).emoji : '') + ':' + (s.via ? s.via.id + (s.via.values || {}).by + (s.via.route ? s.via.route.line.length + s.via.route.line.slice(-6) : '') : s.auto ? 'auto' + s.auto.line.length : '')).join('|')
     : tab + '|' + (sel ? sel.kind + sel.key : '') + '|' + marks.map((m) => m.k + ':' + m.lat + ':' + m.lon + ':' + m.label + ':' + (m.n || '') + (m.emoji || '')).join('|') + '|' + shade.map((g) => g.key).join(',');
 
   useEffect(() => {
@@ -4687,7 +4760,7 @@ function MapTab({ onCalendar }) {
         const m = L.marker([s.place.lat, s.place.lon], {
           title: s.place.name, zIndexOffset: 1000 - s.no,
           icon: L.divIcon({ className: '', iconSize: [40, 40], iconAnchor: [20, 20],
-            html: `<div class="stop" style="--c:${t.color || '#46535f'}"><span>${esc(t.emoji || '📍')}</span><em>${nums}</em></div><b class="stoplbl">${esc(s.place.name)}</b>` }),
+            html: `<div class="stop" style="--c:${t.color || '#46535f'}"><span>${esc(placeEmoji(s.place) || t.emoji || '📍')}</span><em>${nums}</em></div><b class="stoplbl">${esc(s.place.name)}</b>` }),
         });
         m.on('click', () => setFocus(s.no));
         m.addTo(g);
@@ -4831,7 +4904,7 @@ function MapTab({ onCalendar }) {
               <div class="tltime num">${F.time(it.start)}${dur ? html`<br /><span class="muted">${F.time(it.end)}</span>` : ''}</div>
               <div class="tldot" style=${{ '--c': t.color || (veh ? veh[2] : '#46535f') }}>${it.no || '·'}</div>
               <button class="tlbody" onClick=${() => it.place ? setFocus(it.no) : Nav.push(ActivityDetail, { id: it.acts[0].id })}>
-                <div class="title">${it.place ? it.place.name : 'Konumsuz'}</div>
+                <div class="title">${it.place ? (placeEmoji(it.place) ? placeEmoji(it.place) + ' ' : '') + it.place.name : 'Konumsuz'}</div>
                 <div class="sub">${it.acts.length ? it.acts.map((a) => ((Store.get('types', a.typeId) || {}).emoji || '') + ' ' + Q.title(a)).join(' · ') : it.via ? 'Varış' : 'Çıkış'}</div>
                 <div class="sub num">${[dur ? F.dur(dur) : null, cost ? F.money(cost) : null, it.place ? it.place.city : null].filter(Boolean).join(' · ')}</div>
               </button>
@@ -5165,6 +5238,7 @@ function MoreTab() {
       <div class="group">
         ${row('🧩', '#7c3aed', 'Türler', 'Aktivite ve arşiv türleri, alanları, varsayılan süreler', () => Nav.push(TypesScreen))}
         ${row('📍', '#c2413a', 'Mekânlarım', Store.list('places').length + ' kayıtlı yer', () => Nav.push(PlacesScreen))}
+        ${row('🏠', '#c2413a', 'Ev', homeId() ? Store.get('places', homeId()).name : 'Seçilmedi: ev rutinleri için evini seç', () => Nav.push(HomeScreen))}
       </div>
       <div class="section-h">Gelir-gider</div>
       <div class="group">
@@ -5195,6 +5269,37 @@ function FlowTab() {
   const [view, setView] = useState(() => { try { return localStorage.getItem('lifezone.flowview') || 'cal'; } catch (e) { return 'cal'; } });
   const sw = (v) => { setView(v); try { localStorage.setItem('lifezone.flowview', v); } catch (e) { /* yok say */ } };
   return view === 'map' ? html`<${MapTab} onCalendar=${() => sw('cal')} />` : html`<${TimelineTab} onMap=${() => sw('map')} />`;
+}
+
+/** Ev: mekânsız girilen ev rutinleri (uyku, duş, diş fırçalama…) akışta ve haritada bu mekânın altına düşer. */
+function HomeScreen() {
+  useStore();
+  const hid = homeId(), p = hid && Store.get('places', hid);
+  const pick = (id) => {
+    const np = Store.get('places', id);
+    if (np && !np.kind) Store.save('places', { ...np, kind: 'Ev' });
+    setHome(id); toast('Ev kaydedildi');
+  };
+  const types = Q.types(true).filter((t) => t.atHome);
+  return html`<${Sheet} title="Ev" left=${html`<${Back} />`}>
+    <div class="group">
+      ${p ? html`<button class="row tap" id="home-place" onClick=${() => Nav.push(PlaceSummary, { id: p.id })}>
+          <span class="badge sm" style=${{ '--c': '#c2413a' }}>${placeEmoji(p) || '🏠'}</span>
+          <div class="main"><div class="title">${p.name}</div><div class="sub">${[p.kind, p.city, placeIncomplete(p) ? '⚠️ konumu girilmemiş' : null].filter(Boolean).join(' · ')}</div></div>
+          <span class="chev"><${Icon} name="right" size=${18} /></span></button>`
+        : html`<div class="row muted">Henüz ev seçilmedi.</div>`}
+    </div>
+    <div style=${{ marginTop: '12px', display: 'grid', gap: '8px' }}>
+      <button class="btn primary block" id="home-pick" onClick=${() => Nav.push(PlacePicker, { value: hid, onPick: pick })}>${p ? 'Evi değiştir' : 'Evimi seç'}</button>
+      ${p && html`<button class="btn block" id="home-clear" onClick=${() => { setHome(null); toast('Ev kaldırıldı'); }}>Evi kaldır</button>`}
+    </div>
+    <p class="note">Mekân girmeden eklediğin ev rutinleri akışta ve haritada bu mekânın altında görünür. Mekân seçtiğin kayıtlar kendi mekânında kalır.</p>
+    <div class="section-h">Evde sayılan türler</div>
+    <div class="group">${types.length ? types.map((t) => html`<button class="row tap" onClick=${() => Nav.push(TypeEditor, { id: t.id })}>
+        <${Badge} emoji=${t.emoji} color=${t.color} size="sm" /><div class="main"><div class="title">${t.name}</div>${t.homeIf ? html`<div class="sub">Yalnız “${t.homeIf[1]}” seçilince</div>` : ''}</div>
+        <span class="chev"><${Icon} name="right" size=${18} /></span></button>`) : html`<div class="row muted">Yok</div>`}</div>
+    <p class="note">Değiştirmek için türe dokun: “Mekân girilmezse Ev'de say”.</p>
+  <//>`;
 }
 
 const ArchiveTab = () => html`<${StatsScreen} asTab=${true} />`;
@@ -5338,6 +5443,7 @@ function TypeEditor({ id }) {
       ${s.usesCost && html`<div class="field"><label for="t-cat">Varsayılan kategori</label><div class="ctl"><${CatButton} id="t-cat" income=${false} value=${M.typeCat(s)} onChange=${(v) => up({ catId: v })} /></div></div>`}
       ${!isItem && html`<div class="field"><label for="t-ticket">Önceden bilet alınabilir</label><div class="ctl"><input type="checkbox" id="t-ticket" checked=${!!s.usesTicket} onChange=${(e) => up({ usesTicket: e.target.checked })} /></div></div>`}
       ${!isItem && html`<div class="field"><label for="t-place">Mekân (haritaya düşer)</label><div class="ctl"><input type="checkbox" id="t-place" checked=${s.usesPlace} onChange=${(e) => up({ usesPlace: e.target.checked })} /></div></div>`}
+      ${!isItem && !s.transport && html`<div class="field"><label for="t-home">Mekân girilmezse Ev'de say</label><div class="ctl"><input type="checkbox" id="t-home" checked=${!!s.atHome} onChange=${(e) => up({ atHome: e.target.checked })} /></div></div>`}
       ${!isItem && html`<div class="field"><label for="t-feed">Akışta ve takvimde göster</label><div class="ctl"><input type="checkbox" id="t-feed" checked=${!s.noFeed} onChange=${(e) => up({ noFeed: !e.target.checked })} /></div></div>`}
       ${!isItem && html`<div class="field"><label for="t-map">Haritada göster</label><div class="ctl"><input type="checkbox" id="t-map" checked=${!s.noMap} onChange=${(e) => up({ noMap: !e.target.checked })} /></div></div>`}
       ${!isItem && (s.noFeed || s.noMap) && html`<p class="note" style=${{ padding: '4px 16px 8px' }}>Gizlenen kayıtlar istatistikte, gelir-giderde ve arşivde yine görünür.</p>`}

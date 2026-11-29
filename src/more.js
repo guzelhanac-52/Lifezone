@@ -11,6 +11,7 @@ function MoreTab() {
       <div class="group">
         ${row('🧩', '#7c3aed', 'Türler', 'Aktivite ve arşiv türleri, alanları, varsayılan süreler', () => Nav.push(TypesScreen))}
         ${row('📍', '#c2413a', 'Mekânlarım', Store.list('places').length + ' kayıtlı yer', () => Nav.push(PlacesScreen))}
+        ${row('🏠', '#c2413a', 'Ev', homeId() ? Store.get('places', homeId()).name : 'Seçilmedi: ev rutinleri için evini seç', () => Nav.push(HomeScreen))}
       </div>
       <div class="section-h">Gelir-gider</div>
       <div class="group">
@@ -41,6 +42,37 @@ function FlowTab() {
   const [view, setView] = useState(() => { try { return localStorage.getItem('lifezone.flowview') || 'cal'; } catch (e) { return 'cal'; } });
   const sw = (v) => { setView(v); try { localStorage.setItem('lifezone.flowview', v); } catch (e) { /* yok say */ } };
   return view === 'map' ? html`<${MapTab} onCalendar=${() => sw('cal')} />` : html`<${TimelineTab} onMap=${() => sw('map')} />`;
+}
+
+/** Ev: mekânsız girilen ev rutinleri (uyku, duş, diş fırçalama…) akışta ve haritada bu mekânın altına düşer. */
+function HomeScreen() {
+  useStore();
+  const hid = homeId(), p = hid && Store.get('places', hid);
+  const pick = (id) => {
+    const np = Store.get('places', id);
+    if (np && !np.kind) Store.save('places', { ...np, kind: 'Ev' });
+    setHome(id); toast('Ev kaydedildi');
+  };
+  const types = Q.types(true).filter((t) => t.atHome);
+  return html`<${Sheet} title="Ev" left=${html`<${Back} />`}>
+    <div class="group">
+      ${p ? html`<button class="row tap" id="home-place" onClick=${() => Nav.push(PlaceSummary, { id: p.id })}>
+          <span class="badge sm" style=${{ '--c': '#c2413a' }}>${placeEmoji(p) || '🏠'}</span>
+          <div class="main"><div class="title">${p.name}</div><div class="sub">${[p.kind, p.city, placeIncomplete(p) ? '⚠️ konumu girilmemiş' : null].filter(Boolean).join(' · ')}</div></div>
+          <span class="chev"><${Icon} name="right" size=${18} /></span></button>`
+        : html`<div class="row muted">Henüz ev seçilmedi.</div>`}
+    </div>
+    <div style=${{ marginTop: '12px', display: 'grid', gap: '8px' }}>
+      <button class="btn primary block" id="home-pick" onClick=${() => Nav.push(PlacePicker, { value: hid, onPick: pick })}>${p ? 'Evi değiştir' : 'Evimi seç'}</button>
+      ${p && html`<button class="btn block" id="home-clear" onClick=${() => { setHome(null); toast('Ev kaldırıldı'); }}>Evi kaldır</button>`}
+    </div>
+    <p class="note">Mekân girmeden eklediğin ev rutinleri akışta ve haritada bu mekânın altında görünür. Mekân seçtiğin kayıtlar kendi mekânında kalır.</p>
+    <div class="section-h">Evde sayılan türler</div>
+    <div class="group">${types.length ? types.map((t) => html`<button class="row tap" onClick=${() => Nav.push(TypeEditor, { id: t.id })}>
+        <${Badge} emoji=${t.emoji} color=${t.color} size="sm" /><div class="main"><div class="title">${t.name}</div>${t.homeIf ? html`<div class="sub">Yalnız “${t.homeIf[1]}” seçilince</div>` : ''}</div>
+        <span class="chev"><${Icon} name="right" size=${18} /></span></button>`) : html`<div class="row muted">Yok</div>`}</div>
+    <p class="note">Değiştirmek için türe dokun: “Mekân girilmezse Ev'de say”.</p>
+  <//>`;
 }
 
 const ArchiveTab = () => html`<${StatsScreen} asTab=${true} />`;
@@ -184,6 +216,7 @@ function TypeEditor({ id }) {
       ${s.usesCost && html`<div class="field"><label for="t-cat">Varsayılan kategori</label><div class="ctl"><${CatButton} id="t-cat" income=${false} value=${M.typeCat(s)} onChange=${(v) => up({ catId: v })} /></div></div>`}
       ${!isItem && html`<div class="field"><label for="t-ticket">Önceden bilet alınabilir</label><div class="ctl"><input type="checkbox" id="t-ticket" checked=${!!s.usesTicket} onChange=${(e) => up({ usesTicket: e.target.checked })} /></div></div>`}
       ${!isItem && html`<div class="field"><label for="t-place">Mekân (haritaya düşer)</label><div class="ctl"><input type="checkbox" id="t-place" checked=${s.usesPlace} onChange=${(e) => up({ usesPlace: e.target.checked })} /></div></div>`}
+      ${!isItem && !s.transport && html`<div class="field"><label for="t-home">Mekân girilmezse Ev'de say</label><div class="ctl"><input type="checkbox" id="t-home" checked=${!!s.atHome} onChange=${(e) => up({ atHome: e.target.checked })} /></div></div>`}
       ${!isItem && html`<div class="field"><label for="t-feed">Akışta ve takvimde göster</label><div class="ctl"><input type="checkbox" id="t-feed" checked=${!s.noFeed} onChange=${(e) => up({ noFeed: !e.target.checked })} /></div></div>`}
       ${!isItem && html`<div class="field"><label for="t-map">Haritada göster</label><div class="ctl"><input type="checkbox" id="t-map" checked=${!s.noMap} onChange=${(e) => up({ noMap: !e.target.checked })} /></div></div>`}
       ${!isItem && (s.noFeed || s.noMap) && html`<p class="note" style=${{ padding: '4px 16px 8px' }}>Gizlenen kayıtlar istatistikte, gelir-giderde ve arşivde yine görünür.</p>`}
