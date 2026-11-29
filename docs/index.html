@@ -1191,17 +1191,28 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
 .gpin.emo s { position: absolute; inset: 0; display: grid; place-items: center; font-size: 15px; text-decoration: none; line-height: 1; }
 .gpin.emo b { left: 34px; }
 .tlmove.auto { background: none; border: 0; width: 100%; text-align: left; cursor: pointer; color: inherit; font: inherit; }
+/* v0.18: sürüm başlıkta, tam ekran harita, yoğunluk haritası */
+.appver { font-family: inherit; font-size: 12px; font-weight: 700; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; margin-left: 8px; vertical-align: middle; letter-spacing: 0; }
+.gtl.full { position: fixed; inset: 0; height: auto; z-index: 40; }
+.gtl.full .gtl-map { left: 0; }
+.gtl.full .gtl-panel { display: none; }
+.gfull-tabs { position: absolute; z-index: 700; left: 12px; right: 64px; top: calc(12px + env(safe-area-inset-top, 0px)); display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.gfull-tabs .chip { box-shadow: 0 1px 4px rgba(0,0,0,.25); background: var(--surface); }
+.gfull-tabs .chip.on { background: var(--accent); color: #fff; }
+.lz-heat { pointer-events: none; }
+.heatlegend { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin: 6px 0; }
+.heatlegend i { flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #4f6bff, #22d3ee, #4ade80, #facc15, #f97316, #e2483d); }
 
 </style>
 </head>
 <body>
 <div id="app" lang="tr"><div class="boot">Lifezone</div></div>
-<script>window.LZ_CONFIG = {"dataRepo":"guzelhanac-52/lifezone-data","version":"202611290704"};</script>
-<script src="vendor/preact-htm.umd.js?v=202611290704"></script>
-<script src="vendor/leaflet.js?v=202611290704"></script>
-<script src="vendor/leaflet.markercluster.js?v=202611290704"></script>
-<script src="geo.js?v=202611290704"></script>
-<script src="app.js?v=202611290704"></script>
+<script>window.LZ_CONFIG = {"dataRepo":"guzelhanac-52/lifezone-data","version":"202611290823"};</script>
+<script src="vendor/preact-htm.umd.js?v=202611290823"></script>
+<script src="vendor/leaflet.js?v=202611290823"></script>
+<script src="vendor/leaflet.markercluster.js?v=202611290823"></script>
+<script src="geo.js?v=202611290823"></script>
+<script src="app.js?v=202611290823"></script>
 <script>
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
 </script>

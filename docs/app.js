@@ -278,7 +278,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.17';
+const APP_VERSION = 'v0.18';
 const SEED_VERSION = 31;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -1242,6 +1242,9 @@ const ICONS = {
   globe: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z',
   city: 'M3 21h18M5 21V8l6-3v16M11 21V3l8 4v14M8 10v.01M8 14v.01M14 9v.01M14 13v.01M17 11v.01M17 15v.01',
   down: 'M6 9l6 6 6-6',
+  shrink: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5',
+  target: 'M12 3v3M12 18v3M3 12h3M18 12h3M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10z',
+  heat: 'M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5.3 2 1.3 3 2.5 3C11 9 11 6 12 3z',
 };
 const Icon = ({ name, size = 22 }) => html`<svg viewBox="0 0 24 24" width=${size} height=${size} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${ICONS[name]} /></svg>`;
 
@@ -4181,7 +4184,8 @@ function openAutoTrip(prev, it) {
 /* Ana sekmeler: Akış, Takvim, Harita, Para. */
 
 function TopBar({ title, children }) {
-  return html`<div class="topbar"><div class="wrap"><h1>${title}</h1>${children}</div></div>`;
+  // Sürüm numarası her sekmenin başlığında: güncellemenin geldiği hemen görünsün.
+  return html`<div class="topbar"><div class="wrap"><h1>${title}<span class="appver" id="top-version">${APP_VERSION}</span></h1>${children}</div></div>`;
 }
 
 const VEHICLE = { 'Uçak': '✈️', 'Otobüs': '🚌', 'Tren': '🚆', 'Araba': '🚗', 'Gemi': '⛴️' };
@@ -4382,7 +4386,83 @@ function MapFilters({ filter, onChange }) {
 
 /* Zaman çizelgesi haritası: Google Maps Zaman Çizelgesi gibi solda (telefonda altta) Gün / Yerler / Şehirler / Dünya,
    yanında hepsinin ortak kullandığı tek harita. */
-const TM_TABS = [['day', 'Gün', 'cal'], ['places', 'Yerler', 'pin'], ['cities', 'Şehirler', 'city'], ['world', 'Dünya', 'globe']];
+const TM_TABS = [['day', 'Gün', 'cal'], ['places', 'Yerler', 'pin'], ['cities', 'Şehirler', 'city'], ['world', 'Dünya', 'globe'], ['heat', 'Yoğunluk', 'heat']];
+const HEAT_RANGES = [['all', 'Tüm zamanlar'], ['year', 'Son 1 yıl'], ['month', 'Son 30 gün']];
+
+/** Yoğunluk (ısı) haritası noktaları: ziyaret edilen mekânlar (ziyaret sayısı kadar ağırlık) ve
+   kayıtlı/otomatik rotalar boyunca geçilen yerler (daha hafif). */
+function heatPoints(range) {
+  const since = range === 'year' ? Date.now() - 365 * 864e5 : range === 'month' ? Date.now() - 30 * 864e5 : 0, now = Date.now();
+  const pts = [];
+  for (const a of Q.allActivities()) {
+    if (a.start > now || Q.planned(a) || (since && (a.approx || a.start < since))) continue;
+    const t = Store.get('types', a.typeId);
+    if (t && t.transport) {
+      const v = a.values || {}, f = Store.get('places', v.from), to = Store.get('places', v.to);
+      if (hasLoc(f)) pts.push([f.lat, f.lon, 1]); if (hasLoc(to)) pts.push([to.lat, to.lon, 1]);
+      if (hasLoc(f) && hasLoc(to) && routeFits(a.route, v)) {
+        // Rota boyunca ~150 m'de bir hafif nokta.
+        const line = decodeLine(a.route.line); let acc = 0;
+        for (let i = 1; i < line.length; i++) { acc += distKm({ lat: line[i - 1][0], lon: line[i - 1][1] }, { lat: line[i][0], lon: line[i][1] }); if (acc >= 0.15) { pts.push([line[i][0], line[i][1], 0.25]); acc = 0; } }
+      }
+      continue;
+    }
+    const p = Store.get('places', a.placeId);
+    if (hasLoc(p)) pts.push([p.lat, p.lon, 1]);
+  }
+  return pts;
+}
+
+/** Basit ısı katmanı (Google Fotoğraflar haritası gibi): yumuşak lekeler, yoğun yerler kırmızı. */
+const HeatLayer = L.Layer.extend({
+  initialize(pts) { this._pts = pts; },
+  setPoints(pts) { this._pts = pts; if (this._map) this._draw(); },
+  onAdd(map) {
+    this._c = L.DomUtil.create('canvas', 'lz-heat leaflet-zoom-hide');
+    map.getPanes().overlayPane.appendChild(this._c);
+    map.on('moveend zoomend resize', this._draw, this);
+    this._draw();
+  },
+  onRemove(map) { map.off('moveend zoomend resize', this._draw, this); L.DomUtil.remove(this._c); },
+  _grad() {
+    if (this._g) return this._g;
+    const c = document.createElement('canvas'); c.width = 1; c.height = 256;
+    const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 256);
+    [[0, 'rgba(70,90,255,0)'], [0.25, '#4f6bff'], [0.45, '#22d3ee'], [0.6, '#4ade80'], [0.75, '#facc15'], [0.9, '#f97316'], [1, '#e2483d']].forEach(([o, col]) => g.addColorStop(o, col));
+    x.fillStyle = g; x.fillRect(0, 0, 1, 256);
+    return (this._g = x.getImageData(0, 0, 1, 256).data);
+  },
+  _draw() {
+    const map = this._map; if (!map) return;
+    const size = map.getSize(), c = this._c;
+    L.DomUtil.setPosition(c, map.containerPointToLayerPoint([0, 0]));
+    c.width = size.x; c.height = size.y;
+    const ctx = c.getContext('2d');
+    const z = map.getZoom(), r = Math.max(14, Math.min(34, 10 + z * 1.6)), b = map.getBounds().pad(0.2);
+    // Aynı piksele düşen noktalar toplanır (çok nokta varken hızlı kalsın).
+    const cell = new Map();
+    for (const [la, lo, w] of this._pts) {
+      if (!b.contains([la, lo])) continue;
+      const p = map.latLngToContainerPoint([la, lo]), k = Math.round(p.x / 3) + ',' + Math.round(p.y / 3);
+      const e = cell.get(k); if (e) e[2] += w; else cell.set(k, [p.x, p.y, w]);
+    }
+    let max = 1; for (const e of cell.values()) max = Math.max(max, e[2]);
+    max = Math.max(2, Math.min(max, 6));
+    for (const [x, y, w] of cell.values()) {
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      const a = Math.min(1, w / max);
+      g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g; ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+    }
+    if (!cell.size) return;
+    const img = ctx.getImageData(0, 0, c.width, c.height), d = img.data, pal = this._grad();
+    for (let i = 3; i < d.length; i += 4) {
+      const v = d[i]; if (!v) continue;
+      const j = v * 4; d[i - 3] = pal[j]; d[i - 2] = pal[j + 1]; d[i - 1] = pal[j + 2]; d[i] = Math.min(255, 90 + v * 0.75);
+    }
+    ctx.putImageData(img, 0, 0);
+  },
+});
 const TM_SORTS = [['recent', 'En son ziyaret'], ['most', 'En çok ziyaret'], ['name', 'Ada göre']];
 const lsGet = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* yok say */ } };
@@ -4496,6 +4576,8 @@ function MapTab({ onCalendar }) {
   const [bmState, setBmState] = useState('');
   const [layersOpen, setLayersOpen] = useState(false);
   const [big, setBig] = useState(false);
+  const [full, setFull] = useState(false);
+  const [heatRange, setHeatRange] = useState('all');
   const ref = useRef(null), mapRef = useRef(null), layerRef = useRef(null), panelRef = useRef(null);
   const setTab = (t) => { setTabS(t); setSel(null); setFocus(null); lsSet('lifezone.maptab', t); };
 
@@ -4523,7 +4605,8 @@ function MapTab({ onCalendar }) {
     shade = [...idx.countries.values()].filter((g) => g.geo && (!sel || sel.kind !== 'country' || sel.key === g.key));
   }
 
-  const sig = tab === 'day'
+  const heat = tab === 'heat' ? heatPoints(heatRange) : [];
+  const sig = tab === 'heat' ? 'heat|' + heatRange + '|' + heat.length + '|' + heat.reduce((s, p) => s + p[0] + p[1], 0).toFixed(4) : tab === 'day'
     ? 'tl|' + day + '|' + tl.stops.map((s) => s.place.id + ':' + s.place.lat + ':' + s.place.lon + ':' + s.acts.length + ':' + (s.acts[0] ? (Store.get('types', s.acts[0].typeId) || {}).emoji : '') + ':' + (s.via ? s.via.id + (s.via.values || {}).by + (s.via.route ? s.via.route.line.length + s.via.route.line.slice(-6) : '') : s.auto ? 'auto' + s.auto.line.length : '')).join('|')
     : tab + '|' + (sel ? sel.kind + sel.key : '') + '|' + marks.map((m) => m.k + ':' + m.lat + ':' + m.lon + ':' + m.label + ':' + (m.n || '') + (m.emoji || '')).join('|') + '|' + shade.map((g) => g.key).join(',');
 
@@ -4538,6 +4621,8 @@ function MapTab({ onCalendar }) {
   }, []);
 
   useEffect(() => { const map = mapRef.current; if (map) { map.invalidateSize(); fitAll(); } }, [wide]);
+  // Tam ekran: harita bütün ekranı kaplar, panel gizlenir.
+  useEffect(() => { const map = mapRef.current; if (map) setTimeout(() => { if (map._container && map._mapPane) map.invalidateSize(); }, 60); }, [full]);
   useEffect(() => { const map = mapRef.current; if (map) Basemap.apply(map, bm, setBmState); }, [bm]);
 
   useEffect(() => {
@@ -4582,6 +4667,12 @@ function MapTab({ onCalendar }) {
       fitPts(allPts, 15);
       return;
     }
+    if (tab === 'heat') {
+      const hl = new HeatLayer(heat);
+      g.addLayer(hl); g.addTo(map); layerRef.current = g;
+      fitAll();
+      return;
+    }
     // Ziyaret edilen ülkeler boyanır.
     if (shade.length) {
       L.geoJSON({ type: 'FeatureCollection', features: shade.map((c) => ({ type: 'Feature', properties: { k: c.key }, geometry: { type: 'MultiPolygon', coordinates: c.geo } })) }, {
@@ -4621,6 +4712,7 @@ function MapTab({ onCalendar }) {
 
   function fitAll() {
     if (tab === 'day') { fitPts(tl.stops.map((s) => [s.place.lat, s.place.lon]), 15); return; }
+    if (tab === 'heat') { fitPts(heat.filter((p) => p[2] >= 1).map((p) => [p[0], p[1]]), 13, 13); return; }
     const pts = marks.map((m) => [m.lat, m.lon]);
     const zoomed = sel && sel.kind === 'city';
     fitPts(pts, zoomed ? 14 : tab === 'world' && !sel ? 4 : tab === 'cities' || (sel && sel.kind === 'country') ? 6 : 13, tab === 'world' && !sel ? 5 : zoomed ? 16 : 12);
@@ -4628,7 +4720,7 @@ function MapTab({ onCalendar }) {
   /** Noktaları panelin altında kalmayacak şekilde sığdırır. */
   function fitPts(pts, singleZoom, maxZoom = 15) {
     const map = mapRef.current; if (!map) return;
-    const panelH = !wide && panelRef.current ? panelRef.current.offsetHeight : 0;
+    const panelH = !wide && !full && panelRef.current ? panelRef.current.offsetHeight : 0;
     const opts = { paddingTopLeft: [40, 50], paddingBottomRight: [130, panelH + 30], maxZoom: pts.length === 1 ? singleZoom : maxZoom, animate: false };
     if (pts.length) map.fitBounds(L.latLngBounds(pts), opts);
     else map.fitBounds(TR_BOUNDS, opts);
@@ -4760,12 +4852,22 @@ function MapTab({ onCalendar }) {
     }
   }
 
-  return html`<div class="gtl">
+  if (tab === 'heat') {
+    const nPlaces = new Set(heat.filter((p) => p[2] >= 1).map((p) => p[0] + ',' + p[1])).size;
+    body = html`<div class="chips" style=${{ flexWrap: 'wrap', margin: '10px 0' }}>${HEAT_RANGES.map(([k, l]) => html`<button class=${'chip' + (heatRange === k ? ' on' : '')} onClick=${() => setHeatRange(k)}>${l}</button>`)}</div>
+      ${heat.length ? html`<div class="gsum"><span class="muted"><b class="num" id="heat-n">${nPlaces}</b> yer · <b class="num">${heat.filter((p) => p[2] >= 1).length}</b> ziyaret</span></div>
+        <div class="heatlegend"><span>Az</span><i></i><span>Çok</span></div>
+        <p class="note">Kırmızı yerler en çok bulunduğun bölgeler. Kayıtlı rotaların geçtiği yollar da hafifçe boyanır. Yakınlaştırınca ayrıntı artar.</p>`
+        : html`<div class="tlempty muted small">Bu dönemde haritada gösterilecek ziyaret yok.</div>`}`;
+  }
+
+  return html`<div class=${'gtl' + (full ? ' full' : '')}>
     <div class="gtl-map">
       <div class="map" ref=${ref}></div>
       ${tab !== 'day' && marks.some((m) => m.hide) && html`<style>${marks.filter((m) => m.hide).map((m) => '.gtl ' + m.hide).join(',')}{display:none}</style>`}
       <div class="gctrl">
-        <button class="iconbtn fab" aria-label="Tümünü göster" onClick=${fitAll}><${Icon} name="fit" size=${18} /></button>
+        <button class="iconbtn fab" id="map-full" aria-label=${full ? 'Tam ekrandan çık' : 'Tam ekran'} onClick=${() => setFull(!full)}><${Icon} name=${full ? 'shrink' : 'fit'} size=${18} /></button>
+        <button class="iconbtn fab" aria-label="Tümünü göster" onClick=${fitAll}><${Icon} name="target" size=${18} /></button>
         <button class=${'iconbtn fab' + (layersOpen ? ' on' : '')} id="map-layers" aria-label="Harita türü" onClick=${() => setLayersOpen(!layersOpen)}><${Icon} name="layers" size=${18} /></button>
         ${layersOpen && html`<div class="glayers" role="menu">
           ${Object.entries(BASEMAPS).map(([k, b]) => html`<button role="menuitemradio" aria-checked=${bm === k} class=${'glayer ' + k + (bm === k ? ' on' : '')} onClick=${() => { Basemap.pref = k; setBm(k); setLayersOpen(false); }}><i></i>${b.name}</button>`)}
@@ -4774,6 +4876,7 @@ function MapTab({ onCalendar }) {
       </div>
       ${bmState === 'blocked' && bm !== 'plain' && html`<div class="gnote small">Sade harita</div>`}
     </div>
+    ${full && html`<div class="gfull-tabs">${TM_TABS.map(([k, l]) => html`<button class=${'chip' + (tab === k ? ' on' : '')} onClick=${() => setTab(k)}>${l}</button>`)}</div>`}
     <aside class=${'gtl-panel' + (big ? ' big' : '')} ref=${panelRef}>
       <button class="ggrab" aria-label=${big ? 'Paneli küçült' : 'Paneli büyüt'} onClick=${() => setBig(!big)}></button>
       <div class="ghead">

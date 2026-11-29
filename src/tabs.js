@@ -1,7 +1,8 @@
 /* Ana sekmeler: Akış, Takvim, Harita, Para. */
 
 function TopBar({ title, children }) {
-  return html`<div class="topbar"><div class="wrap"><h1>${title}</h1>${children}</div></div>`;
+  // Sürüm numarası her sekmenin başlığında: güncellemenin geldiği hemen görünsün.
+  return html`<div class="topbar"><div class="wrap"><h1>${title}<span class="appver" id="top-version">${APP_VERSION}</span></h1>${children}</div></div>`;
 }
 
 const VEHICLE = { 'Uçak': '✈️', 'Otobüs': '🚌', 'Tren': '🚆', 'Araba': '🚗', 'Gemi': '⛴️' };
