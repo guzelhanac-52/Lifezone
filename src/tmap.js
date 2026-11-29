@@ -25,7 +25,7 @@ function hashHue(s) { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.ch
 function visitedIndex() {
   const byPlace = new Map(), now = Date.now();
   const add = (pid, a) => {
-    const p = Store.get('places', pid); if (!p) return;
+    const p = Store.get('places', pid); if (!hasLoc(p)) return;
     let x = byPlace.get(pid);
     if (!x) byPlace.set(pid, x = { p, acts: [], last: 0 });
     if (!x.acts.includes(a)) x.acts.push(a);
@@ -124,7 +124,7 @@ function MapTab({ onCalendar }) {
 
   // Haritada gösterilecek işaretler: sekmeye ve seçime göre.
   let marks = [], shade = [];
-  const placeMarks = (list) => list.map((x) => { const t = Store.get('types', x.typeId) || {}; return { k: 'p' + x.p.id, lat: x.p.lat, lon: x.p.lon, label: x.p.name, emoji: t.emoji, n: x.acts.length, go: () => Nav.push(PlaceSummary, { id: x.p.id }) }; });
+  const placeMarks = (list) => list.map((x) => { const t = Store.get('types', x.typeId) || {}; return { k: 'p' + x.p.id, lat: x.p.lat, lon: x.p.lon, label: x.p.name, emoji: placeEmoji(x.p) || t.emoji, n: x.acts.length, go: () => Nav.push(PlaceSummary, { id: x.p.id }) }; });
   const cityMarks = (list, parent) => list.map((g) => ({ k: 'c' + g.key, hide: g.plate && '.cl-' + g.plate, lat: g.lat, lon: g.lon, label: g.name, n: g.places.length, go: () => setSel({ kind: 'city', key: g.key, parent }) }));
   if (tab === 'places') marks = placeMarks(sel && sel.kind === 'cat' ? (idx.cats.get(sel.key) || { places: [] }).places : idx.places);
   else if (tab === 'cities') marks = sel && sel.kind === 'city' ? placeMarks((idx.cities.get(sel.key) || { places: [] }).places) : cityMarks([...idx.cities.values()]);
@@ -136,7 +136,7 @@ function MapTab({ onCalendar }) {
   }
 
   const sig = tab === 'day'
-    ? 'tl|' + day + '|' + tl.stops.map((s) => s.place.id + ':' + s.place.lat + ':' + s.place.lon + ':' + s.acts.length + ':' + (s.acts[0] ? (Store.get('types', s.acts[0].typeId) || {}).emoji : '') + ':' + (s.via ? s.via.id + (s.via.values || {}).by : '')).join('|')
+    ? 'tl|' + day + '|' + tl.stops.map((s) => s.place.id + ':' + s.place.lat + ':' + s.place.lon + ':' + s.acts.length + ':' + (s.acts[0] ? (Store.get('types', s.acts[0].typeId) || {}).emoji : '') + ':' + (s.via ? s.via.id + (s.via.values || {}).by + (s.via.route ? s.via.route.line.length + s.via.route.line.slice(-6) : '') : '')).join('|')
     : tab + '|' + (sel ? sel.kind + sel.key : '') + '|' + marks.map((m) => m.k + ':' + m.lat + ':' + m.lon + ':' + m.label + ':' + (m.n || '')).join('|') + '|' + shade.map((g) => g.key).join(',');
 
   useEffect(() => {
@@ -158,9 +158,14 @@ function MapTab({ onCalendar }) {
     const g = L.layerGroup();
     if (tab === 'day') {
       const pts = tl.stops.map((s) => [s.place.lat, s.place.lon]);
+      const allPts = [...pts];
       // Her ara ayrı çizgi: ulaşım kaydı varsa aracın rengi ve deseni, yoksa düz ana renk.
       for (let i = 1; i < tl.stops.length; i++) {
-        const seg = [pts[i - 1], pts[i]], s = tl.stops[i];
+        const s = tl.stops[i];
+        // Kayıtlı rota (yola oturan ya da elle çizilen) varsa onun çizgisi, yoksa düz çizgi.
+        const rp = s.via && s.via.route && s.via.route.ends && s.via.route.ends[1] === s.place.id && s.via.route.ends[0] === tl.stops[i - 1].place.id ? routePts(s.via, tl.stops[i - 1].place, s.place) : [];
+        const seg = rp.length > 1 ? rp : [pts[i - 1], pts[i]];
+        if (rp.length > 2) allPts.push(...rp);
         const veh = s.via && vehicleOf((s.via.values || {}).by);
         L.polyline(seg, { className: 'lz-route-casing', weight: 9, interactive: false }).addTo(g);
         const line = L.polyline(seg, veh ? { color: veh[2], weight: 5, opacity: 0.95, dashArray: veh[3] || null, lineCap: 'round', className: 'lz-veh' } : { className: 'lz-route', weight: 5, interactive: false });
@@ -183,7 +188,7 @@ function MapTab({ onCalendar }) {
       }
       g.addTo(map);
       layerRef.current = g;
-      fitPts(pts, 15);
+      fitPts(allPts, 15);
       return;
     }
     // Ziyaret edilen ülkeler boyanır.

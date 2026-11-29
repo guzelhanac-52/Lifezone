@@ -48,11 +48,15 @@ const ArchiveTab = () => html`<${StatsScreen} asTab=${true} />`;
 function PlacesScreen() {
   useStore();
   return html`<${Sheet} title="Mekânlarım" right=${html`<button class="linkbtn" onClick=${() => Nav.push(PlaceEditor, {})}>Ekle</button>`}>
+    ${Q.places().some(placeIncomplete) && html`<div class="section-h" id="pl-pending-h">Bilgisi girilmemiş mekânlar <span class="right muted num">${Q.places().filter(placeIncomplete).length}</span></div>
+      <div class="group">${Q.places().filter(placeIncomplete).map((p) => html`<button class="row tap" onClick=${() => Nav.push(PlaceEditor, { id: p.id })}>
+        <span class="badge sm" style=${{ '--c': '#ca8a04' }}>⚠️</span><div class="main"><div class="title">${p.name}</div><div class="sub">Bilgilerini girmek için dokun</div></div>
+        <span class="chev"><${Icon} name="right" size=${18} /></span></button>`)}</div><div class="section-h">Tüm mekânlar</div>`}
     ${Q.places().length ? html`<div class="group">${Q.places().map((p) => {
       const { visits, spent } = placeStats(p.id);
       return html`<button class="row tap" onClick=${() => Nav.push(PlaceSummary, { id: p.id })}>
-        <span class="badge sm" style=${{ '--c': '#c2413a' }}>📍</span>
-        <div class="main"><div class="title">${p.name}</div><div class="sub">${p.city} · ${visits.length} ziyaret</div></div>
+        <span class="badge sm" style=${{ '--c': '#c2413a' }}>${placeEmoji(p) || '📍'}</span>
+        <div class="main"><div class="title">${p.name}</div><div class="sub">${[placeIncomplete(p) ? '⚠️ bilgisi eksik' : null, p.kind, p.city, visits.length + ' ziyaret'].filter(Boolean).join(' · ')}</div></div>
         ${spent > 0 && html`<div class="end expense">${F.money(spent)}</div>`}</button>`;
     })}</div>` : html`<${Empty} title="Henüz mekân yok">Sağ üstten ya da aktivite eklerken mekân ekleyebilirsin.<//>`}
   <//>`;

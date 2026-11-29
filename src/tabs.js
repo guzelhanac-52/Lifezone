@@ -145,6 +145,8 @@ function distKm(a, b) {
 const kmText = (km) => (km < 1 ? `${Math.round(km * 1000)} m` : `${F.num(Math.round(km * 10) / 10)} km`);
 
 /** Bir günün kayıtlarını Google Maps zaman çizelgesi gibi duraklara böler: aynı mekândaki ardışık aktiviteler tek durak. */
+/** Konumu olan mekân (yalnız adla kaydedilenler haritada durak olmaz). */
+const locPlace = (id) => { const p = Store.get('places', id); return hasLoc(p) ? p : null; };
 function dayTimeline(key) {
   const acts = Q.activities().filter((a) => dayKey(a.start) === key).sort((a, b) => a.start - b.start);
   const items = [];
@@ -152,14 +154,14 @@ function dayTimeline(key) {
     const t = Store.get('types', a.typeId);
     // Ulaşım kaydı: kalkış ve varış yerleri durak olur, aradaki çizgi aracın rengini alır.
     if (t && t.transport) {
-      const v = a.values || {}, from = Store.get('places', v.from), to = Store.get('places', v.to);
+      const v = a.values || {}, from = locPlace(v.from), to = locPlace(v.to);
       if (!from && !to) { items.push({ place: null, acts: [a], start: a.start, end: a.end || a.start }); continue; }
       const last = items[items.length - 1];
       if (from && !(last && last.place && last.place.id === from.id)) items.push({ place: from, acts: [], start: a.start, end: a.start });
       if (to) items.push({ place: to, acts: [], start: a.end || a.start, end: a.end || a.start, via: a });
       continue;
     }
-    const p = Store.get('places', a.placeId);
+    const p = locPlace(a.placeId);
     const last = items[items.length - 1];
     if (p && last && last.place && last.place.id === p.id) { last.acts.push(a); last.end = Math.max(last.end, a.end || a.start); continue; }
     items.push({ place: p, acts: [a], start: a.start, end: a.end || a.start });

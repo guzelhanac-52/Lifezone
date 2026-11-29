@@ -159,38 +159,112 @@ function placeStats(pid) {
   return { visits, spent };
 }
 
+/* Mekân türleri: ad + varsayılan emoji. Emoji isteğe bağlı olarak değiştirilebilir. */
+const PLACE_KINDS = [['Ev', '🏠'], ['Arkadaş / akraba evi', '🏡'], ['İş', '💼'], ['Okul', '🏫'], ['Restoran', '🍽️'], ['Kafe', '☕'], ['Bar', '🍺'], ['Market', '🛒'],
+  ['AVM', '🛍️'], ['Mağaza', '🏬'], ['Berber / kuaför', '💈'], ['Halısaha', '⚽'], ['Spor salonu', '🏋️'], ['Stadyum', '🏟️'], ['Sinema', '🎬'], ['Tiyatro', '🎭'],
+  ['Konser salonu', '🎵'], ['Hastane', '🏥'], ['Eczane', '💊'], ['Park', '🌳'], ['Plaj', '🏖️'], ['Cami', '🕌'], ['Müze', '🏛️'], ['Otel', '🏨'],
+  ['Havalimanı', '✈️'], ['İstasyon / durak', '🚉'], ['İskele', '⛴️'], ['Benzinlik', '⛽'], ['Banka', '🏦'], ['Diğer', '📍']];
+/** Konumu girilmiş mi? Acele kaydedilen (yalnız adı olan) mekânlarda konum yoktur. */
+const hasLoc = (p) => !!p && typeof p.lat === 'number' && typeof p.lon === 'number';
+/** Bilgisi eksik mekân: yalnızca adla kaydedilmiş, konumu/türü sonra girilecek. */
+const placeIncomplete = (p) => !!p && (!hasLoc(p) || p.pending);
+const kindEmoji = (k) => (PLACE_KINDS.find((x) => x[0] === k) || [])[1] || null;
+/** Mekânın kendi emojisi (elle girilen ya da türünden); yoksa null. */
+const placeEmoji = (p) => (p && (p.emoji || kindEmoji(p.kind))) || null;
+// OpenStreetMap etiketinden mekân türü tahmini.
+const OSM_KIND = { restaurant: 'Restoran', fast_food: 'Restoran', food_court: 'Restoran', cafe: 'Kafe', bar: 'Bar', pub: 'Bar', supermarket: 'Market', convenience: 'Market', greengrocer: 'Market',
+  mall: 'AVM', department_store: 'AVM', hairdresser: 'Berber / kuaför', barber: 'Berber / kuaför', pitch: 'Halısaha', fitness_centre: 'Spor salonu', sports_centre: 'Spor salonu',
+  stadium: 'Stadyum', cinema: 'Sinema', theatre: 'Tiyatro', arts_centre: 'Tiyatro', concert_hall: 'Konser salonu', hospital: 'Hastane', clinic: 'Hastane', doctors: 'Hastane',
+  pharmacy: 'Eczane', park: 'Park', garden: 'Park', beach: 'Plaj', beach_resort: 'Plaj', place_of_worship: 'Cami', mosque: 'Cami', museum: 'Müze', hotel: 'Otel', hostel: 'Otel', motel: 'Otel',
+  aerodrome: 'Havalimanı', airport: 'Havalimanı', station: 'İstasyon / durak', bus_station: 'İstasyon / durak', halt: 'İstasyon / durak', stop: 'İstasyon / durak', platform: 'İstasyon / durak', tram_stop: 'İstasyon / durak',
+  ferry_terminal: 'İskele', pier: 'İskele', fuel: 'Benzinlik', bank: 'Banka', school: 'Okul', university: 'Okul', college: 'Okul', kindergarten: 'Okul', house: 'Ev', apartments: 'Ev', residential: 'Ev' };
+function osmKind(key, val) { return OSM_KIND[val] || (key === 'shop' ? 'Mağaza' : key === 'amenity' && /school/.test(val || '') ? 'Okul' : ''); }
+
+/** Photon (OpenStreetMap) mekân araması. near: { lat, lon } yakındakileri öne alır. */
+const PHOTON = 'https://photon.komoot.io/api/';
+async function photonSearch(q, near) {
+  const u = PHOTON + '?limit=6&q=' + encodeURIComponent(q) + (near ? `&lat=${near.lat.toFixed(3)}&lon=${near.lon.toFixed(3)}` : '');
+  const r = await fetch(u); if (!r.ok) throw new Error('photon ' + r.status);
+  const j = await r.json(), seen = new Set();
+  return (j.features || []).map((f) => {
+    const p = f.properties || {}, [lon, lat] = (f.geometry && f.geometry.coordinates) || [];
+    const name = p.name || [p.street, p.housenumber].filter(Boolean).join(' ') || p.city || '';
+    const cc = (p.countrycode || '').toUpperCase();
+    const city = cc === 'TR' ? (TR_CITY.has(p.state) ? p.state : TR_CITY.has(p.city) ? p.city : nearestCity(lat, lon)) : (p.city || p.county || p.state || '');
+    const sub = [p.street, p.district || p.locality, p.city !== city ? p.city : null, city, cc && cc !== 'TR' ? countryName(cc) : null].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', ');
+    return { id: (p.osm_type || '') + p.osm_id, name, lat: +(+lat).toFixed(5), lon: +(+lon).toFixed(5), city, country: cc || null, kind: osmKind(p.osm_key, p.osm_value), sub };
+  }).filter((x) => x.name && isFinite(x.lat) && isFinite(x.lon) && !seen.has(x.id) && seen.add(x.id));
+}
+/** Yazdıkça (3+ harf) gecikmeli OSM önerisi. */
+function useOsmSuggest(q, near, on = true) {
+  const [st, setSt] = useState({ q: '', res: [], loading: false, err: false });
+  useEffect(() => {
+    const t = (q || '').trim();
+    if (!on || t.length < 3) { setSt({ q: t, res: [], loading: false, err: false }); return; }
+    let dead = false;
+    setSt((x) => ({ ...x, loading: true }));
+    const h = setTimeout(() => photonSearch(t, near).then((res) => { if (!dead) setSt({ q: t, res, loading: false, err: false }); })
+      .catch(() => { if (!dead) setSt({ q: t, res: [], loading: false, err: true }); }), 350);
+    return () => { dead = true; clearTimeout(h); };
+  }, [q, on, near && near.lat, near && near.lon]);
+  return st;
+}
+function OsmList({ st, onPick }) {
+  if (st.loading && !st.res.length) return html`<div class="small muted" style=${{ padding: '8px 4px' }}>Haritada aranıyor…</div>`;
+  if (st.err) return html`<div class="small muted" style=${{ padding: '8px 4px' }}>Haritadan öneri alınamadı (internet yok olabilir). Elle ekleyebilirsin.</div>`;
+  if (!st.res.length) return st.q.length >= 3 ? html`<div class="small muted" style=${{ padding: '8px 4px' }}>Haritada bulunamadı. Elle ekleyip yerini haritaya dokunarak işaretle.</div>` : null;
+  return html`<div class="group osm-sugg">${st.res.map((r) => html`<button class="row tap" onClick=${() => onPick(r)}>
+    <span class="badge sm" style=${{ '--c': '#2563eb' }}>${kindEmoji(r.kind) || '📍'}</span>
+    <div class="main"><div class="title">${r.name}</div><div class="sub">${[r.kind, r.sub].filter(Boolean).join(' · ')}</div></div></button>`)}</div>`;
+}
+
 function PlacePicker({ value, onPick }) {
   useStore();
   const [q, setQ] = useState('');
   const places = Q.places().filter((p) => !q || (p.name + ' ' + (p.city || '')).toLocaleLowerCase(TR).includes(q.toLocaleLowerCase(TR)));
   const pick = (id) => { onPick(id); Nav.pop(); };
+  const recent = Q.places()[0];
+  const osm = useOsmSuggest(q, recent ? { lat: recent.lat, lon: recent.lon } : null);
+  const fromOsm = (r) => Nav.push(PlaceEditor, { initialName: r.name, initialOsm: r, onSaved: (id) => { Nav.pop(); pick(id); } });
   return html`<${Sheet} title="Mekân seç" left=${html`<${Back} />`}>
     <div class="group"><div class="field"><span class="muted"><${Icon} name="search" size=${18} /></span>
       <input class="in" id="place-q" style=${{ textAlign: 'left' }} placeholder="Kayıtlı mekânlarda ara" value=${q} onInput=${(e) => setQ(e.target.value)} /></div></div>
     <div style=${{ marginTop: '12px' }}>
       <button class="btn primary block" onClick=${() => Nav.push(PlaceEditor, { initialName: q, onSaved: (id) => { Nav.pop(); pick(id); } })}>+ Yeni mekân ekle${q ? `: “${q}”` : ''}</button>
+      ${q.trim() && html`<button class="btn block" id="place-quick" style=${{ marginTop: '8px' }} onClick=${() => {
+        const id = Store.save('places', { name: q.trim(), pending: true, city: '', lastUsed: Date.now(), createdAt: Date.now() });
+        toast('Mekân adıyla kaydedildi, bilgilerini sonra Mekânlarım\'dan girersin'); pick(id);
+      }}>⚡ Sadece adıyla kaydet (bilgileri sonra)</button>`}
     </div>
     ${places.length > 0 ? html`
       <div class="section-h">Mekânlarım</div>
       <div class="group">${places.map((p) => {
         const n = placeStats(p.id).visits.length;
         return html`<button class="row tap" onClick=${() => pick(p.id)}>
-          <span class="badge sm" style=${{ '--c': '#c2413a' }}>📍</span>
-          <div class="main"><div class="title">${p.name}</div><div class="sub">${[p.city, n ? n + ' ziyaret' : 'henüz ziyaret yok'].filter(Boolean).join(' · ')}</div></div>
+          <span class="badge sm" style=${{ '--c': '#c2413a' }}>${placeEmoji(p) || '📍'}</span>
+          <div class="main"><div class="title">${p.name}</div><div class="sub">${[placeIncomplete(p) ? '⚠️ bilgisi eksik' : null, p.kind, p.city, n ? n + ' ziyaret' : 'henüz ziyaret yok'].filter(Boolean).join(' · ')}</div></div>
           ${p.id === value && html`<span class="income" style=${{ fontWeight: 800 }}>✓</span>`}
         </button>`;
       })}</div>` : !q && html`<${Empty} title="Henüz kayıtlı mekân yok">Halısaha, berber, sinema gibi sık gittiğin yerleri bir kere ekle, sonra tek dokunuşla seç.<//>`}
+    ${q.trim().length >= 3 && html`<div class="section-h">Haritada bulunanlar <span class="right muted">OpenStreetMap</span></div>
+      <${OsmList} st=${osm} onPick=${fromOsm} />`}
   <//>`;
 }
 
-function PlaceEditor({ id, initialName = '', initialPt = null, onSaved }) {
+function PlaceEditor({ id, initialName = '', initialPt = null, initialOsm = null, onSaved }) {
   const existing = Store.get('places', id);
   const [name, setName] = useState(existing ? existing.name : initialName);
-  const [city, setCity] = useState(existing ? existing.city || '' : 'İstanbul');
+  const [kind, setKind] = useState(existing ? existing.kind || '' : (initialOsm && initialOsm.kind) || '');
+  const [emoji, setEmoji] = useState(existing ? existing.emoji || '' : '');
+  const [osmId, setOsmId] = useState(existing ? existing.osm || null : initialOsm ? initialOsm.id : null);
+  // Öneri listesi: yeni mekânda ad yazılırken; bir öneri seçilince ad değişene dek kapanır.
+  const [suggOn, setSuggOn] = useState((!existing || placeIncomplete(existing)) && !initialOsm);
+  const [city, setCity] = useState(existing && existing.city ? existing.city : 'İstanbul');
   const [abroad, setAbroad] = useState(!!(existing && existing.country && existing.country !== 'TR'));
   const [ctry, setCtry] = useState(existing && existing.country && existing.country !== 'TR' ? existing.country : '');
   const [pt, setPt] = useState(existing && existing.exact ? { lat: existing.lat, lon: existing.lon } : null);
   const [paste, setPaste] = useState('');
+  const [showPaste, setShowPaste] = useState(false);
   const [pasteErr, setPasteErr] = useState('');
   const ref = useRef(null), mapRef = useRef(null), markerRef = useRef(null);
   const cityRow = window.LZ_CITIES.find((c) => c[0] === city);
@@ -202,6 +276,9 @@ function PlaceEditor({ id, initialName = '', initialPt = null, onSaved }) {
     setTimeout(() => { if (map._container && map._mapPane) map.invalidateSize(); }, 250);
     // Fotoğraftan gelen konum: nokta işaretli açılır (ad yazılır).
     if (initialPt && !existing) pickPoint(initialPt, true);
+    if (initialOsm && !existing) applyOsm(initialOsm);
+    // Bilgisi eksik mekân açılınca adıyla haritada aranır.
+    if (existing && placeIncomplete(existing)) setSuggOn(true);
     return () => map.remove();
   }, []);
   useEffect(() => {
@@ -213,7 +290,7 @@ function PlaceEditor({ id, initialName = '', initialPt = null, onSaved }) {
   }, [pt]);
   useEffect(() => {
     const map = mapRef.current; if (!map) return;
-    if (pt) map.setView([pt.lat, pt.lon], Math.max(map.getZoom(), 12));
+    if (pt) map.setView([pt.lat, pt.lon], Math.max(map.getZoom(), 12), { animate: false });
     else if (cityRow) map.setView([cityRow[2], cityRow[3]], 9);
   }, [city, pt && pt.lat, pt && pt.lon]);
 
@@ -223,6 +300,19 @@ function PlaceEditor({ id, initialName = '', initialPt = null, onSaved }) {
     if (inTurkey(p.lat, p.lon)) { setAbroad(false); setCtry(''); setCity(nearestCity(p.lat, p.lon)); }
     else { const c = countryAt(p.lat, p.lon); if (!abroad) setCity(''); setAbroad(true); setCtry(c); }
     if (fly && mapRef.current) mapRef.current.setView([p.lat, p.lon], 13);
+  }
+
+  const center = cityRow ? { lat: cityRow[2], lon: cityRow[3] } : null;
+  const osm = useOsmSuggest(name, pt || center, suggOn);
+  /** OSM önerisi seçildi: ad, konum, il/ülke ve tür otomatik dolar. */
+  function applyOsm(r) {
+    setName(r.name); setOsmId(r.id); setSuggOn(false);
+    if (r.kind && !kind) setKind(r.kind);
+    const p = { lat: r.lat, lon: r.lon };
+    setPt(p);
+    if (r.country === 'TR' || (!r.country && inTurkey(p.lat, p.lon))) { setAbroad(false); setCtry(''); setCity(r.city || nearestCity(p.lat, p.lon)); }
+    else { setAbroad(true); setCtry(r.country || countryAt(p.lat, p.lon)); setCity(r.city || ''); }
+    if (mapRef.current) mapRef.current.setView([p.lat, p.lon], 16, { animate: false });
   }
 
   function applyPaste(v) {
@@ -235,7 +325,7 @@ function PlaceEditor({ id, initialName = '', initialPt = null, onSaved }) {
 
   function save() {
     const base = pt || (!abroad && cityRow ? { lat: cityRow[2], lon: cityRow[3] } : { lat: 41.0082, lon: 28.9784 });
-    const pid = Store.save('places', { ...(existing || {}), id: existing ? existing.id : undefined, name: name.trim(), city: city.trim(), country: abroad ? (ctry || countryAt(base.lat, base.lon)) : 'TR', lat: base.lat, lon: base.lon, exact: !!pt, lastUsed: Date.now(), createdAt: existing ? existing.createdAt : Date.now() });
+    const pid = Store.save('places', { ...(existing || {}), id: existing ? existing.id : undefined, name: name.trim(), kind: kind || null, emoji: emoji.trim() || null, osm: osmId || null, city: city.trim(), country: abroad ? (ctry || countryAt(base.lat, base.lon)) : 'TR', lat: base.lat, lon: base.lon, exact: !!pt, pending: false, lastUsed: Date.now(), createdAt: existing ? existing.createdAt : Date.now() });
     toast('Mekân kaydedildi');
     if (onSaved) onSaved(pid); else Nav.pop();
   }
@@ -243,7 +333,16 @@ function PlaceEditor({ id, initialName = '', initialPt = null, onSaved }) {
   return html`<${Sheet} title=${existing ? 'Mekânı düzenle' : 'Yeni mekân'} left=${html`<${Back} />`}
       right=${html`<button class="linkbtn" disabled=${!name.trim() || (abroad && (!city.trim() || !pt))} onClick=${save}>Kaydet</button>`}>
     <div class="group">
-      <div class="field"><label for="pl-name">Ad</label><div class="ctl"><input class="in" id="pl-name" placeholder="ör. Yıldız Halısaha" value=${name} onInput=${(e) => setName(e.target.value)} /></div></div>
+      <div class="field"><label for="pl-name">Ad</label><div class="ctl"><input class="in" id="pl-name" placeholder="ör. Yıldız Halısaha" autocomplete="off" value=${name} onInput=${(e) => { setName(e.target.value); setSuggOn(true); setOsmId(null); }} /></div></div>
+    </div>
+    ${suggOn && name.trim().length >= 3 && html`<div class="section-h">Haritada bulunanlar <span class="right muted">dokun, konumu otomatik gelsin</span></div><${OsmList} st=${osm} onPick=${applyOsm} />`}
+    <div class="group" style=${{ marginTop: '10px' }}>
+      <div class="field"><label for="pl-kind">Tür</label><div class="ctl">
+        <select class="in" id="pl-kind" value=${kind} onChange=${(e) => setKind(e.target.value)}>
+          <option value="">Seçilmedi</option>${PLACE_KINDS.map(([k, em]) => html`<option value=${k}>${em} ${k}</option>`)}</select></div></div>
+      <div class="field"><label for="pl-emoji">Emoji</label><div class="ctl">
+        <input class="in" id="pl-emoji" style=${{ width: '70px', fontSize: '20px', textAlign: 'center' }} maxlength="8" placeholder=${kindEmoji(kind) || '📍'} value=${emoji} onInput=${(e) => setEmoji(e.target.value)} />
+        <span class="muted small">isteğe bağlı</span></div></div>
       <div class="field"><label for="pl-city">İl</label><div class="ctl">
         <select class="in" id="pl-city" value=${abroad ? '__abroad' : city} onChange=${(e) => {
           if (e.target.value === '__abroad') { setAbroad(true); setCity(''); setPt(null); if (mapRef.current) mapRef.current.setView([48, 15], 4); }
@@ -256,12 +355,12 @@ function PlaceEditor({ id, initialName = '', initialPt = null, onSaved }) {
     </div>
     <div class="section-h">Haritadaki yeri <span class="right muted">${pt ? 'işaretlendi' : abroad ? 'işaretlenmedi' : 'il merkezi kullanılacak'}</span></div>
     <div class="map small" ref=${ref}></div>
-    <p class="note">Tam yerini haritaya dokunarak işaretle. İnternet haritası açılamazsa sadece kıyı ve sınırlar görünür; kesin yer için aşağıya Google Haritalar koordinatı yapıştırabilirsin.</p>
-    <div class="group" style=${{ marginTop: '10px' }}><div class="field stack">
+    <p class="note">Haritada bulunamadıysa tam yerini haritaya dokunarak işaretle. İnternet haritası açılamazsa sadece kıyı ve sınırlar görünür; yerini yine dokunarak işaretleyebilirsin.</p>
+    ${!showPaste ? html`<div style=${{ marginTop: '8px' }}><button class="linkbtn small" id="pl-paste-open" onClick=${() => setShowPaste(true)}>Koordinat ya da Google Haritalar linki yapıştır (isteğe bağlı)</button></div>` : html`<div class="group" style=${{ marginTop: '10px' }}><div class="field stack">
       <label for="pl-paste">Google Haritalar koordinatı veya linki</label>
       <input class="in" id="pl-paste" placeholder="41.0082, 28.9784" value=${paste} onInput=${(e) => applyPaste(e.target.value)} />
       ${pasteErr && html`<div class="small expense">${pasteErr}</div>`}
-    </div></div>
+    </div></div>`}
     ${pt && html`<div style=${{ marginTop: '10px' }}><button class="btn small" onClick=${() => setPt(null)}>İşareti kaldır</button></div>`}
     <div style=${{ marginTop: '20px' }}><button class="btn primary block" disabled=${!name.trim() || (abroad && (!city.trim() || !pt))} onClick=${save}>Kaydet</button></div>
   <//>`;
@@ -284,9 +383,11 @@ function PlaceSummary({ id }) {
     Store.remove('places', id);
   });
   return html`<${Sheet} title="Mekân" right=${html`<button class="linkbtn" onClick=${() => Nav.push(PlaceEditor, { id })}>Düzenle</button>`}>
-    <div class="hero" style=${{ marginBottom: '12px' }}><${Badge} emoji=${top ? top.emoji : '📍'} color=${top ? top.color : '#c2413a'} size="lg" />
-      <div><h2>${p.name}</h2><div class="muted">${p.city}${placeCountry(p) !== 'TR' ? ', ' + countryName(placeCountry(p)) : ''}${p.exact ? '' : ' (il merkezi)'}</div></div></div>
-    <${MiniMap} lat=${p.lat} lon=${p.lon} emoji=${top ? top.emoji : '📍'} color=${top ? top.color : '#c2413a'} />
+    <div class="hero" style=${{ marginBottom: '12px' }}><${Badge} emoji=${placeEmoji(p) || (top ? top.emoji : '📍')} color=${top ? top.color : '#c2413a'} size="lg" />
+      <div><h2>${p.name}</h2><div class="muted">${p.kind ? p.kind + ' · ' : ''}${hasLoc(p) ? html`${p.city}${placeCountry(p) !== 'TR' ? ', ' + countryName(placeCountry(p)) : ''}${p.exact ? '' : ' (il merkezi)'}` : 'Konumu girilmedi'}</div></div></div>
+    ${placeIncomplete(p) && html`<div class="group" id="pl-incomplete"><button class="row tap" onClick=${() => Nav.push(PlaceEditor, { id })}><span class="badge sm" style=${{ '--c': '#ca8a04' }}>⚠️</span>
+      <div class="main"><div class="title">Bilgisi eksik</div><div class="sub">Türünü, emojisini ve haritadaki yerini girmek için dokun</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`}
+    ${hasLoc(p) && html`<${MiniMap} lat=${p.lat} lon=${p.lon} emoji=${placeEmoji(p) || (top ? top.emoji : '📍')} color=${top ? top.color : '#c2413a'} />`}
     <div class="tiles" style=${{ marginTop: '12px' }}>
       <${Tile} k="Ziyaret" v=${visits.length + approx.length} />
       <${Tile} k="Toplam harcama" v=${F.money(spent)} cls=${spent ? 'expense' : ''} />

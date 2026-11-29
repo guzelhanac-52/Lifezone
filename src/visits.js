@@ -54,7 +54,7 @@ async function readPhotoMeta(file) {
 /** Bir noktaya en yakın kayıtlı mekân (en fazla maxKm uzakta). */
 function nearestPlace(lat, lon, maxKm = 0.25) {
   let best = null, bd = Infinity;
-  for (const p of Store.list('places')) { const d = distKm({ lat, lon }, p); if (d < bd) { bd = d; best = p; } }
+  for (const p of Store.list('places').filter(hasLoc)) { const d = distKm({ lat, lon }, p); if (d < bd) { bd = d; best = p; } }
   return best && bd <= maxKm ? best : null;
 }
 
@@ -187,7 +187,7 @@ function VisitEditor({ id, placeId, day, closeAll }) {
     <div class="group">
       <button class="row tap" id="v-place" onClick=${() => Nav.push(PlacePicker, { value: pid, onPick: (x) => setPid(x) })}>
         <span class="badge sm" style=${{ '--c': '#d93025' }}>📍</span>
-        <div class="main"><div class="title">${place ? place.name : 'Yer seç veya yeni ekle'}</div>${place && html`<div class="sub">${[place.city, placeCountry(place) !== 'TR' ? countryName(placeCountry(place)) : null].filter(Boolean).join(', ')}</div>`}</div>
+        <div class="main"><div class="title">${place ? place.name : 'Yer seç veya yeni ekle'}</div>${place && html`<div class="sub">${[place.city, hasLoc(place) && placeCountry(place) !== 'TR' ? countryName(placeCountry(place)) : null, placeIncomplete(place) ? '⚠️ bilgisi eksik' : null].filter(Boolean).join(', ')}</div>`}</div>
         <span class="chev"><${Icon} name="right" size=${18} /></span>
       </button>
     </div>

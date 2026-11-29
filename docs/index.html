@@ -1178,16 +1178,23 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
 .vwhen .seg { display: flex; }
 .vwhen .seg button { flex: 1 1 0; min-width: 0; padding-left: 2px; padding-right: 2px; font-size: 13.5px; white-space: nowrap; }
 
+/* Rota düzenleyici */
+.map.route-big { position: relative; height: 62vh; min-height: 340px; border-radius: 16px; overflow: hidden; }
+.map.drawing { cursor: crosshair; }
+.rend { width: 24px; height: 24px; border-radius: 50%; background: var(--fg); color: var(--bg); font-weight: 800; font-size: 12px; display: grid; place-items: center; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.rvia { width: 26px; height: 26px; border-radius: 50%; background: #fff; border: 4px solid #2563eb; box-shadow: 0 1px 5px rgba(0,0,0,.4); }
+.osm-sugg .badge { flex: none; }
+
 </style>
 </head>
 <body>
 <div id="app" lang="tr"><div class="boot">Lifezone</div></div>
-<script>window.LZ_CONFIG = {"dataRepo":"guzelhanac-52/lifezone-data","version":"202611290555"};</script>
-<script src="vendor/preact-htm.umd.js?v=202611290555"></script>
-<script src="vendor/leaflet.js?v=202611290555"></script>
-<script src="vendor/leaflet.markercluster.js?v=202611290555"></script>
-<script src="geo.js?v=202611290555"></script>
-<script src="app.js?v=202611290555"></script>
+<script>window.LZ_CONFIG = {"dataRepo":"guzelhanac-52/lifezone-data","version":"202611290627"};</script>
+<script src="vendor/preact-htm.umd.js?v=202611290627"></script>
+<script src="vendor/leaflet.js?v=202611290627"></script>
+<script src="vendor/leaflet.markercluster.js?v=202611290627"></script>
+<script src="geo.js?v=202611290627"></script>
+<script src="app.js?v=202611290627"></script>
 <script>
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
 </script>

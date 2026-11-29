@@ -100,6 +100,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
       const d = src.end ? src.end - src.start : 0;
       // Tekrar: aynı süreyle, şimdi bitmiş gibi.
       Object.assign(base, { title: src.title || '', values: { ...(src.values || {}) }, placeId: placeId || src.placeId || null, cost: src.cost ? { ...src.cost } : null });
+      // Tekrarla: aynı güzergâh, aynı rota.
+      if (src.route) base.route = src.route;
       if (d > 0) Object.assign(base, { start: now - d, end: now, hasEnd: true });
     }
     // Arşivden seçilen alanlar (fırça, başlık, okunan kitap) son kayıttan gelir; öğe bittiyse gelmez.
@@ -191,6 +193,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
       values, note: s.note || '',
       placeId: showPlace ? s.placeId || null : null,
       cost: showCost && s.cost && s.cost.amount > 0 ? { amount: s.cost.amount, income: !!s.cost.income, catId: s.cost.catId || M.other(!!s.cost.income), category: M.path(s.cost.catId), accountId: s.cost.accountId || null } : null,
+      route: type.transport && s.route && routeFits(s.route, values) ? s.route : null,
       ticket: showTicket && s.ticket ? { boughtAt: s.ticket.boughtAt || Date.now(), seller: (s.ticket.seller || '').trim(), seat: (s.ticket.seat || '').trim(), code: (s.ticket.code || '').trim() } : null,
       createdAt: existing ? existing.createdAt || Date.now() : Date.now(),
     };
@@ -259,6 +262,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     ${shownFields.length > 0 && html`
       <div class="section-h">Bilgiler</div>
       <div class="group">${shownFields.map((f) => html`<${FieldInput} f=${f} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
+    ${type.transport && html`<${RouteSection} values=${s.values} route=${s.route}
+      onRoute=${(r) => setS((x) => ({ ...x, route: r, values: r && r.km > 0 ? { ...x.values, km: r.km } : x.values }))} />`}
     ${type.episodes && html`<${EpisodeProgress} type=${type} values=${s.values} exceptId=${existing && existing.id} start=${s.start} />`}
     ${type.measure && bmiOf(s.values.weight, s.values.height) && html`<div class="group" id="bmi-card" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Vücut kitle endeksi</span><div class="ctl"><b class="num">${F.num(bmiOf(s.values.weight, s.values.height))}</b> <span class="muted small">${bmiLabel(bmiOf(s.values.weight, s.values.height))}</span></div></div></div>`}
     ${type.measure && html`<p class="note">Hangisini ölçtüysen onu doldur, diğerlerini boş bırak. Boy son ölçümden gelir.</p>`}
@@ -362,6 +367,13 @@ function ActivityDetail({ id }) {
     ${fields.length > 0 && html`<div class="section-h">Bilgiler</div><div class="group">${fields.map(([k, v, f]) => f.kind === 'item'
       ? html`<button class="row tap" onClick=${() => Nav.push(ItemDetail, { id: a.values[f.id] })}><div class="main"><div class="sub">${k}</div><div class="title">${v}</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`
       : html`<div class="field"><span class="lbl">${k}</span><div class="ctl" style=${{ textAlign: 'right' }}>${v}</div></div>`)}</div>`}
+    ${t && t.transport && (() => {
+      const v = a.values || {}, f = Store.get('places', v.from), to = Store.get('places', v.to), veh = vehicleOf(v.by);
+      if (!hasLoc(f) || !hasLoc(to) || f.id === to.id) return '';
+      const fits = routeFits(a.route, v);
+      return html`<div class="section-h">Rota <span class="right muted">${fits ? (a.route.mode === 'road' ? 'Yola oturan rota' : 'Elle çizilen rota') : 'Düz çizgi'}</span></div>
+        <${RouteMini} pts=${routePts(a, f, to)} color=${veh ? veh[2] : null} dash=${veh ? veh[3] : null} />`;
+    })()}
     ${a.ticket && html`<div class="section-h">Bilet</div><div class="group">
       <div class="field"><span class="lbl">Satın alındı</span><div class="ctl">${F.dateTime(a.ticket.boughtAt)}</div></div>
       ${a.ticket.seller && html`<div class="field"><span class="lbl">Satın alma yeri</span><div class="ctl">${a.ticket.seller}</div></div>`}
@@ -372,7 +384,7 @@ function ActivityDetail({ id }) {
       <div class="field"><span class="lbl">Kategori</span><div class="ctl">${M.path(M.resolve(a.cost, !!a.cost.income))}</div></div>
       ${a.cost.accountId && Store.get('accounts', a.cost.accountId) && html`<div class="field"><span class="lbl">Hesap</span><div class="ctl">${Store.get('accounts', a.cost.accountId).name}</div></div>`}</div>`}
     ${place && html`<div class="section-h">Mekân</div>
-      <${MiniMap} lat=${place.lat} lon=${place.lon} emoji=${t && t.emoji} color=${t && t.color} />
+      ${hasLoc(place) && html`<${MiniMap} lat=${place.lat} lon=${place.lon} emoji=${t && t.emoji} color=${t && t.color} />`}
       <div class="group" style=${{ marginTop: '10px' }}><button class="row tap" onClick=${() => Nav.push(PlaceSummary, { id: place.id })}>
         <div class="main"><div class="title">${place.name}</div><div class="sub">${place.city || ''}</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`}
     ${a.note && html`<div class="section-h">Not</div><div class="group"><div class="field" style=${{ whiteSpace: 'pre-wrap' }}>${a.note}</div></div>`}
