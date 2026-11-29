@@ -278,7 +278,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.16';
+const APP_VERSION = 'v0.17';
 const SEED_VERSION = 31;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -3666,7 +3666,18 @@ const PLACE_KINDS = [['Ev', '🏠'], ['Arkadaş / akraba evi', '🏡'], ['İş',
 const hasLoc = (p) => !!p && typeof p.lat === 'number' && typeof p.lon === 'number';
 /** Bilgisi eksik mekân: yalnızca adla kaydedilmiş, konumu/türü sonra girilecek. */
 const placeIncomplete = (p) => !!p && (!hasLoc(p) || p.pending);
-const kindEmoji = (k) => (PLACE_KINDS.find((x) => x[0] === k) || [])[1] || null;
+/** Hazır türler + Ahmet'in kendi eklediği türler (mekânlardan toplanır; emojisi place.kindEmoji). */
+function allKinds() {
+  const out = [...PLACE_KINDS], have = new Set(PLACE_KINDS.map((x) => x[0]));
+  for (const p of Store.list('places')) if (p.kind && !have.has(p.kind)) { have.add(p.kind); out.splice(out.length - 1, 0, [p.kind, p.kindEmoji || p.emoji || '📍']); }
+  return out;
+}
+const kindEmoji = (k) => {
+  if (!k) return null;
+  const h = PLACE_KINDS.find((x) => x[0] === k); if (h) return h[1];
+  const p = Store.list('places').find((x) => x.kind === k && (x.kindEmoji || x.emoji));
+  return p ? p.kindEmoji || p.emoji : null;
+};
 /** Mekânın kendi emojisi (elle girilen ya da türünden); yoksa null. */
 const placeEmoji = (p) => (p && (p.emoji || kindEmoji(p.kind))) || null;
 // OpenStreetMap etiketinden mekân türü tahmini.
@@ -3757,7 +3768,9 @@ function PlaceEditor({ id, initialName = '', initialPt = null, initialOsm = null
   const [osmId, setOsmId] = useState(existing ? existing.osm || null : initialOsm ? initialOsm.id : null);
   // Öneri listesi: yeni mekânda ad yazılırken; bir öneri seçilince ad değişene dek kapanır.
   const [suggOn, setSuggOn] = useState((!existing || placeIncomplete(existing)) && !initialOsm);
-  const [city, setCity] = useState(existing && existing.city ? existing.city : 'İstanbul');
+  // Ahmet Ankara'da yaşıyor: yeni mekân Ankara seçili gelir (değiştirilebilir).
+  const [city, setCity] = useState(existing && existing.city ? existing.city : 'Ankara');
+  const [newKind, setNewKind] = useState(false);
   const [abroad, setAbroad] = useState(!!(existing && existing.country && existing.country !== 'TR'));
   const [ctry, setCtry] = useState(existing && existing.country && existing.country !== 'TR' ? existing.country : '');
   const [pt, setPt] = useState(existing && existing.exact ? { lat: existing.lat, lon: existing.lon } : null);
@@ -3823,7 +3836,7 @@ function PlaceEditor({ id, initialName = '', initialPt = null, initialOsm = null
 
   function save() {
     const base = pt || (!abroad && cityRow ? { lat: cityRow[2], lon: cityRow[3] } : { lat: 41.0082, lon: 28.9784 });
-    const pid = Store.save('places', { ...(existing || {}), id: existing ? existing.id : undefined, name: name.trim(), kind: kind || null, emoji: emoji.trim() || null, osm: osmId || null, city: city.trim(), country: abroad ? (ctry || countryAt(base.lat, base.lon)) : 'TR', lat: base.lat, lon: base.lon, exact: !!pt, pending: false, lastUsed: Date.now(), createdAt: existing ? existing.createdAt : Date.now() });
+    const pid = Store.save('places', { ...(existing || {}), id: existing ? existing.id : undefined, name: name.trim(), kind: kind.trim() || null, emoji: emoji.trim() || null, kindEmoji: kind.trim() && !PLACE_KINDS.some((x) => x[0] === kind.trim()) ? (emoji.trim() || kindEmoji(kind.trim()) || null) : null, osm: osmId || null, city: city.trim(), country: abroad ? (ctry || countryAt(base.lat, base.lon)) : 'TR', lat: base.lat, lon: base.lon, exact: !!pt, pending: false, lastUsed: Date.now(), createdAt: existing ? existing.createdAt : Date.now() });
     toast('Mekân kaydedildi');
     if (onSaved) onSaved(pid); else Nav.pop();
   }
@@ -3836,10 +3849,12 @@ function PlaceEditor({ id, initialName = '', initialPt = null, initialOsm = null
     ${suggOn && name.trim().length >= 3 && html`<div class="section-h">Haritada bulunanlar <span class="right muted">dokun, konumu otomatik gelsin</span></div><${OsmList} st=${osm} onPick=${applyOsm} />`}
     <div class="group" style=${{ marginTop: '10px' }}>
       <div class="field"><label for="pl-kind">Tür</label><div class="ctl">
-        <select class="in" id="pl-kind" value=${kind} onChange=${(e) => setKind(e.target.value)}>
-          <option value="">Seçilmedi</option>${PLACE_KINDS.map(([k, em]) => html`<option value=${k}>${em} ${k}</option>`)}</select></div></div>
+        ${newKind ? html`<input class="in" id="pl-kind-new" placeholder="Yeni tür adı, ör. Kuran kursu" value=${kind} onInput=${(e) => setKind(e.target.value)} />
+            <button class="linkbtn small" onClick=${() => { setNewKind(false); setKind(''); }}>Listeden seç</button>`
+          : html`<select class="in" id="pl-kind" value=${kind} onChange=${(e) => { if (e.target.value === '__new') { setNewKind(true); setKind(''); } else setKind(e.target.value); }}>
+          <option value="">Seçilmedi</option>${allKinds().map(([k, em]) => html`<option value=${k}>${em} ${k}</option>`)}<option value="__new">+ Yeni tür ekle…</option></select>`}</div></div>
       <div class="field"><label for="pl-emoji">Emoji</label><div class="ctl">
-        <input class="in" id="pl-emoji" style=${{ width: '70px', fontSize: '20px', textAlign: 'center' }} maxlength="8" placeholder=${kindEmoji(kind) || '📍'} value=${emoji} onInput=${(e) => setEmoji(e.target.value)} />
+        <input class="in" id="pl-emoji" style=${{ width: '70px', fontSize: '20px', textAlign: 'center' }} maxlength="8" placeholder=${kindEmoji(kind.trim()) || '📍'} value=${emoji} onInput=${(e) => setEmoji(e.target.value)} />
         <span class="muted small">isteğe bağlı</span></div></div>
       <div class="field"><label for="pl-city">İl</label><div class="ctl">
         <select class="in" id="pl-city" value=${abroad ? '__abroad' : city} onChange=${(e) => {
@@ -4127,6 +4142,42 @@ function RouteEditor({ values, route, onSave }) {
   <//>`;
 }
 
+/* Otomatik yolculuk: iki durak arasında ulaşım kaydı yoksa araba varsayılır ve yola oturan rota gösterilir.
+   Kayıt oluşturulmaz; Ahmet dokununca Ulaşım kaydı (Araba, rota hazır) açılır, aracı değiştirebilir.
+   Rotalar bu cihazda önbellekte tutulur (kişisel kayıt değil, sadece çizgi). */
+const AUTO_MAX_KM = 300;
+const autoCache = (() => { try { return JSON.parse(localStorage.getItem('lifezone.autoroute') || '{}'); } catch (e) { return {}; } })();
+const autoPending = new Set(), autoSubs = new Set();
+const autoKey = (a, b) => [a.lat, a.lon, b.lat, b.lon].map((x) => (+x).toFixed(5)).join(',');
+/** a→b için araba rotası: hazırsa { line, km }, değilse null (arka planda istenir). */
+function autoRoute(a, b) {
+  if (!hasLoc(a) || !hasLoc(b) || distKm(a, b) > AUTO_MAX_KM || distKm(a, b) < 0.05) return null;
+  const k = autoKey(a, b), c = autoCache[k];
+  if (c) return c.fail ? null : { line: decodeLine(c.line), km: c.km };
+  if (!autoPending.has(k)) {
+    autoPending.add(k);
+    osrmRoute('car', [ptsOf(a), ptsOf(b)]).then((r) => { autoCache[k] = { line: encodeLine(r.line), km: Math.round(r.km * 10) / 10 }; })
+      .catch(() => { /* internet yoksa düz çizgi kalır; sonra yeniden denenir */ })
+      .finally(() => {
+        autoPending.delete(k);
+        try { const ks = Object.keys(autoCache); if (ks.length > 400) delete autoCache[ks[0]]; localStorage.setItem('lifezone.autoroute', JSON.stringify(autoCache)); } catch (e) { /* yok say */ }
+        autoSubs.forEach((f) => f());
+      });
+  }
+  return null;
+}
+/** Otomatik rotalar geldikçe bileşeni yeniler. */
+function useAutoRoutes() {
+  const [n, setN] = useState(0);
+  useEffect(() => { const f = () => setN((x) => x + 1); autoSubs.add(f); return () => autoSubs.delete(f); }, []);
+  return n;
+}
+/** Otomatik yolculuğu gerçek Ulaşım kaydına çevirmek için düzenleyiciyi açar (Araba, rota hazır). */
+function openAutoTrip(prev, it) {
+  const gapMin = Math.max(1, Math.round((it.start - prev.end) / 60000));
+  Nav.push(ActivityEditor, { typeId: 'transport', initValues: { from: prev.place.id, to: it.place.id, by: 'Araba' }, startAt: it.start, presetDur: gapMin });
+}
+
 /* Ana sekmeler: Akış, Takvim, Harita, Para. */
 
 function TopBar({ title, children }) {
@@ -4301,6 +4352,7 @@ function dayTimeline(key) {
     it.no = ++n;
     if (prev) {
       it.fromPrev = distKm(prev.place, it.place);
+      it.prev = prev;
       const vk = it.via && it.via.values && it.via.values.km;
       km += typeof vk === 'number' ? vk : it.fromPrev;
       it.gap = Math.max(0, (it.via ? it.via.start : it.start) - prev.end);
@@ -4427,9 +4479,9 @@ function useMedia(q) {
 }
 
 /** Google tarzı kırmızı nokta + yanında ad. */
-const gpinIcon = (label, color, count) => L.divIcon({
+const gpinIcon = (label, color, count, emoji) => L.divIcon({
   className: '', iconSize: [22, 22], iconAnchor: [11, 11],
-  html: `<div class="gpin" style="--c:${color || '#d93025'}"><i></i>${label ? `<b>${esc(label)}</b>` : ''}${count > 1 ? `<em>${count}</em>` : ''}</div>`,
+  html: `<div class=${emoji ? '"gpin emo"' : '"gpin"'} style="--c:${color || '#d93025'}"><i>${emoji ? `<s>${esc(emoji)}</s>` : ''}</i>${label ? `<b>${esc(label)}</b>` : ''}${count > 1 ? `<em>${count}</em>` : ''}</div>`,
 });
 
 function MapTab({ onCalendar }) {
@@ -4449,6 +4501,12 @@ function MapTab({ onCalendar }) {
 
   const idx = visitedIndex();
   const tl = dayTimeline(day);
+  // Ulaşım kaydı olmayan aralar: araba varsayılır, rota yola oturtulur (kayıt oluşturulmaz).
+  const autoV = useAutoRoutes();
+  for (const it of tl.stops) if (it.prev && !it.via) {
+    const r = autoRoute(it.prev.place, it.place);
+    if (r) { it.auto = r; tl.km += r.km - it.fromPrev; }
+  }
   const dayDate = new Date(day + 'T12:00:00');
   const daysWithPlaces = [...new Set(Q.activities().filter((a) => a.placeId).map((a) => dayKey(a.start)))].sort();
 
@@ -4466,8 +4524,8 @@ function MapTab({ onCalendar }) {
   }
 
   const sig = tab === 'day'
-    ? 'tl|' + day + '|' + tl.stops.map((s) => s.place.id + ':' + s.place.lat + ':' + s.place.lon + ':' + s.acts.length + ':' + (s.acts[0] ? (Store.get('types', s.acts[0].typeId) || {}).emoji : '') + ':' + (s.via ? s.via.id + (s.via.values || {}).by + (s.via.route ? s.via.route.line.length + s.via.route.line.slice(-6) : '') : '')).join('|')
-    : tab + '|' + (sel ? sel.kind + sel.key : '') + '|' + marks.map((m) => m.k + ':' + m.lat + ':' + m.lon + ':' + m.label + ':' + (m.n || '')).join('|') + '|' + shade.map((g) => g.key).join(',');
+    ? 'tl|' + day + '|' + tl.stops.map((s) => s.place.id + ':' + s.place.lat + ':' + s.place.lon + ':' + s.acts.length + ':' + (s.acts[0] ? (Store.get('types', s.acts[0].typeId) || {}).emoji : '') + ':' + (s.via ? s.via.id + (s.via.values || {}).by + (s.via.route ? s.via.route.line.length + s.via.route.line.slice(-6) : '') : s.auto ? 'auto' + s.auto.line.length : '')).join('|')
+    : tab + '|' + (sel ? sel.kind + sel.key : '') + '|' + marks.map((m) => m.k + ':' + m.lat + ':' + m.lon + ':' + m.label + ':' + (m.n || '') + (m.emoji || '')).join('|') + '|' + shade.map((g) => g.key).join(',');
 
   useEffect(() => {
     const map = baseMap(ref.current, { minZoom: 2, tiles: false });
@@ -4496,10 +4554,13 @@ function MapTab({ onCalendar }) {
         const rp = s.via && s.via.route && s.via.route.ends && s.via.route.ends[1] === s.place.id && s.via.route.ends[0] === tl.stops[i - 1].place.id ? routePts(s.via, tl.stops[i - 1].place, s.place) : [];
         const seg = rp.length > 1 ? rp : [pts[i - 1], pts[i]];
         if (rp.length > 2) allPts.push(...rp);
-        const veh = s.via && vehicleOf((s.via.values || {}).by);
+        const auto = !s.via && s.auto && s.auto.line.length > 1 ? s.auto.line : null;
+        if (auto) { seg.splice(0, seg.length, ...auto); allPts.push(...auto); }
+        const veh = s.via ? vehicleOf((s.via.values || {}).by) : s.auto ? vehicleOf('Araba') : null;
         L.polyline(seg, { className: 'lz-route-casing', weight: 9, interactive: false }).addTo(g);
         const line = L.polyline(seg, veh ? { color: veh[2], weight: 5, opacity: 0.95, dashArray: veh[3] || null, lineCap: 'round', className: 'lz-veh' } : { className: 'lz-route', weight: 5, interactive: false });
         if (s.via) line.on('click', () => Nav.push(ActivityDetail, { id: s.via.id }));
+        else if (s.prev) line.on('click', () => openAutoTrip(s.prev, s));
         line.addTo(g);
       }
       // Aynı mekâna günde iki kez gidildiyse numaralar tek işarette birleşir.
@@ -4538,7 +4599,7 @@ function MapTab({ onCalendar }) {
       else map.fitBounds(b.pad(0.4), { maxZoom: 16 });
     });
     for (const mk of marks) {
-      const m = L.marker([mk.lat, mk.lon], { icon: gpinIcon(mk.label), title: mk.label, lzGo: mk.go });
+      const m = L.marker([mk.lat, mk.lon], { icon: gpinIcon(mk.label, null, 0, mk.emoji), title: mk.label, lzGo: mk.go });
       m.on('click', mk.go);
       cl.addLayer(m);
     }
@@ -4592,9 +4653,10 @@ function MapTab({ onCalendar }) {
     <div class="main"><b>${title}</b><div class="small muted">${sub}</div></div></div>`;
   const placeRows = (list) => html`<div class="group">${sortBy(list, sort).map((x) => {
     const t = Store.get('types', x.typeId) || {};
+    const pe = placeEmoji(x.p);
     return html`<div class=${'row grow' + (focus && focus.id === x.p.id ? ' on' : '')}>
       <button class="tlbody main" onClick=${() => setFocus({ id: x.p.id, lat: x.p.lat, lon: x.p.lon })} style=${{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-        <${Badge} emoji=${t.emoji} color=${t.color} size="sm" />
+        <${Badge} emoji=${pe || t.emoji} color=${t.color} size="sm" />
         <span style=${{ minWidth: 0 }}><div class="title">${x.p.name}</div>
         <div class="sub num">${[x.city, x.acts.length + ' ziyaret', relAgo(x.last)].join(' · ')}</div></span>
       </button>
@@ -4638,7 +4700,11 @@ function MapTab({ onCalendar }) {
             ${it.via ? html`<button class="tlmove veh" style=${{ '--c': veh ? veh[2] : 'var(--accent)' }} onClick=${() => Nav.push(ActivityDetail, { id: it.via.id })}>
                 <span class=${'tlline' + (veh && veh[3] ? ' dash' : '')}></span>
                 <span class="small num"><b>${veh ? veh[1] + ' ' + veh[0] : '🧭 Yolculuk'}</b>${' · ' + [F.time(it.via.start), vd ? F.dur(vd) : null, vkm !== undefined ? kmText(vkm) : null, vc ? F.money(vc) : null].filter(Boolean).join(' · ')}</span></button>`
-              : it.fromPrev !== undefined && html`<div class="tlmove"><span class="tlline"></span><span class="small muted num">${kmText(it.fromPrev)}${it.gap > 0 ? ' · ' + F.dur(it.gap / 60000) + ' sonra' : ''}</span></div>`}
+              : it.fromPrev === undefined ? '' : (it.auto || (it.prev && it.fromPrev >= 0.05 && it.fromPrev <= AUTO_MAX_KM))
+                ? html`<button class="tlmove veh auto" title="Ulaşım kaydı olarak kaydet" style=${{ '--c': vehicleOf('Araba')[2] }} onClick=${() => openAutoTrip(it.prev, it)}>
+                    <span class="tlline"></span>
+                    <span class="small num"><b>🚗 Araba</b> <span class="muted">(otomatik)</span>${' · ' + [kmText(it.auto ? it.auto.km : it.fromPrev), it.gap > 0 ? F.dur(it.gap / 60000) : null].filter(Boolean).join(' · ')}</span></button>`
+                : html`<div class="tlmove"><span class="tlline"></span><span class="small muted num">${kmText(it.fromPrev)}${it.gap > 0 ? ' · ' + F.dur(it.gap / 60000) + ' sonra' : ''}</span></div>`}
             <div class=${'tlstop' + (it.no && it.no === focus ? ' on' : '') + (it.place ? '' : ' noplace')} id=${it.no ? 'stop-' + it.no : null}>
               <div class="tltime num">${F.time(it.start)}${dur ? html`<br /><span class="muted">${F.time(it.end)}</span>` : ''}</div>
               <div class="tldot" style=${{ '--c': t.color || (veh ? veh[2] : '#46535f') }}>${it.no || '·'}</div>

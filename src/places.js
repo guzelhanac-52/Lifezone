@@ -168,7 +168,18 @@ const PLACE_KINDS = [['Ev', '🏠'], ['Arkadaş / akraba evi', '🏡'], ['İş',
 const hasLoc = (p) => !!p && typeof p.lat === 'number' && typeof p.lon === 'number';
 /** Bilgisi eksik mekân: yalnızca adla kaydedilmiş, konumu/türü sonra girilecek. */
 const placeIncomplete = (p) => !!p && (!hasLoc(p) || p.pending);
-const kindEmoji = (k) => (PLACE_KINDS.find((x) => x[0] === k) || [])[1] || null;
+/** Hazır türler + Ahmet'in kendi eklediği türler (mekânlardan toplanır; emojisi place.kindEmoji). */
+function allKinds() {
+  const out = [...PLACE_KINDS], have = new Set(PLACE_KINDS.map((x) => x[0]));
+  for (const p of Store.list('places')) if (p.kind && !have.has(p.kind)) { have.add(p.kind); out.splice(out.length - 1, 0, [p.kind, p.kindEmoji || p.emoji || '📍']); }
+  return out;
+}
+const kindEmoji = (k) => {
+  if (!k) return null;
+  const h = PLACE_KINDS.find((x) => x[0] === k); if (h) return h[1];
+  const p = Store.list('places').find((x) => x.kind === k && (x.kindEmoji || x.emoji));
+  return p ? p.kindEmoji || p.emoji : null;
+};
 /** Mekânın kendi emojisi (elle girilen ya da türünden); yoksa null. */
 const placeEmoji = (p) => (p && (p.emoji || kindEmoji(p.kind))) || null;
 // OpenStreetMap etiketinden mekân türü tahmini.
@@ -259,7 +270,9 @@ function PlaceEditor({ id, initialName = '', initialPt = null, initialOsm = null
   const [osmId, setOsmId] = useState(existing ? existing.osm || null : initialOsm ? initialOsm.id : null);
   // Öneri listesi: yeni mekânda ad yazılırken; bir öneri seçilince ad değişene dek kapanır.
   const [suggOn, setSuggOn] = useState((!existing || placeIncomplete(existing)) && !initialOsm);
-  const [city, setCity] = useState(existing && existing.city ? existing.city : 'İstanbul');
+  // Ahmet Ankara'da yaşıyor: yeni mekân Ankara seçili gelir (değiştirilebilir).
+  const [city, setCity] = useState(existing && existing.city ? existing.city : 'Ankara');
+  const [newKind, setNewKind] = useState(false);
   const [abroad, setAbroad] = useState(!!(existing && existing.country && existing.country !== 'TR'));
   const [ctry, setCtry] = useState(existing && existing.country && existing.country !== 'TR' ? existing.country : '');
   const [pt, setPt] = useState(existing && existing.exact ? { lat: existing.lat, lon: existing.lon } : null);
@@ -325,7 +338,7 @@ function PlaceEditor({ id, initialName = '', initialPt = null, initialOsm = null
 
   function save() {
     const base = pt || (!abroad && cityRow ? { lat: cityRow[2], lon: cityRow[3] } : { lat: 41.0082, lon: 28.9784 });
-    const pid = Store.save('places', { ...(existing || {}), id: existing ? existing.id : undefined, name: name.trim(), kind: kind || null, emoji: emoji.trim() || null, osm: osmId || null, city: city.trim(), country: abroad ? (ctry || countryAt(base.lat, base.lon)) : 'TR', lat: base.lat, lon: base.lon, exact: !!pt, pending: false, lastUsed: Date.now(), createdAt: existing ? existing.createdAt : Date.now() });
+    const pid = Store.save('places', { ...(existing || {}), id: existing ? existing.id : undefined, name: name.trim(), kind: kind.trim() || null, emoji: emoji.trim() || null, kindEmoji: kind.trim() && !PLACE_KINDS.some((x) => x[0] === kind.trim()) ? (emoji.trim() || kindEmoji(kind.trim()) || null) : null, osm: osmId || null, city: city.trim(), country: abroad ? (ctry || countryAt(base.lat, base.lon)) : 'TR', lat: base.lat, lon: base.lon, exact: !!pt, pending: false, lastUsed: Date.now(), createdAt: existing ? existing.createdAt : Date.now() });
     toast('Mekân kaydedildi');
     if (onSaved) onSaved(pid); else Nav.pop();
   }
@@ -338,10 +351,12 @@ function PlaceEditor({ id, initialName = '', initialPt = null, initialOsm = null
     ${suggOn && name.trim().length >= 3 && html`<div class="section-h">Haritada bulunanlar <span class="right muted">dokun, konumu otomatik gelsin</span></div><${OsmList} st=${osm} onPick=${applyOsm} />`}
     <div class="group" style=${{ marginTop: '10px' }}>
       <div class="field"><label for="pl-kind">Tür</label><div class="ctl">
-        <select class="in" id="pl-kind" value=${kind} onChange=${(e) => setKind(e.target.value)}>
-          <option value="">Seçilmedi</option>${PLACE_KINDS.map(([k, em]) => html`<option value=${k}>${em} ${k}</option>`)}</select></div></div>
+        ${newKind ? html`<input class="in" id="pl-kind-new" placeholder="Yeni tür adı, ör. Kuran kursu" value=${kind} onInput=${(e) => setKind(e.target.value)} />
+            <button class="linkbtn small" onClick=${() => { setNewKind(false); setKind(''); }}>Listeden seç</button>`
+          : html`<select class="in" id="pl-kind" value=${kind} onChange=${(e) => { if (e.target.value === '__new') { setNewKind(true); setKind(''); } else setKind(e.target.value); }}>
+          <option value="">Seçilmedi</option>${allKinds().map(([k, em]) => html`<option value=${k}>${em} ${k}</option>`)}<option value="__new">+ Yeni tür ekle…</option></select>`}</div></div>
       <div class="field"><label for="pl-emoji">Emoji</label><div class="ctl">
-        <input class="in" id="pl-emoji" style=${{ width: '70px', fontSize: '20px', textAlign: 'center' }} maxlength="8" placeholder=${kindEmoji(kind) || '📍'} value=${emoji} onInput=${(e) => setEmoji(e.target.value)} />
+        <input class="in" id="pl-emoji" style=${{ width: '70px', fontSize: '20px', textAlign: 'center' }} maxlength="8" placeholder=${kindEmoji(kind.trim()) || '📍'} value=${emoji} onInput=${(e) => setEmoji(e.target.value)} />
         <span class="muted small">isteğe bağlı</span></div></div>
       <div class="field"><label for="pl-city">İl</label><div class="ctl">
         <select class="in" id="pl-city" value=${abroad ? '__abroad' : city} onChange=${(e) => {

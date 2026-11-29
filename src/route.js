@@ -217,3 +217,39 @@ function RouteEditor({ values, route, onSave }) {
       : 'Toplu taşıma ve yürüyüş yola hizalanmaz. "Çiziyorsun" açıkken parmağınla A\'dan B\'ye gittiğin yolu çiz; yol dışına da çıkabilirsin. Haritayı kaydırmak için düğmeye dokun.'}</p>
   <//>`;
 }
+
+/* Otomatik yolculuk: iki durak arasında ulaşım kaydı yoksa araba varsayılır ve yola oturan rota gösterilir.
+   Kayıt oluşturulmaz; Ahmet dokununca Ulaşım kaydı (Araba, rota hazır) açılır, aracı değiştirebilir.
+   Rotalar bu cihazda önbellekte tutulur (kişisel kayıt değil, sadece çizgi). */
+const AUTO_MAX_KM = 300;
+const autoCache = (() => { try { return JSON.parse(localStorage.getItem('lifezone.autoroute') || '{}'); } catch (e) { return {}; } })();
+const autoPending = new Set(), autoSubs = new Set();
+const autoKey = (a, b) => [a.lat, a.lon, b.lat, b.lon].map((x) => (+x).toFixed(5)).join(',');
+/** a→b için araba rotası: hazırsa { line, km }, değilse null (arka planda istenir). */
+function autoRoute(a, b) {
+  if (!hasLoc(a) || !hasLoc(b) || distKm(a, b) > AUTO_MAX_KM || distKm(a, b) < 0.05) return null;
+  const k = autoKey(a, b), c = autoCache[k];
+  if (c) return c.fail ? null : { line: decodeLine(c.line), km: c.km };
+  if (!autoPending.has(k)) {
+    autoPending.add(k);
+    osrmRoute('car', [ptsOf(a), ptsOf(b)]).then((r) => { autoCache[k] = { line: encodeLine(r.line), km: Math.round(r.km * 10) / 10 }; })
+      .catch(() => { /* internet yoksa düz çizgi kalır; sonra yeniden denenir */ })
+      .finally(() => {
+        autoPending.delete(k);
+        try { const ks = Object.keys(autoCache); if (ks.length > 400) delete autoCache[ks[0]]; localStorage.setItem('lifezone.autoroute', JSON.stringify(autoCache)); } catch (e) { /* yok say */ }
+        autoSubs.forEach((f) => f());
+      });
+  }
+  return null;
+}
+/** Otomatik rotalar geldikçe bileşeni yeniler. */
+function useAutoRoutes() {
+  const [n, setN] = useState(0);
+  useEffect(() => { const f = () => setN((x) => x + 1); autoSubs.add(f); return () => autoSubs.delete(f); }, []);
+  return n;
+}
+/** Otomatik yolculuğu gerçek Ulaşım kaydına çevirmek için düzenleyiciyi açar (Araba, rota hazır). */
+function openAutoTrip(prev, it) {
+  const gapMin = Math.max(1, Math.round((it.start - prev.end) / 60000));
+  Nav.push(ActivityEditor, { typeId: 'transport', initValues: { from: prev.place.id, to: it.place.id, by: 'Araba' }, startAt: it.start, presetDur: gapMin });
+}

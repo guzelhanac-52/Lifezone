@@ -172,6 +172,7 @@ function dayTimeline(key) {
     it.no = ++n;
     if (prev) {
       it.fromPrev = distKm(prev.place, it.place);
+      it.prev = prev;
       const vk = it.via && it.via.values && it.via.values.km;
       km += typeof vk === 'number' ? vk : it.fromPrev;
       it.gap = Math.max(0, (it.via ? it.via.start : it.start) - prev.end);

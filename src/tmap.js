@@ -97,9 +97,9 @@ function useMedia(q) {
 }
 
 /** Google tarzı kırmızı nokta + yanında ad. */
-const gpinIcon = (label, color, count) => L.divIcon({
+const gpinIcon = (label, color, count, emoji) => L.divIcon({
   className: '', iconSize: [22, 22], iconAnchor: [11, 11],
-  html: `<div class="gpin" style="--c:${color || '#d93025'}"><i></i>${label ? `<b>${esc(label)}</b>` : ''}${count > 1 ? `<em>${count}</em>` : ''}</div>`,
+  html: `<div class=${emoji ? '"gpin emo"' : '"gpin"'} style="--c:${color || '#d93025'}"><i>${emoji ? `<s>${esc(emoji)}</s>` : ''}</i>${label ? `<b>${esc(label)}</b>` : ''}${count > 1 ? `<em>${count}</em>` : ''}</div>`,
 });
 
 function MapTab({ onCalendar }) {
@@ -119,6 +119,12 @@ function MapTab({ onCalendar }) {
 
   const idx = visitedIndex();
   const tl = dayTimeline(day);
+  // Ulaşım kaydı olmayan aralar: araba varsayılır, rota yola oturtulur (kayıt oluşturulmaz).
+  const autoV = useAutoRoutes();
+  for (const it of tl.stops) if (it.prev && !it.via) {
+    const r = autoRoute(it.prev.place, it.place);
+    if (r) { it.auto = r; tl.km += r.km - it.fromPrev; }
+  }
   const dayDate = new Date(day + 'T12:00:00');
   const daysWithPlaces = [...new Set(Q.activities().filter((a) => a.placeId).map((a) => dayKey(a.start)))].sort();
 
@@ -136,8 +142,8 @@ function MapTab({ onCalendar }) {
   }
 
   const sig = tab === 'day'
-    ? 'tl|' + day + '|' + tl.stops.map((s) => s.place.id + ':' + s.place.lat + ':' + s.place.lon + ':' + s.acts.length + ':' + (s.acts[0] ? (Store.get('types', s.acts[0].typeId) || {}).emoji : '') + ':' + (s.via ? s.via.id + (s.via.values || {}).by + (s.via.route ? s.via.route.line.length + s.via.route.line.slice(-6) : '') : '')).join('|')
-    : tab + '|' + (sel ? sel.kind + sel.key : '') + '|' + marks.map((m) => m.k + ':' + m.lat + ':' + m.lon + ':' + m.label + ':' + (m.n || '')).join('|') + '|' + shade.map((g) => g.key).join(',');
+    ? 'tl|' + day + '|' + tl.stops.map((s) => s.place.id + ':' + s.place.lat + ':' + s.place.lon + ':' + s.acts.length + ':' + (s.acts[0] ? (Store.get('types', s.acts[0].typeId) || {}).emoji : '') + ':' + (s.via ? s.via.id + (s.via.values || {}).by + (s.via.route ? s.via.route.line.length + s.via.route.line.slice(-6) : '') : s.auto ? 'auto' + s.auto.line.length : '')).join('|')
+    : tab + '|' + (sel ? sel.kind + sel.key : '') + '|' + marks.map((m) => m.k + ':' + m.lat + ':' + m.lon + ':' + m.label + ':' + (m.n || '') + (m.emoji || '')).join('|') + '|' + shade.map((g) => g.key).join(',');
 
   useEffect(() => {
     const map = baseMap(ref.current, { minZoom: 2, tiles: false });
@@ -166,10 +172,13 @@ function MapTab({ onCalendar }) {
         const rp = s.via && s.via.route && s.via.route.ends && s.via.route.ends[1] === s.place.id && s.via.route.ends[0] === tl.stops[i - 1].place.id ? routePts(s.via, tl.stops[i - 1].place, s.place) : [];
         const seg = rp.length > 1 ? rp : [pts[i - 1], pts[i]];
         if (rp.length > 2) allPts.push(...rp);
-        const veh = s.via && vehicleOf((s.via.values || {}).by);
+        const auto = !s.via && s.auto && s.auto.line.length > 1 ? s.auto.line : null;
+        if (auto) { seg.splice(0, seg.length, ...auto); allPts.push(...auto); }
+        const veh = s.via ? vehicleOf((s.via.values || {}).by) : s.auto ? vehicleOf('Araba') : null;
         L.polyline(seg, { className: 'lz-route-casing', weight: 9, interactive: false }).addTo(g);
         const line = L.polyline(seg, veh ? { color: veh[2], weight: 5, opacity: 0.95, dashArray: veh[3] || null, lineCap: 'round', className: 'lz-veh' } : { className: 'lz-route', weight: 5, interactive: false });
         if (s.via) line.on('click', () => Nav.push(ActivityDetail, { id: s.via.id }));
+        else if (s.prev) line.on('click', () => openAutoTrip(s.prev, s));
         line.addTo(g);
       }
       // Aynı mekâna günde iki kez gidildiyse numaralar tek işarette birleşir.
@@ -208,7 +217,7 @@ function MapTab({ onCalendar }) {
       else map.fitBounds(b.pad(0.4), { maxZoom: 16 });
     });
     for (const mk of marks) {
-      const m = L.marker([mk.lat, mk.lon], { icon: gpinIcon(mk.label), title: mk.label, lzGo: mk.go });
+      const m = L.marker([mk.lat, mk.lon], { icon: gpinIcon(mk.label, null, 0, mk.emoji), title: mk.label, lzGo: mk.go });
       m.on('click', mk.go);
       cl.addLayer(m);
     }
@@ -262,9 +271,10 @@ function MapTab({ onCalendar }) {
     <div class="main"><b>${title}</b><div class="small muted">${sub}</div></div></div>`;
   const placeRows = (list) => html`<div class="group">${sortBy(list, sort).map((x) => {
     const t = Store.get('types', x.typeId) || {};
+    const pe = placeEmoji(x.p);
     return html`<div class=${'row grow' + (focus && focus.id === x.p.id ? ' on' : '')}>
       <button class="tlbody main" onClick=${() => setFocus({ id: x.p.id, lat: x.p.lat, lon: x.p.lon })} style=${{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-        <${Badge} emoji=${t.emoji} color=${t.color} size="sm" />
+        <${Badge} emoji=${pe || t.emoji} color=${t.color} size="sm" />
         <span style=${{ minWidth: 0 }}><div class="title">${x.p.name}</div>
         <div class="sub num">${[x.city, x.acts.length + ' ziyaret', relAgo(x.last)].join(' · ')}</div></span>
       </button>
@@ -308,7 +318,11 @@ function MapTab({ onCalendar }) {
             ${it.via ? html`<button class="tlmove veh" style=${{ '--c': veh ? veh[2] : 'var(--accent)' }} onClick=${() => Nav.push(ActivityDetail, { id: it.via.id })}>
                 <span class=${'tlline' + (veh && veh[3] ? ' dash' : '')}></span>
                 <span class="small num"><b>${veh ? veh[1] + ' ' + veh[0] : '🧭 Yolculuk'}</b>${' · ' + [F.time(it.via.start), vd ? F.dur(vd) : null, vkm !== undefined ? kmText(vkm) : null, vc ? F.money(vc) : null].filter(Boolean).join(' · ')}</span></button>`
-              : it.fromPrev !== undefined && html`<div class="tlmove"><span class="tlline"></span><span class="small muted num">${kmText(it.fromPrev)}${it.gap > 0 ? ' · ' + F.dur(it.gap / 60000) + ' sonra' : ''}</span></div>`}
+              : it.fromPrev === undefined ? '' : (it.auto || (it.prev && it.fromPrev >= 0.05 && it.fromPrev <= AUTO_MAX_KM))
+                ? html`<button class="tlmove veh auto" title="Ulaşım kaydı olarak kaydet" style=${{ '--c': vehicleOf('Araba')[2] }} onClick=${() => openAutoTrip(it.prev, it)}>
+                    <span class="tlline"></span>
+                    <span class="small num"><b>🚗 Araba</b> <span class="muted">(otomatik)</span>${' · ' + [kmText(it.auto ? it.auto.km : it.fromPrev), it.gap > 0 ? F.dur(it.gap / 60000) : null].filter(Boolean).join(' · ')}</span></button>`
+                : html`<div class="tlmove"><span class="tlline"></span><span class="small muted num">${kmText(it.fromPrev)}${it.gap > 0 ? ' · ' + F.dur(it.gap / 60000) + ' sonra' : ''}</span></div>`}
             <div class=${'tlstop' + (it.no && it.no === focus ? ' on' : '') + (it.place ? '' : ' noplace')} id=${it.no ? 'stop-' + it.no : null}>
               <div class="tltime num">${F.time(it.start)}${dur ? html`<br /><span class="muted">${F.time(it.end)}</span>` : ''}</div>
               <div class="tldot" style=${{ '--c': t.color || (veh ? veh[2] : '#46535f') }}>${it.no || '·'}</div>
