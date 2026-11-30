@@ -86,6 +86,28 @@ const { chromium } = require('playwright'); const fs = require('fs');
   ok(await page.evaluate(() => homeId()) === null, 'home cleared');
   await page.context().close();
 
+  // 3b) Uyku eklerken yer alanı ev seçili gelir; tıraşta Berberde seçilince ev gelmez. Ayarlar › Ev'de adres düzenleme.
+  page = await open({ places, activities: [], meta: [{ id: 'prefs', homeId: 'ph' }] });
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Uyku")'); await page.waitForTimeout(300);
+  ok((await page.locator('#act-place').textContent()).includes('Evim'), 'sleep form: place = home');
+  await page.screenshot({ path: S + 'pd4-sleep.png', fullPage: true });
+  await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(300);
+  r = await page.evaluate(() => Store.list('activities').find((a) => a.typeId === 'sleep').placeId);
+  ok(r === 'ph', 'sleep saved at home');
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("tıraş")'); await page.waitForTimeout(300);
+  await page.click('.seg button:has-text("Evde")'); await page.waitForTimeout(100);
+  ok((await page.locator('#act-place').textContent()).includes('Evim'), 'haircut Evde: home');
+  await page.click('.seg button:has-text("Berberde")'); await page.waitForTimeout(100);
+  ok(!(await page.locator('#act-place').textContent()).includes('Evim'), 'haircut Berberde: not home');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(100);
+  await page.context().close();
+  page = await open({ places, activities: [], meta: [{ id: 'prefs', homeId: 'ph' }] });
+  await page.click('.tab:has-text("Ayarlar")'); await page.waitForTimeout(200);
+  await page.click('.row:has-text("Evim")'); await page.waitForTimeout(300);
+  await page.click('#home-edit'); await page.waitForTimeout(500);
+  ok(await page.locator('.sheet >> nth=-1 >> input').first().inputValue() === 'Evim', 'home edit opens place editor');
+  await page.context().close();
+
   // 4) v32'den göç: ev rutinleri atHome alır.
   page = await open({ meta: [{ id: 'seed', v: 32 }], types: [{ id: 'sleep', name: 'Uyku', emoji: '😴', mode: 'activity', fields: [] }, { id: 'haircut', name: 'Tıraş', emoji: '💈', mode: 'activity', fields: [] }], activities: [] });
   r = await page.evaluate(() => [Store.get('types', 'sleep').atHome, JSON.stringify(Store.get('types', 'haircut').homeIf), Store.get('meta', 'seed').v]);

@@ -64,9 +64,10 @@ function HomeScreen() {
     </div>
     <div style=${{ marginTop: '12px', display: 'grid', gap: '8px' }}>
       <button class="btn primary block" id="home-pick" onClick=${() => Nav.push(PlacePicker, { value: hid, onPick: pick })}>${p ? 'Evi değiştir' : 'Evimi seç'}</button>
+      ${p && html`<button class="btn block" id="home-edit" onClick=${() => Nav.push(PlaceEditor, { id: p.id })}>Adresini / konumunu düzenle</button>`}
       ${p && html`<button class="btn block" id="home-clear" onClick=${() => { setHome(null); toast('Ev kaldırıldı'); }}>Evi kaldır</button>`}
     </div>
-    <p class="note">Mekân girmeden eklediğin ev rutinleri akışta ve haritada bu mekânın altında görünür. Mekân seçtiğin kayıtlar kendi mekânında kalır.</p>
+    <p class="note">Uyku, duş gibi ev rutinlerini eklerken yer olarak ev kendiliğinden seçili gelir; istersen değiştirirsin. Mekân girmeden eklenen ev rutinleri de akışta ve haritada evin altında görünür.</p>
     <div class="section-h">Evde sayılan türler</div>
     <div class="group">${types.length ? types.map((t) => html`<button class="row tap" onClick=${() => Nav.push(TypeEditor, { id: t.id })}>
         <${Badge} emoji=${t.emoji} color=${t.color} size="sm" /><div class="main"><div class="title">${t.name}</div>${t.homeIf ? html`<div class="sub">Yalnız “${t.homeIf[1]}” seçilince</div>` : ''}</div>

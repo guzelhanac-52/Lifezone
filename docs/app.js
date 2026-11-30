@@ -283,7 +283,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.21';
+const APP_VERSION = 'v0.22';
 const SEED_VERSION = 33;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -1500,6 +1500,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
       if (last && !base.values[type.placeBy]) base.values[type.placeBy] = last.values[type.placeBy];
       if (!base.placeId && base.values[type.placeBy]) base.placeId = lastPlaceFor(typeId, type.placeBy, base.values[type.placeBy]);
     }
+    // Ev rutinleri (uyku, duş…): yer, Ayarlar › Ev'de seçilen ev olarak gelir (değiştirilebilir). Tıraşta yalnız "Evde" iken.
+    if (type && type.atHome && !src && !base.placeId && (!type.homeIf || base.values[type.homeIf[0]] === type.homeIf[1])) base.placeId = homeId();
     // Tiyatro: satın alma yeri ve tarihi her zaman sorulur; tarih, gösteri geçmişteyse gösteri günü.
     if (type && type.ticketAlways && !base.ticket) base.ticket = { boughtAt: Math.min(Date.now(), base.start), seller: '', seat: '', code: '' };
     if (!base.cost && type && type.usesCost) base.cost = { amount: null, income: false, catId: M.typeCat(type), accountId: lastAccount() };
@@ -1511,7 +1513,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   const setVal = (fid, v) => setS((x) => {
     const n = { ...x, values: { ...x.values, [fid]: v } };
     // Evde/Berberde gibi seçim değişince yer, o seçimle son kullanılan yerden gelir.
-    if (type.placeBy === fid && !existing) n.placeId = lastPlaceFor(typeId, fid, v);
+    if (type.placeBy === fid && !existing) n.placeId = lastPlaceFor(typeId, fid, v) || (type.atHome && type.homeIf && type.homeIf[0] === fid && v === type.homeIf[1] ? homeId() : null);
     // Branşa göre gider kategorisi (futbol → Futbol Maç Bileti).
     if (type.catBy && fid === type.catBy[0] && x.cost && !x.cost.income) n.cost = { ...x.cost, catId: M.byPath(false, type.catBy[1][v] || type.catBy[2]) || x.cost.catId };
     // Film: sinemada ücret "Sinema Bileti", evde/platformda "Eğlence".
@@ -1534,7 +1536,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   // Ücret bazı türlerde bir seçime bağlı (ör. tıraşta sadece "Berberde").
   const showCost = type.usesCost && (!type.costIf || s.values[type.costIf[0]] === type.costIf[1]);
   // Film: yer ve bilet yalnızca "Sinema" seçilince.
-  const showPlace = type.usesPlace && (!type.placeIf || s.values[type.placeIf[0]] === type.placeIf[1]);
+  const showPlace = (type.usesPlace || type.atHome) && (!type.placeIf || s.values[type.placeIf[0]] === type.placeIf[1]);
   const showTicket = type.usesTicket && (!type.ticketIf || s.values[type.ticketIf[0]] === type.ticketIf[1]) && (!type.ticketUnless || s.values[type.ticketUnless[0]] !== type.ticketUnless[1]);
   // Bitiş saati seçilirse süre ondan hesaplanır (başlangıçtan önceyse ertesi gün sayılır).
   const setEndTime = (hm) => {
@@ -1665,8 +1667,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
       <div class="section-h">${type.placeLabel || 'Yer'}</div>
       <div class="group">
         <button class="row tap" onClick=${() => Nav.push(PlacePicker, { value: s.placeId, onPick: (pid) => up({ placeId: pid }) })}>
-          <span class="badge sm" style=${{ '--c': '#c2413a' }}>📍</span>
-          <div class="main">${place ? html`<div class="title">${place.name}</div><div class="sub">${place.city || ''}</div>` : html`<div class="title">Yer seç</div><div class="sub">Kayıtlı yerlerden seç veya yenisini yaz</div>`}</div>
+          <span class="badge sm" style=${{ '--c': '#c2413a' }}>${placeEmoji(place) || '📍'}</span>
+          <div class="main" id="act-place">${place ? html`<div class="title">${place.name}</div><div class="sub">${[place.id === homeId() ? 'Ev' : null, place.city].filter(Boolean).join(' · ')}</div>` : html`<div class="title">Yer seç</div><div class="sub">${type.atHome && !homeId() ? 'Ayarlar › Ev\'de evini seçersen kendiliğinden gelir' : 'Kayıtlı yerlerden seç veya yenisini yaz'}</div>`}</div>
           <span class="chev"><${Icon} name="right" size=${18} /></span>
         </button>
         ${place && html`<button class="row tap" onClick=${() => up({ placeId: null })}><span class="expense small" style=${{ fontWeight: 600 }}>Mekânı kaldır</span></button>`}
@@ -5291,9 +5293,10 @@ function HomeScreen() {
     </div>
     <div style=${{ marginTop: '12px', display: 'grid', gap: '8px' }}>
       <button class="btn primary block" id="home-pick" onClick=${() => Nav.push(PlacePicker, { value: hid, onPick: pick })}>${p ? 'Evi değiştir' : 'Evimi seç'}</button>
+      ${p && html`<button class="btn block" id="home-edit" onClick=${() => Nav.push(PlaceEditor, { id: p.id })}>Adresini / konumunu düzenle</button>`}
       ${p && html`<button class="btn block" id="home-clear" onClick=${() => { setHome(null); toast('Ev kaldırıldı'); }}>Evi kaldır</button>`}
     </div>
-    <p class="note">Mekân girmeden eklediğin ev rutinleri akışta ve haritada bu mekânın altında görünür. Mekân seçtiğin kayıtlar kendi mekânında kalır.</p>
+    <p class="note">Uyku, duş gibi ev rutinlerini eklerken yer olarak ev kendiliğinden seçili gelir; istersen değiştirirsin. Mekân girmeden eklenen ev rutinleri de akışta ve haritada evin altında görünür.</p>
     <div class="section-h">Evde sayılan türler</div>
     <div class="group">${types.length ? types.map((t) => html`<button class="row tap" onClick=${() => Nav.push(TypeEditor, { id: t.id })}>
         <${Badge} emoji=${t.emoji} color=${t.color} size="sm" /><div class="main"><div class="title">${t.name}</div>${t.homeIf ? html`<div class="sub">Yalnız “${t.homeIf[1]}” seçilince</div>` : ''}</div>

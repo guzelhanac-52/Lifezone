@@ -135,6 +135,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
       if (last && !base.values[type.placeBy]) base.values[type.placeBy] = last.values[type.placeBy];
       if (!base.placeId && base.values[type.placeBy]) base.placeId = lastPlaceFor(typeId, type.placeBy, base.values[type.placeBy]);
     }
+    // Ev rutinleri (uyku, duş…): yer, Ayarlar › Ev'de seçilen ev olarak gelir (değiştirilebilir). Tıraşta yalnız "Evde" iken.
+    if (type && type.atHome && !src && !base.placeId && (!type.homeIf || base.values[type.homeIf[0]] === type.homeIf[1])) base.placeId = homeId();
     // Tiyatro: satın alma yeri ve tarihi her zaman sorulur; tarih, gösteri geçmişteyse gösteri günü.
     if (type && type.ticketAlways && !base.ticket) base.ticket = { boughtAt: Math.min(Date.now(), base.start), seller: '', seat: '', code: '' };
     if (!base.cost && type && type.usesCost) base.cost = { amount: null, income: false, catId: M.typeCat(type), accountId: lastAccount() };
@@ -146,7 +148,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   const setVal = (fid, v) => setS((x) => {
     const n = { ...x, values: { ...x.values, [fid]: v } };
     // Evde/Berberde gibi seçim değişince yer, o seçimle son kullanılan yerden gelir.
-    if (type.placeBy === fid && !existing) n.placeId = lastPlaceFor(typeId, fid, v);
+    if (type.placeBy === fid && !existing) n.placeId = lastPlaceFor(typeId, fid, v) || (type.atHome && type.homeIf && type.homeIf[0] === fid && v === type.homeIf[1] ? homeId() : null);
     // Branşa göre gider kategorisi (futbol → Futbol Maç Bileti).
     if (type.catBy && fid === type.catBy[0] && x.cost && !x.cost.income) n.cost = { ...x.cost, catId: M.byPath(false, type.catBy[1][v] || type.catBy[2]) || x.cost.catId };
     // Film: sinemada ücret "Sinema Bileti", evde/platformda "Eğlence".
@@ -169,7 +171,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   // Ücret bazı türlerde bir seçime bağlı (ör. tıraşta sadece "Berberde").
   const showCost = type.usesCost && (!type.costIf || s.values[type.costIf[0]] === type.costIf[1]);
   // Film: yer ve bilet yalnızca "Sinema" seçilince.
-  const showPlace = type.usesPlace && (!type.placeIf || s.values[type.placeIf[0]] === type.placeIf[1]);
+  const showPlace = (type.usesPlace || type.atHome) && (!type.placeIf || s.values[type.placeIf[0]] === type.placeIf[1]);
   const showTicket = type.usesTicket && (!type.ticketIf || s.values[type.ticketIf[0]] === type.ticketIf[1]) && (!type.ticketUnless || s.values[type.ticketUnless[0]] !== type.ticketUnless[1]);
   // Bitiş saati seçilirse süre ondan hesaplanır (başlangıçtan önceyse ertesi gün sayılır).
   const setEndTime = (hm) => {
@@ -300,8 +302,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
       <div class="section-h">${type.placeLabel || 'Yer'}</div>
       <div class="group">
         <button class="row tap" onClick=${() => Nav.push(PlacePicker, { value: s.placeId, onPick: (pid) => up({ placeId: pid }) })}>
-          <span class="badge sm" style=${{ '--c': '#c2413a' }}>📍</span>
-          <div class="main">${place ? html`<div class="title">${place.name}</div><div class="sub">${place.city || ''}</div>` : html`<div class="title">Yer seç</div><div class="sub">Kayıtlı yerlerden seç veya yenisini yaz</div>`}</div>
+          <span class="badge sm" style=${{ '--c': '#c2413a' }}>${placeEmoji(place) || '📍'}</span>
+          <div class="main" id="act-place">${place ? html`<div class="title">${place.name}</div><div class="sub">${[place.id === homeId() ? 'Ev' : null, place.city].filter(Boolean).join(' · ')}</div>` : html`<div class="title">Yer seç</div><div class="sub">${type.atHome && !homeId() ? 'Ayarlar › Ev\'de evini seçersen kendiliğinden gelir' : 'Kayıtlı yerlerden seç veya yenisini yaz'}</div>`}</div>
           <span class="chev"><${Icon} name="right" size=${18} /></span>
         </button>
         ${place && html`<button class="row tap" onClick=${() => up({ placeId: null })}><span class="expense small" style=${{ fontWeight: 600 }}>Mekânı kaldır</span></button>`}
