@@ -1,6 +1,6 @@
-// Çevrimdışı açılış: önce ağ, ağ yoksa son kaydedilen kopya. Sürüm: 202611300946
+// Çevrimdışı açılış: önce ağ, ağ yoksa son kaydedilen kopya. Sürüm: 202611301032
 // Yalnızca sitenin kendi dosyaları; GitHub API (kayıtlar), harita karoları ve yazı tipleri hiç önbelleğe girmez.
-const CACHE = 'lifezone-202611300946';
+const CACHE = 'lifezone-202611301032';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('lifezone-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));

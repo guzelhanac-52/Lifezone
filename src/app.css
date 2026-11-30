@@ -565,3 +565,5 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
 .dg-mv-in b { font-size: 17px; margin-right: 6px; }
 .dg-mv-in i { font-style: normal; color: var(--muted); font-weight: 500; }
 .dg-mv.auto { opacity: .85; }
+.dg-b.noplace { background: repeating-linear-gradient(135deg, #6b7280 0 10px, #727a86 10px 20px); }
+.tl-place.noplace .tl-card.pcard { border-left-style: dashed; }

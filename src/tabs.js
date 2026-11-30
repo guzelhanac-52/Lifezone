@@ -49,6 +49,11 @@ function TlRow({ a, day, inPlace }) {
   </button>`;
 }
 
+/** Nereden-nereye alanı olan tür (seyahat): mekân değil yolculuk sayılır. */
+const fromToType = (a) => { const t = Store.get('types', a.typeId); return !!t && (t.fields || []).some((f) => /^(nereden|nereye)/i.test(f.name)); };
+/** Mekân odaklı görünümde mekânı girilmemiş kayıt da bir "mekân" kutusu olur (uydurulmaz; dokununca kayıt açılır, mekân eklenir). */
+const NOPLACE = { name: 'Mekân girilmemiş', emoji: '❔' };
+
 function DayTimeline({ acts, day }) {
   return html`<div class="tl">${acts.map((a) => html`<${TlRow} a=${a} day=${day} />`)}</div>`;
 }
@@ -78,6 +83,14 @@ function placeBlocks(acts) {
 
 function PlaceDay({ acts, day }) {
   return html`<div class="tl">${placeBlocks(acts).map((b) => {
+    if (b.kind === 'act' && !fromToType(b.a)) return html`<div class="tl-place noplace" style=${{ '--c': '#6b7280' }}>
+      <button class="tl-phead" onClick=${() => Nav.push(ActivityDetail, { id: b.a.id })}>
+        <span class="tl-time num">${tlTime(b.a.start, b.a.end, day)}</span>
+        <span class="tl-dot pdot">${NOPLACE.emoji}</span>
+        <span class="tl-card pcard"><span class="tl-title"><b>${NOPLACE.name}</b></span><span class="tl-line"><i>👆</i>Mekân eklemek için dokun</span></span>
+      </button>
+      <div class="tl-sub"><${TlRow} a=${b.a} day=${day} inPlace=${true} /></div>
+    </div>`;
     if (b.kind !== 'place') return html`<${TlRow} a=${b.a} day=${day} />`;
     const p = b.place, visits = b.acts.filter((a) => (Store.get('types', a.typeId) || {}).visit), rest = b.acts.filter((a) => !visits.includes(a));
     const t0 = Store.get('types', (rest[0] || b.acts[0]).typeId) || {};
@@ -138,7 +151,7 @@ function DayGrid({ acts, day }) {
   // Kutu içindekiler sığmıyorsa (5 dakikalık alışveriş gibi) kutu büyür, sonraki saatler aşağı kayar.
   const isVisit = (a) => (Store.get('types', a.typeId) || {}).visit;
   const need = (x) => {
-    const b = x.b; if (b.kind !== 'place') return DG_MIN;
+    const b = x.b; if (b.kind === 'act' && !fromToType(b.a)) return 53; if (b.kind !== 'place') return DG_MIN;
     const n = b.acts.filter((a) => !isVisit(a)).length + (b.acts.some((a) => isVisit(a) && a.note) ? 1 : 0);
     return n ? 32 + 21 * n : DG_MIN;
   };
@@ -190,6 +203,13 @@ function DayGrid({ acts, day }) {
           return html`<button class=${'dg-mv' + (b.kind === 'auto' ? ' auto' : '')} style=${{ ...st, '--c': veh ? veh[2] : 'var(--muted)' }} onClick=${() => (a ? Nav.push(ActivityDetail, { id: a.id }) : openAutoTrip(b.prev, b.next))}>
             <span class="dg-mv-in"><b>${veh ? veh[1] : '🧭'}</b>${[veh ? veh[0] : 'Yolculuk', km != null ? kmText(km) : null, min >= 1 ? F.dur(min) : null, cost ? F.money(cost) : null].filter(Boolean).join(' · ')}${b.kind === 'auto' ? html` <i>(otomatik)</i>` : ''}${!from && !to && a ? ' · ' + (timelineInfo(a).lines.find(([ic]) => ic !== '⏱️') || ['', ''])[1] : ''}</span>
           </button>`;
+        }
+        if (b.kind === 'act' && !fromToType(b.a)) {
+          const a = b.a, t = Store.get('types', a.typeId) || {};
+          return html`<div class=${'dg-b place noplace' + (x.h < 46 ? ' short' : '')} style=${{ ...st, '--c': '#6b7280' }} onClick=${() => Nav.push(ActivityDetail, { id: a.id })}>
+            <div class="dg-t"><b>${NOPLACE.emoji} ${NOPLACE.name}</b><span class="num">${range(x)}</span>${Q.planned(a) ? html` <span class="tag plan">Planlı</span>` : ''}</div>
+            <div class="dg-acts"><button class="dg-a" onClick=${(e) => { e.stopPropagation(); Nav.push(ActivityDetail, { id: a.id }); }}><span class="num">${F.time(a.start)}</span> ${t.emoji || '⭐'} ${Q.title(a)}</button></div>
+          </div>`;
         }
         const a = b.a, { t, title, lines } = timelineInfo(a);
         const sub = lines.find(([ic]) => ic !== '⏱️');

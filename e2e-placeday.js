@@ -34,7 +34,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   // 1) Ev seçilmemişken: ev rutinleri mekânsız kalır (uydurulmaz).
   let page = await open({ places, activities: acts });
   await page.click('button[aria-label="Önceki gün"]'); await page.waitForTimeout(300);
-  let n = await page.evaluate(() => [document.querySelectorAll('.tl-place').length, document.querySelectorAll('.tl-item').length]);
+  let n = await page.evaluate(() => [document.querySelectorAll('.tl-place:not(.noplace)').length, document.querySelectorAll('.tl-item').length]);
   ok(n[0] === 2, 'no home: 2 place blocks (halısaha, park) ' + n);
   await page.context().close();
 
@@ -52,7 +52,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   ok(blocks[1].item && /Araba/.test(blocks[1].text), 'transport between places');
   ok(blocks[2].place === 'Cumhuriyet Halısahası' && blocks[2].dot === '🥅' && blocks[2].kids.length === 1 && /16:30/.test(blocks[2].head) && /17:30/.test(blocks[2].head), 'pitch block 🥅 with match');
   ok(await page.locator('.tl-place:has-text("Cumhuriyet") .tl-sub .tl-dot').first().textContent() === '⚽', 'activity keeps own emoji');
-  ok(blocks[3].item && blocks[4].item && /Berber|Saç/.test(blocks[4].text), 'placeless book + barber haircut stand alone');
+  ok(blocks[3].place === 'Mekân girilmemiş' && /Kitap/.test(blocks[3].kids[0]) && blocks[4].place === 'Mekân girilmemiş' && /Saç/.test(blocks[4].kids[0]), 'placeless book + barber haircut inside "Mekân girilmemiş" box');
   ok(blocks[5].place === 'Göksu Parkı' && blocks[5].dot === '🌳' && blocks[5].kids.length === 0 && /Bankta/.test(blocks[5].head), 'visit-only park block with note');
   ok(!(await page.locator('.tl-sub .tl-line:has-text("📍")').count()), 'no redundant place line under block');
   // Mekân bloğuna dokununca mekân özeti; ziyaret bloğunda ziyaret kaydı.
@@ -84,13 +84,13 @@ const { chromium } = require('playwright'); const fs = require('fs');
   ok(pitch && pitch.t.includes('🥅') && /Futbol/.test(pitch.acts[0]) && home.h > pitch.h * 3, 'grid: pitch box, heights by duration');
   const mv = await page.locator('.dg-mv').allTextContents(); console.log('MV', JSON.stringify(mv));
   ok(mv.length === 1 && /Araba/.test(mv[0]) && /30 dk/.test(mv[0]) && /km/.test(mv[0]), 'grid: transport as dashed connector with km + time');
-  ok(g.filter((x) => /place/.test(x.cls)).length === 3 && g.length === 5, 'grid: place + placeless boxes');
+  ok(g.length === 5 && g.every((x) => /place/.test(x.cls)) && g.filter((x) => /noplace/.test(x.cls) && /Mekân girilmemiş/.test(x.t)).length === 2 && g.some((x) => /noplace/.test(x.cls) && /Kitap/.test(x.acts[0])), 'grid: every box is a place; book inside "Mekân girilmemiş"');
   ok(g.every((x, i, arr) => i === 0 || x.top >= arr[i - 1].top), 'grid: ordered by time');
   await page.click('.dg-a:has-text("Duş")'); await page.waitForTimeout(300);
   ok(await page.locator('.sheet >> nth=-1').textContent().then((t) => t.includes('Duş')), 'grid: tap activity opens it');
   await page.evaluate(() => Nav.pop()); await page.waitForTimeout(400);
   await page.click('#day-view .seg button:has-text("Liste")'); await page.waitForTimeout(200);
-  ok(await page.locator('.tl-place').count() === 3 && await page.evaluate(() => localStorage.getItem('lifezone.dayview')) === 'list', 'list toggle kept');
+  ok(await page.locator('.tl-place:not(.noplace)').count() === 3 && await page.evaluate(() => localStorage.getItem('lifezone.dayview')) === 'list', 'list toggle kept');
   await page.context().close();
 
   // 2c) 5 dakikalık kısa durak: kutu içindekiler sığacak kadar büyür, sonraki kutu üstüne binmez.
