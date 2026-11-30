@@ -100,10 +100,70 @@ function PlaceDay({ acts, day }) {
   })}</div>`;
 }
 
+/** Saat ızgarası (ajanda / Google Takvim gün görünümü gibi): her mekân süresi kadar uzun renkli kutu, içinde mekânın adı
+   ve orada yapılanlar; ulaşım ve mekânsız kayıtlar kendi renginde kutu. Çakışanlar yan yana sütunlara bölünür. */
+const DG_PX = 64, DG_MIN = 26;
+function DayGrid({ acts, day }) {
+  const d0 = new Date(day + 'T00:00:00').getTime(), d1 = addDays(new Date(day + 'T00:00:00'), 1).getTime();
+  const H = (d1 - d0) / 36e5;
+  const bl = placeBlocks(acts).map((b) => {
+    const s0 = b.kind === 'place' ? b.start : b.a.start, e0 = b.kind === 'place' ? b.end : Math.max(b.a.end || b.a.start, b.a.start);
+    const s = Math.max(s0, d0), e = Math.min(e0, d1);
+    return { b, s0, e0, s, e };
+  }).filter((x) => x.e >= x.s);
+  const startH = bl.length ? Math.floor((Math.min(...bl.map((x) => x.s)) - d0) / 36e5) : 7;
+  const endH = Math.min(H, Math.max(startH + 2, Math.ceil((Math.max(...bl.map((x) => x.e), d0) - d0) / 36e5) + 1));
+  // Çakışma gerçek saatlere göre (kısa kutunun en az yüksekliği yanındakini sütuna itmesin).
+  for (const x of bl) { x.top = ((x.s - d0) / 36e5 - startH) * DG_PX; x.real = Math.max(((x.e - x.s) / 36e5) * DG_PX, 1); x.h = Math.max(x.real, DG_MIN); }
+  // Çakışan kutular yan yana: küme küme sütun ata.
+  bl.sort((p, q) => p.top - q.top || q.h - p.h);
+  let cluster = [], cEnd = -1;
+  const close = () => { const n = Math.max(1, ...cluster.map((x) => x.lane + 1)); for (const x of cluster) x.n = n; cluster = []; };
+  for (const x of bl) {
+    if (x.top >= cEnd) { close(); cEnd = -1; }
+    const ends = [];
+    for (const y of cluster) ends[y.lane] = Math.max(ends[y.lane] || 0, y.top + y.real);
+    let lane = 0; while (ends[lane] !== undefined && ends[lane] > x.top + 0.5) lane++;
+    x.lane = lane; cluster.push(x); cEnd = Math.max(cEnd, x.top + x.real);
+  }
+  close();
+  const hours = []; for (let h = startH; h <= endH; h++) hours.push(h);
+  const now = Date.now(), nowTop = now >= d0 && now < d1 ? ((now - d0) / 36e5 - startH) * DG_PX : null;
+  const range = (x) => html`${x.s0 < d0 ? html`<small>dünden </small>` : ''}${F.time(x.s0)}${x.e0 > x.s0 ? '–' + F.time(x.e0) : ''}${x.e0 > d1 ? html`<small> yarına</small>` : ''}`;
+  return html`<div class="dg" style=${{ height: (endH - startH) * DG_PX + 'px' }}>
+    ${hours.map((h) => html`<div class="dg-h" style=${{ top: (h - startH) * DG_PX + 'px' }}><span class="num">${String(h % 24).padStart(2, '0')}:00</span></div>`)}
+    <div class="dg-col">
+      ${bl.map((x) => {
+        const st = { top: x.top + 'px', height: x.h + 'px', left: `calc(${(x.lane / x.n) * 100}% + 1px)`, width: `calc(${100 / x.n}% - 3px)` };
+        const b = x.b;
+        if (b.kind === 'place') {
+          const p = b.place, visits = b.acts.filter((a) => (Store.get('types', a.typeId) || {}).visit), rest = b.acts.filter((a) => !visits.includes(a));
+          const cost = b.acts.reduce((t, a) => t + (a.cost && !a.cost.income ? a.cost.amount : 0), 0);
+          const note = visits.map((a) => a.note).filter(Boolean).join(' · ');
+          const open = () => (visits.length === 1 && !rest.length ? Nav.push(ActivityDetail, { id: visits[0].id }) : Nav.push(PlaceSummary, { id: p.id }));
+          return html`<div class=${'dg-b place' + (x.h < 46 ? ' short' : '')} style=${{ ...st, '--c': `hsl(${hashHue(p.name)} 52% 40%)` }} onClick=${open}>
+            <div class="dg-t"><b>${placeEmoji(p) || '📍'} ${p.name}</b><span class="num">${range(x)}</span>${cost ? html`<span class="num"> · ${F.money(cost)}</span>` : ''}</div>
+            <div class="dg-acts">${rest.map((a) => { const t = Store.get('types', a.typeId) || {}; return html`<button class="dg-a" onClick=${(e) => { e.stopPropagation(); Nav.push(ActivityDetail, { id: a.id }); }}><span class="num">${F.time(a.start)}</span> ${t.emoji || '⭐'} ${Q.title(a)}</button>`; })}
+              ${note && html`<span class="dg-note">📝 ${note}</span>`}</div>
+          </div>`;
+        }
+        const a = b.a, { t, title, lines } = timelineInfo(a);
+        const sub = lines.find(([ic]) => ic !== '⏱️');
+        return html`<button class=${'dg-b ' + b.kind + (x.h < 46 ? ' short' : '')} style=${{ ...st, '--c': t.color || '#475569' }} onClick=${() => Nav.push(ActivityDetail, { id: a.id })}>
+          <div class="dg-t"><b>${t.emoji || '⭐'} ${title}</b><span class="num">${range(x)}</span>${Q.planned(a) ? html` <span class="tag plan">Planlı</span>` : ''}</div>
+          ${sub && html`<div class="dg-acts"><span class="dg-note">${sub[0]} ${sub[1]}</span></div>`}
+        </button>`;
+      })}
+      ${nowTop !== null && nowTop >= 0 && html`<div class="dg-now" style=${{ top: nowTop + 'px' }}></div>`}
+    </div>
+  </div>`;
+}
+
 function TimelineTab({ onMap }) {
   useStore();
   const todayK = dayKey(new Date());
   const [sel, setSel] = useState(todayK);
+  const [dview, setDview] = useState(() => lsGet('lifezone.dayview', 'grid'));
   const [month, setMonth] = useState(startOfMonth(new Date()));
   const first = startOfMonth(month), next = addMonths(first, 1);
   const lead = (first.getDay() + 6) % 7;
@@ -152,9 +212,10 @@ function TimelineTab({ onMap }) {
         <div><h2>${F.dayTitle(selDate)}</h2><small>${[acts.length ? acts.length + ' kayıt' : 'Kayıt yok', spent ? F.money(spent) + ' harcama' : null].filter(Boolean).join(' · ')}</small></div>
         <button class="iconbtn" aria-label="Sonraki gün" onClick=${() => goDay(addDays(selDate, 1))}><${Icon} name="right" size=${16} /></button>
       </div>
+      ${acts.length > 0 && html`<div class="dg-view" id="day-view"><${Seg} value=${dview} options=${[['grid', 'Saat'], ['list', 'Liste']]} onChange=${(v) => { setDview(v); lsSet('lifezone.dayview', v); }} /></div>`}
       ${Store.mode === 'cloud' && !Store.ready && html`<div class="banner">${Store.slow ? 'Kayıtlara henüz ulaşılamadı. Bağlantı gelince kendiliğinden yüklenir.' : 'Kayıtlar yükleniyor…'}</div>`}
       ${Store.mode === 'local' && html`<div class="banner">Bu görünümde bulut kaydı kapalı: kayıtlar sadece bu tarayıcıda tutuluyor.</div>`}
-      ${acts.length > 0 ? html`<${PlaceDay} acts=${acts} day=${sel} />`
+      ${acts.length > 0 ? (dview === 'list' ? html`<${PlaceDay} acts=${acts} day=${sel} />` : html`<${DayGrid} acts=${acts} day=${sel} />`)
         : html`<div class="group"><div class="row muted">${Store.ready && all.length === 0 ? 'İlk aktiviteni alttaki + ile ekle.' : 'Bu gün için kayıt yok.'}</div></div>`}
       <div style=${{ marginTop: '12px' }}><button class="btn block" onClick=${() => Nav.push(AddFlow, { day: sel })}>+ ${isToday ? 'Bugüne' : F.dayTitle(selDate) + ' gününe'} ekle</button></div>
       <${WearWarn} />

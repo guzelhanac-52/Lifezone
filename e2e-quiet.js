@@ -7,7 +7,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   const ok = (c, m) => console.log((c ? 'OK ' : 'FAIL ') + m);
   const open = async (pre) => {
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
-    await ctx.addInitScript((d) => { if (!sessionStorage.getItem('x')) { if (d) localStorage.setItem('lifezone.local.v1', d); sessionStorage.setItem('x', 1); } localStorage.setItem('lifezone.tab', 'timeline'); }, pre ? JSON.stringify(pre) : null);
+    await ctx.addInitScript((d) => { if (!sessionStorage.getItem('x')) { if (d) localStorage.setItem('lifezone.local.v1', d); sessionStorage.setItem('x', 1); } localStorage.setItem('lifezone.dayview', 'list'); localStorage.setItem('lifezone.tab', 'timeline'); }, pre ? JSON.stringify(pre) : null);
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errs.push('PAGEERR ' + e.message));
     await page.route('**/*', (route) => { const u = route.request().url();

@@ -1217,16 +1217,46 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
 .tl-item.inplace .tl-dot { width: 30px; height: 30px; font-size: 15px; justify-self: center; margin-top: 3px; }
 .tl-item.inplace .tl-card { margin-left: 22px; padding: 6px 10px 7px; box-shadow: none; border: 1px solid var(--line); border-left: 3px solid var(--c); }
 
+/* Saat ızgarası (ajanda): mekân kutuları süresi kadar uzun, içinde orada yapılanlar. */
+.dg-view { margin: -2px 0 10px; }
+.dg { position: relative; margin-top: 8px; }
+.dg-h { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--line); }
+.dg-h span { position: absolute; left: 0; top: -8px; width: 42px; font-size: 11.5px; color: var(--muted); background: var(--bg); padding-right: 4px; }
+.dg-col { position: absolute; left: 46px; right: 0; top: 0; bottom: 0; }
+.dg-b { position: absolute; box-sizing: border-box; overflow: hidden; border: 0; border-radius: 8px; padding: 4px 8px; text-align: left; font: inherit; cursor: pointer;
+  background: var(--c); color: #fff; box-shadow: 0 0 0 1.5px var(--bg); display: flex; flex-direction: column; gap: 2px; }
+.dg-b.move, .dg-b.act { background: color-mix(in srgb, var(--c) 82%, #000); }
+.dg-t { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; font-size: 13px; line-height: 1.25; }
+.dg-t b { font-weight: 800; font-size: 14px; }
+.dg-t .num { opacity: .9; font-size: 12px; }
+.dg-t small { font-size: 10.5px; opacity: .85; }
+.dg-acts { display: flex; flex-wrap: wrap; gap: 3px 4px; min-width: 0; }
+.dg-a { border: 0; border-radius: 6px; background: rgba(255, 255, 255, .2); color: #fff; font: inherit; font-size: 12.5px; padding: 1px 6px; text-align: left; cursor: pointer; }
+.dg-a:active { background: rgba(255, 255, 255, .35); }
+.dg-a .num { opacity: .85; font-size: 11.5px; }
+.dg-note { font-size: 12px; opacity: .92; }
+.dg-now { position: absolute; left: -4px; right: 0; height: 2px; background: #e5484d; z-index: 3; pointer-events: none; }
+.dg-now::before { content: ""; position: absolute; left: -4px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: #e5484d; }
+.dg-t { flex-wrap: nowrap; min-width: 0; }
+.dg-t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+.dg-t .num, .dg-t small { white-space: nowrap; flex: none; }
+.dg-b.short { flex-direction: row; align-items: center; gap: 6px; padding-top: 2px; padding-bottom: 2px; }
+.dg-b.short .dg-acts { flex-wrap: nowrap; overflow: hidden; }
+.dg-b.short .dg-a, .dg-b.short .dg-note { white-space: nowrap; }
+.dg-b.short .dg-t b { flex: none; max-width: 60%; }
+.dg-b.short .dg-t { flex: none; max-width: 100%; }
+.dg-b.short .dg-acts { flex: 1 1 0; min-width: 0; }
+
 </style>
 </head>
 <body>
 <div id="app" lang="tr"><div class="boot">Lifezone</div></div>
-<script>window.LZ_CONFIG = {"dataRepo":"guzelhanac-52/lifezone-data","version":"202611300704"};</script>
-<script src="vendor/preact-htm.umd.js?v=202611300704"></script>
-<script src="vendor/leaflet.js?v=202611300704"></script>
-<script src="vendor/leaflet.markercluster.js?v=202611300704"></script>
-<script src="geo.js?v=202611300704"></script>
-<script src="app.js?v=202611300704"></script>
+<script>window.LZ_CONFIG = {"dataRepo":"guzelhanac-52/lifezone-data","version":"202611300823"};</script>
+<script src="vendor/preact-htm.umd.js?v=202611300823"></script>
+<script src="vendor/leaflet.js?v=202611300823"></script>
+<script src="vendor/leaflet.markercluster.js?v=202611300823"></script>
+<script src="geo.js?v=202611300823"></script>
+<script src="app.js?v=202611300823"></script>
 <script>
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
 </script>

@@ -8,7 +8,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   for (let i = 0; i < 14; i++) { const st = Date.now() - (14 - i) * 9 * 86400e3; acts.push({ id: 'm' + i, typeId: 'measure', start: st, values: { weight: Math.round((82 - i * 0.45 + (i % 3) * 0.3) * 10) / 10, ...(i === 0 ? { height: 178 } : {}), ...(i % 4 === 0 ? { pulse: 68 + i, spo2: 97 + (i % 3), temp: 36.4 + (i % 5) / 10, sys: 118 + i, dia: 76 + (i % 4) } : {}) } }); }
   const pre = { items, activities: acts, places: [{ id: 'p1', name: 'Cinemaximum Kanyon', lat: 41.08, lon: 29.01 }] };
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
-  await ctx.addInitScript((d) => { if (!sessionStorage.getItem('x')) { localStorage.setItem('lifezone.local.v1', d); sessionStorage.setItem('x', 1); } localStorage.setItem('lifezone.tab', 'timeline'); }, JSON.stringify(pre));
+  await ctx.addInitScript((d) => { if (!sessionStorage.getItem('x')) { localStorage.setItem('lifezone.local.v1', d); sessionStorage.setItem('x', 1); } localStorage.setItem('lifezone.dayview', 'list'); localStorage.setItem('lifezone.tab', 'timeline'); }, JSON.stringify(pre));
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errs.push('PAGEERR ' + e.message));
   await page.route('**/*', (route) => { const u = route.request().url();

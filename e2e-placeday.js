@@ -5,9 +5,9 @@ const { chromium } = require('playwright'); const fs = require('fs');
   const body = fs.readFileSync(W + 'dist/lifezone.html', 'utf8');
   const b = await chromium.launch(); const errs = [];
   const ok = (c, m) => console.log((c ? 'OK ' : 'FAIL ') + m);
-  const open = async (pre, tab = 'timeline') => {
+  const open = async (pre, tab = 'timeline', dv = 'list') => {
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
-    await ctx.addInitScript(([d, tb]) => { if (!sessionStorage.getItem('x')) { if (d) localStorage.setItem('lifezone.local.v1', d); sessionStorage.setItem('x', 1); } localStorage.setItem('lifezone.tab', tb); localStorage.setItem('lifezone.flowview', 'cal'); }, [pre ? JSON.stringify(pre) : null, tab]);
+    await ctx.addInitScript(([d, tb, dv]) => { if (!sessionStorage.getItem('x')) { if (d) localStorage.setItem('lifezone.local.v1', d); sessionStorage.setItem('x', 1); } if (dv) localStorage.setItem('lifezone.dayview', dv); else if (!sessionStorage.getItem('dv')) { localStorage.removeItem('lifezone.dayview'); sessionStorage.setItem('dv', 1); } localStorage.setItem('lifezone.tab', tb); localStorage.setItem('lifezone.flowview', 'cal'); }, [pre ? JSON.stringify(pre) : null, tab, dv]);
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errs.push('PAGEERR ' + e.message));
     await page.route('**/*', (route) => { const u = route.request().url();
@@ -70,6 +70,25 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.screenshot({ path: S + 'pd2-map.png' });
   const marks = await page.evaluate(() => [...document.querySelectorAll('.stop span')].map((x) => x.textContent));
   ok(marks.includes('🏠') && marks.includes('🥅'), 'map markers use place emoji ' + marks);
+  await page.context().close();
+
+  // 2b) Saat ızgarası (varsayılan): mekân kutuları süresi kadar, aktiviteler kutunun içinde; Liste'ye geçiş kalır.
+  page = await open({ places, activities: acts, meta: [{ id: 'prefs', homeId: 'ph' }] }, 'timeline', null);
+  await page.click('button[aria-label="Önceki gün"]'); await page.waitForTimeout(300);
+  ok(await page.locator('.dg').count() === 1 && await page.locator('#day-view .seg button.on:has-text("Saat")').count() === 1, 'grid is default');
+  await page.locator('.dg').screenshot({ path: S + 'pd5-grid.png' });
+  const g = await page.evaluate(() => [...document.querySelectorAll('.dg-b')].map((el) => ({ cls: el.className, t: el.querySelector('.dg-t b').textContent, acts: [...el.querySelectorAll('.dg-a')].map((x) => x.textContent), h: el.offsetHeight, top: el.offsetTop })));
+  console.log(JSON.stringify(g));
+  const home = g.find((x) => /Evim/.test(x.t)), pitch = g.find((x) => /Halısaha/.test(x.t));
+  ok(home && home.t.includes('🏠') && home.acts.length === 2 && /Diş/.test(home.acts[0]) && /Duş/.test(home.acts[1]), 'grid: home box with activities inside');
+  ok(pitch && pitch.t.includes('🥅') && /Futbol/.test(pitch.acts[0]) && home.h > pitch.h * 3, 'grid: pitch box, heights by duration');
+  ok(g.some((x) => /move/.test(x.cls)) && g.filter((x) => /place/.test(x.cls)).length === 3 && g.length === 6, 'grid: move + placeless boxes');
+  ok(g.every((x, i, arr) => i === 0 || x.top >= arr[i - 1].top), 'grid: ordered by time');
+  await page.click('.dg-a:has-text("Duş")'); await page.waitForTimeout(300);
+  ok(await page.locator('.sheet >> nth=-1').textContent().then((t) => t.includes('Duş')), 'grid: tap activity opens it');
+  await page.evaluate(() => Nav.pop()); await page.waitForTimeout(400);
+  await page.click('#day-view .seg button:has-text("Liste")'); await page.waitForTimeout(200);
+  ok(await page.locator('.tl-place').count() === 3 && await page.evaluate(() => localStorage.getItem('lifezone.dayview')) === 'list', 'list toggle kept');
   await page.context().close();
 
   // 3) Ayarlar › Ev: seç / kaldır; tür ayarı.
