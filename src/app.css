@@ -553,3 +553,15 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
 .dg-b.short .dg-t b { flex: none; max-width: 60%; }
 .dg-b.short .dg-t { flex: none; max-width: 100%; }
 .dg-b.short .dg-acts { flex: 1 1 0; min-width: 0; }
+/* Mekân kutusunda aktiviteler alt alta, saatleriyle. */
+.dg-b:not(.short) .dg-acts { flex-direction: column; align-items: flex-start; flex-wrap: nowrap; }
+.dg-b:not(.short) .dg-a { background: none; padding: 1px 0; font-size: 13px; }
+.dg-b:not(.short) .dg-a .num { display: inline-block; min-width: 38px; }
+/* Ulaşım: kesikli çizgi, araç, km, süre. */
+.dg-mv { position: absolute; box-sizing: border-box; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; padding: 0 0 0 14px; color: var(--fg);
+  display: flex; align-items: center; min-height: 26px; }
+.dg-mv::before { content: ""; position: absolute; left: 4px; top: 0; bottom: 0; border-left: 2.5px dashed var(--c); }
+.dg-mv-in { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.dg-mv-in b { font-size: 17px; margin-right: 6px; }
+.dg-mv-in i { font-style: normal; color: var(--muted); font-weight: 500; }
+.dg-mv.auto { opacity: .85; }

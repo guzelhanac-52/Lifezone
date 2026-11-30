@@ -82,13 +82,28 @@ const { chromium } = require('playwright'); const fs = require('fs');
   const home = g.find((x) => /Evim/.test(x.t)), pitch = g.find((x) => /Halısaha/.test(x.t));
   ok(home && home.t.includes('🏠') && home.acts.length === 2 && /Diş/.test(home.acts[0]) && /Duş/.test(home.acts[1]), 'grid: home box with activities inside');
   ok(pitch && pitch.t.includes('🥅') && /Futbol/.test(pitch.acts[0]) && home.h > pitch.h * 3, 'grid: pitch box, heights by duration');
-  ok(g.some((x) => /move/.test(x.cls)) && g.filter((x) => /place/.test(x.cls)).length === 3 && g.length === 6, 'grid: move + placeless boxes');
+  const mv = await page.locator('.dg-mv').allTextContents(); console.log('MV', JSON.stringify(mv));
+  ok(mv.length === 1 && /Araba/.test(mv[0]) && /30 dk/.test(mv[0]) && /km/.test(mv[0]), 'grid: transport as dashed connector with km + time');
+  ok(g.filter((x) => /place/.test(x.cls)).length === 3 && g.length === 5, 'grid: place + placeless boxes');
   ok(g.every((x, i, arr) => i === 0 || x.top >= arr[i - 1].top), 'grid: ordered by time');
   await page.click('.dg-a:has-text("Duş")'); await page.waitForTimeout(300);
   ok(await page.locator('.sheet >> nth=-1').textContent().then((t) => t.includes('Duş')), 'grid: tap activity opens it');
   await page.evaluate(() => Nav.pop()); await page.waitForTimeout(400);
   await page.click('#day-view .seg button:has-text("Liste")'); await page.waitForTimeout(200);
   ok(await page.locator('.tl-place').count() === 3 && await page.evaluate(() => localStorage.getItem('lifezone.dayview')) === 'list', 'list toggle kept');
+  await page.context().close();
+
+  // 2c) 5 dakikalık kısa durak: kutu içindekiler sığacak kadar büyür, sonraki kutu üstüne binmez.
+  page = await open({ places: [...places, { id: 'p4', name: 'Migros', kind: 'Market', city: 'Ankara', lat: 39.98, lon: 32.66 }], meta: [{ id: 'prefs', homeId: 'ph' }],
+    activities: [{ id: 'b1', typeId: 'shopping', start: at(9, 0), end: at(9, 5), placeId: 'p4', values: { where: 'Mağazada', what: 'Ekmek' } },
+      { id: 'b2', typeId: 'coffee', start: at(9, 3), placeId: 'p4', values: {} },
+      { id: 'b3', typeId: 'football', start: at(9, 10), end: at(10, 0), placeId: 'p2', values: {} }] }, 'timeline', 'grid');
+  await page.click('button[aria-label="Önceki gün"]'); await page.waitForTimeout(400);
+  await page.locator('.dg').screenshot({ path: S + 'pd6-short.png' });
+  const sh = await page.evaluate(() => [...document.querySelectorAll('.dg-b.place')].map((el) => ({ t: el.querySelector('b').textContent, top: el.offsetTop, h: el.offsetHeight, sh: el.scrollHeight, n: el.querySelectorAll('.dg-a').length })));
+  console.log(JSON.stringify(sh));
+  ok(sh.length === 2 && sh[0].n === 2 && sh[0].sh <= sh[0].h + 1, 'short stop: content fits');
+  ok(sh[1].top >= sh[0].top + sh[0].h, 'next box pushed below, no overlap');
   await page.context().close();
 
   // 3) Ayarlar › Ev: seç / kaldır; tür ayarı.

@@ -106,32 +106,66 @@ const DG_PX = 64, DG_MIN = 26;
 function DayGrid({ acts, day }) {
   const d0 = new Date(day + 'T00:00:00').getTime(), d1 = addDays(new Date(day + 'T00:00:00'), 1).getTime();
   const H = (d1 - d0) / 36e5;
-  const bl = placeBlocks(acts).map((b) => {
-    const s0 = b.kind === 'place' ? b.start : b.a.start, e0 = b.kind === 'place' ? b.end : Math.max(b.a.end || b.a.start, b.a.start);
+  useAutoRoutes();
+  const pb = placeBlocks(acts), seq = [];
+  // İki mekân arasında ulaşım kaydı yoksa: kesikli çizgiyle otomatik araba (haritadaki gibi; dokununca Ulaşım kaydı açılır).
+  pb.forEach((b, i) => {
+    seq.push(b);
+    const n = pb[i + 1];
+    if (b.kind === 'place' && n && n.kind === 'place' && n.place.id !== b.place.id && hasLoc(b.place) && hasLoc(n.place) && n.start > b.end) {
+      const r = autoRoute(b.place, n.place), km = r ? r.km : distKm(b.place, n.place);
+      if (km >= 0.05 && km <= AUTO_MAX_KM) seq.push({ kind: 'auto', prev: b, next: n, start: b.end, end: n.start, km });
+    }
+  });
+  const bl = seq.map((b) => {
+    const s0 = b.a ? b.a.start : b.start, e0 = b.a ? Math.max(b.a.end || b.a.start, b.a.start) : b.end;
     const s = Math.max(s0, d0), e = Math.min(e0, d1);
     return { b, s0, e0, s, e };
   }).filter((x) => x.e >= x.s);
   const startH = bl.length ? Math.floor((Math.min(...bl.map((x) => x.s)) - d0) / 36e5) : 7;
   const endH = Math.min(H, Math.max(startH + 2, Math.ceil((Math.max(...bl.map((x) => x.e), d0) - d0) / 36e5) + 1));
-  // Çakışma gerçek saatlere göre (kısa kutunun en az yüksekliği yanındakini sütuna itmesin).
-  for (const x of bl) { x.top = ((x.s - d0) / 36e5 - startH) * DG_PX; x.real = Math.max(((x.e - x.s) / 36e5) * DG_PX, 1); x.h = Math.max(x.real, DG_MIN); }
-  // Çakışan kutular yan yana: küme küme sütun ata.
-  bl.sort((p, q) => p.top - q.top || q.h - p.h);
-  let cluster = [], cEnd = -1;
-  const close = () => { const n = Math.max(1, ...cluster.map((x) => x.lane + 1)); for (const x of cluster) x.n = n; cluster = []; };
+  // Çakışan kayıtlar (gerçek saatlere göre) yan yana sütunlara bölünür.
+  bl.sort((p, q) => p.s - q.s || q.e - p.e);
+  const clusters = []; let cl = null;
   for (const x of bl) {
-    if (x.top >= cEnd) { close(); cEnd = -1; }
+    if (!cl || x.s >= cl.e) { cl = { items: [], s: x.s, e: x.e }; clusters.push(cl); }
     const ends = [];
-    for (const y of cluster) ends[y.lane] = Math.max(ends[y.lane] || 0, y.top + y.real);
-    let lane = 0; while (ends[lane] !== undefined && ends[lane] > x.top + 0.5) lane++;
-    x.lane = lane; cluster.push(x); cEnd = Math.max(cEnd, x.top + x.real);
+    for (const y of cl.items) ends[y.lane] = Math.max(ends[y.lane] || 0, y.e);
+    let lane = 0; while (ends[lane] !== undefined && ends[lane] > x.s) lane++;
+    x.lane = lane; cl.items.push(x); cl.e = Math.max(cl.e, x.e);
   }
-  close();
+  for (const c of clusters) { const n = Math.max(...c.items.map((x) => x.lane + 1)); for (const x of c.items) x.n = n; }
+  // Kutu içindekiler sığmıyorsa (5 dakikalık alışveriş gibi) kutu büyür, sonraki saatler aşağı kayar.
+  const isVisit = (a) => (Store.get('types', a.typeId) || {}).visit;
+  const need = (x) => {
+    const b = x.b; if (b.kind !== 'place') return DG_MIN;
+    const n = b.acts.filter((a) => !isVisit(a)).length + (b.acts.some((a) => isVisit(a) && a.note) ? 1 : 0);
+    return n ? 32 + 21 * n : DG_MIN;
+  };
+  const px = (ms) => (ms / 36e5) * DG_PX;
+  const anchors = [[d0 + startH * 36e5, 0]];
+  let bottom = 0;
+  for (const c of clusters) {
+    const [lt, ly] = anchors[anchors.length - 1];
+    const y0 = Math.max(ly + px(c.s - lt), bottom + (c.s > lt ? 2 : 0));
+    let cb = y0;
+    for (const x of c.items) { x.top = y0 + px(x.s - c.s); x.h = Math.max(px(x.e - x.s), need(x)); cb = Math.max(cb, x.top + x.h); }
+    anchors.push([c.s, y0], [c.e, Math.max(y0 + px(c.e - c.s), cb)]);
+    bottom = cb;
+  }
+  const Y = (t) => {
+    for (let i = 1; i < anchors.length; i++) {
+      const [t1, y1] = anchors[i];
+      if (t <= t1) { const [t0, y0] = anchors[i - 1]; return t1 > t0 ? y0 + ((t - t0) / (t1 - t0)) * (y1 - y0) : y1; }
+    }
+    const [lt, ly] = anchors[anchors.length - 1]; return ly + px(t - lt);
+  };
   const hours = []; for (let h = startH; h <= endH; h++) hours.push(h);
-  const now = Date.now(), nowTop = now >= d0 && now < d1 ? ((now - d0) / 36e5 - startH) * DG_PX : null;
+  const now = Date.now(), nowTop = now >= d0 && now < d1 ? Y(now) : null;
+  const totalH = Math.max(Y(d0 + endH * 36e5), bottom);
   const range = (x) => html`${x.s0 < d0 ? html`<small>dünden </small>` : ''}${F.time(x.s0)}${x.e0 > x.s0 ? '–' + F.time(x.e0) : ''}${x.e0 > d1 ? html`<small> yarına</small>` : ''}`;
-  return html`<div class="dg" style=${{ height: (endH - startH) * DG_PX + 'px' }}>
-    ${hours.map((h) => html`<div class="dg-h" style=${{ top: (h - startH) * DG_PX + 'px' }}><span class="num">${String(h % 24).padStart(2, '0')}:00</span></div>`)}
+  return html`<div class="dg" style=${{ height: totalH + 'px' }}>
+    ${hours.map((h) => html`<div class="dg-h" style=${{ top: Y(d0 + h * 36e5) + 'px' }}><span class="num">${String(h % 24).padStart(2, '0')}:00</span></div>`)}
     <div class="dg-col">
       ${bl.map((x) => {
         const st = { top: x.top + 'px', height: x.h + 'px', left: `calc(${(x.lane / x.n) * 100}% + 1px)`, width: `calc(${100 / x.n}% - 3px)` };
@@ -146,6 +180,16 @@ function DayGrid({ acts, day }) {
             <div class="dg-acts">${rest.map((a) => { const t = Store.get('types', a.typeId) || {}; return html`<button class="dg-a" onClick=${(e) => { e.stopPropagation(); Nav.push(ActivityDetail, { id: a.id }); }}><span class="num">${F.time(a.start)}</span> ${t.emoji || '⭐'} ${Q.title(a)}</button>`; })}
               ${note && html`<span class="dg-note">📝 ${note}</span>`}</div>
           </div>`;
+        }
+        // Ulaşım: kutu değil, iki mekân arasında kesikli çizgi + araç + km + süre.
+        if (b.kind === 'move' || b.kind === 'auto') {
+          const a = b.a, v = (a && a.values) || {}, veh = a ? vehicleOf(v.by) : vehicleOf('Araba');
+          const from = a && Store.get('places', v.from), to = a && Store.get('places', v.to);
+          const km = a ? (typeof v.km === 'number' ? v.km : a.route && typeof a.route.km === 'number' ? a.route.km : hasLoc(from) && hasLoc(to) ? distKm(from, to) : null) : b.km;
+          const min = (x.e0 - x.s0) / 60000, cost = a && a.cost && !a.cost.income ? a.cost.amount : 0;
+          return html`<button class=${'dg-mv' + (b.kind === 'auto' ? ' auto' : '')} style=${{ ...st, '--c': veh ? veh[2] : 'var(--muted)' }} onClick=${() => (a ? Nav.push(ActivityDetail, { id: a.id }) : openAutoTrip(b.prev, b.next))}>
+            <span class="dg-mv-in"><b>${veh ? veh[1] : '🧭'}</b>${[veh ? veh[0] : 'Yolculuk', km != null ? kmText(km) : null, min >= 1 ? F.dur(min) : null, cost ? F.money(cost) : null].filter(Boolean).join(' · ')}${b.kind === 'auto' ? html` <i>(otomatik)</i>` : ''}${!from && !to && a ? ' · ' + (timelineInfo(a).lines.find(([ic]) => ic !== '⏱️') || ['', ''])[1] : ''}</span>
+          </button>`;
         }
         const a = b.a, { t, title, lines } = timelineInfo(a);
         const sub = lines.find(([ic]) => ic !== '⏱️');
