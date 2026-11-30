@@ -9,6 +9,9 @@ const F = {
   money: (v) => moneyFmt.format(v || 0),
   num: (v) => numFmt.format(v || 0),
   dur(mins) {
+    // Saniyeli kısa süre (diş fırçalama): "2 dk 15 sn".
+    const sec = Math.round((mins || 0) * 60);
+    if (sec < 3600 && sec % 60) return sec < 60 ? `${sec} sn` : `${Math.floor(sec / 60)} dk ${sec % 60} sn`;
     const m = Math.round(mins || 0), h = Math.floor(m / 60), mm = m % 60;
     if (h === 0) return `${mm} dk`;
     return mm === 0 ? `${h} sa` : `${h} sa ${mm} dk`;
@@ -253,7 +256,7 @@ const DEFAULT_TYPES = [
   act({ id: 'sleep', name: 'Uyku', emoji: '😴', color: '#6366f1', atHome: true, durationInput: true, defaultDur: 480, quick: [360, 420, 450, 480, 510, 540], fields: [] }),
   act({ id: 'shower', name: 'Duş', emoji: '🚿', color: '#0e7490', atHome: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30] }),
   // Fırça ve başlık arşivden seçilir; bir sonraki kayıtta otomatik gelir.
-  act({ id: 'brush', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', atHome: true, durationInput: true, defaultDur: 2, quick: [1, 2, 3, 4, 5], fields: BRUSH_FIELDS() }),
+  act({ id: 'brush', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', atHome: true, durationInput: true, durSec: true, defaultDur: 2, quick: [1, 2, 3, 4, 5], fields: BRUSH_FIELDS() }),
   act({ id: 'haircut', ...HAIRCUT, category: 'Kişisel bakım', atHome: true, homeIf: ['where', 'Evde'] }),
   act({ id: 'intimacy', name: 'Cinsel aktivite', emoji: '❤️', color: '#db2777', durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60], fields: [fld('protection', 'Korunma', 'choice', opts('Var', 'Yok'))] }),
   act({ id: 'football', ...FOOTBALL, category: 'Spor' }),
@@ -292,8 +295,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.26';
-const SEED_VERSION = 34;
+const APP_VERSION = 'v0.27';
+const SEED_VERSION = 35;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -672,6 +675,11 @@ const Store = {
       }
       const br = this.get('types', 'brush');
       if (br && (br.fields || []).some((f) => f.id === 'head' && !f.itemIf)) this.save('types', { ...br, fields: br.fields.map((f) => (f.id === 'head' && !f.itemIf ? { ...f, itemIf: HEAD_IF } : f)) });
+    }
+    if (v < 35 && v > 0) {
+      // Diş fırçalama süresi saat yerine dakika + saniye girilir.
+      const br = this.get('types', 'brush');
+      if (br && br.durSec == null) this.save('types', { ...br, durSec: true });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },

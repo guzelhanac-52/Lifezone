@@ -245,8 +245,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
       <div class="field"><label for="act-start">Başlangıç</label><div class="ctl">
         <input class="in" id="act-start" type="datetime-local" value=${toLocalInput(s.start)} onInput=${(e) => setStart(fromLocalInput(e.target.value))} onChange=${(e) => setStart(fromLocalInput(e.target.value))} /></div></div>
       ${type.usesDuration && type.durationInput && html`
-        <div class="field"><label>Süre</label><div class="ctl"><${DurationInput} id="act-dur" value=${s.hasEnd && s.end > s.start ? Math.round((s.end - s.start) / 60000) : null}
-          onChange=${(m) => up(m ? { hasEnd: true, end: s.start + m * 60000 } : { hasEnd: false, end: null })} /></div></div>
+        <div class="field"><label>Süre</label><div class="ctl"><${DurationInput} id="act-dur" sec=${!!type.durSec} value=${s.hasEnd && s.end > s.start ? (type.durSec ? Math.round((s.end - s.start) / 1000) / 60 : Math.round((s.end - s.start) / 60000)) : null}
+          onChange=${(m) => up(m ? { hasEnd: true, end: s.start + Math.round(m * 60000) } : { hasEnd: false, end: null })} /></div></div>
         <div class="field"><div class="chips">${(type.quick || QUICK.map((q) => q[1])).map((m) => html`<button class=${'chip' + (s.hasEnd && s.end - s.start === m * 60000 ? ' on' : '')} onClick=${() => up({ hasEnd: true, end: s.start + m * 60000 })}>${F.dur(m)}</button>`)}</div></div>
         <div class="field"><label for="act-endtime">Bitiş</label><div class="ctl">
           ${s.hasEnd && s.end > s.start && dayKey(s.end) !== dayKey(s.start) && html`<span class="muted small" id="act-endtxt">ertesi gün</span>`}

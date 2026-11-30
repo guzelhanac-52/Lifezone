@@ -34,7 +34,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.fill('#act-start', `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`);
   const e = new Date(d.getTime() + 3 * 60e3);
   await page.fill('#act-endtime', `${p(e.getHours())}:${p(e.getMinutes())}`); await page.dispatchEvent('#act-endtime', 'change');
-  console.log('dur after end set:', await page.inputValue('#act-dur-h'), 'h', await page.inputValue('#act-dur-m'), 'm');
+  console.log('dur after end set:', await page.inputValue('#act-dur-m'), 'm', await page.inputValue('#act-dur-s'), 's', '| no hour select:', await page.locator('#act-dur-h').count() === 0);
   await page.selectOption('#act-dur-m', '2'); console.log('end after dur set:', await page.inputValue('#act-endtime'));
   await page.screenshot({ path: S + 'b1-form.png' });
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(200);

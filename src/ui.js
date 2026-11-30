@@ -61,7 +61,16 @@ function NumInput({ value, onChange, placeholder = '0', id }) {
     onInput=${(e) => { setText(e.target.value); onChange(parseNum(e.target.value)); }} />`;
 }
 
-function DurationInput({ value, onChange, id }) {
+function DurationInput({ value, onChange, id, sec = false }) {
+  if (sec) {
+    // Kısa süreler (diş fırçalama): dakika + saniye.
+    const t = Math.round((value || 0) * 60), m = Math.floor(t / 60), ss = t % 60;
+    const set = (mm, s2) => { const x = mm * 60 + s2; onChange(x > 0 ? x / 60 : null); };
+    return html`<span style=${{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+      <select class="in" id=${id && id + '-m'} aria-label="Dakika" style=${{ width: 'auto' }} value=${m} onChange=${(e) => set(+e.target.value, ss)}>${Array.from({ length: Math.max(31, m + 1) }, (_, i) => html`<option value=${i}>${i} dk</option>`)}</select>
+      <select class="in" id=${id && id + '-s'} aria-label="Saniye" style=${{ width: 'auto' }} value=${ss} onChange=${(e) => set(m, +e.target.value)}>${Array.from({ length: 60 }, (_, i) => html`<option value=${i}>${i} sn</option>`)}</select>
+    </span>`;
+  }
   const h = Math.floor((value || 0) / 60), m = Math.round((value || 0) % 60);
   const set = (hh, mm) => { const t = hh * 60 + mm; onChange(t > 0 ? t : null); };
   return html`<span style=${{ display: 'flex', gap: '6px', alignItems: 'center' }}>
