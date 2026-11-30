@@ -176,7 +176,13 @@ const MATCH = { name: 'Spor müsabakası', emoji: '🏟️', color: '#65a30d', u
   fields: [fld('name', 'Müsabaka adı', 'text'), fld('org', 'Organizasyon', 'text'), fld('branch', 'Branş', 'choice', opts('Futbol', 'Basketbol', 'Voleybol', 'Tenis', 'Formula 1', 'Diğer')),
     fld('where', 'Nerede izledim', 'choice', { options: [STADIUM, 'Evde / TV'], seg: true })] };
 /** Alan, başka bir alanın değerine göre görünür mü (showIf: eşitse, hideIf: eşitse gizle). */
-const fieldShown = (f, values) => (!f.showIf || (values || {})[f.showIf[0]] === f.showIf[1]) && (!f.hideIf || (values || {})[f.hideIf[0]] !== f.hideIf[1]);
+const fieldShown = (f, values) => (!f.showIf || (values || {})[f.showIf[0]] === f.showIf[1]) && (!f.hideIf || (values || {})[f.hideIf[0]] !== f.hideIf[1]) && itemIfOk(f, values);
+/** itemIf: [alan, öğe alanı, değer]: seçili arşiv öğesinin o alanı bu değer değilse gizle (manuel fırçada Başlık sorulmaz). Öğe seçilmemişse görünür. */
+function itemIfOk(f, values) {
+  if (!f.itemIf) return true;
+  const it = typeof Store !== 'undefined' && Store.get('items', (values || {})[f.itemIf[0]]);
+  return !it || ((it.values || {})[f.itemIf[1]] || '') === f.itemIf[2];
+}
 // Seyahat: özel araçta firma ve bilet (koltuk, numara) sorulmaz, mesafe sorulur.
 const OWN_CAR = 'Özel araç';
 const TRAVEL = { name: 'Seyahat', emoji: '✈️', color: '#0284c7', usesDuration: true, durationInput: true, defaultDur: 60, quick: [30, 60, 90, 120, 180, 240, 360, 480], usesCost: true, usesPlace: false, usesTicket: true, ticketAlways: true, ticketUnless: ['by', OWN_CAR], category: 'Seyahat',
@@ -239,7 +245,9 @@ function approxLabel(x) {
   return 'Tarih bilinmiyor';
 }
 const whenText = (a) => (a.approx ? approxLabel(a.approx) : F.shortDate(a.start));
-const BRUSH_FIELDS = () => [fld('brush', 'Fırça', 'item', { itemTypes: ['i_toothbrush'] }), fld('head', 'Başlık', 'item', { itemTypes: ['i_brushhead'] })];
+// Başlık yalnızca başlığı değişen (elektrikli) fırçada sorulur; manuel fırçanın başlığı olmaz.
+const HEAD_IF = ['brush', 'kind', 'Elektrikli'];
+const BRUSH_FIELDS = () => [fld('brush', 'Fırça', 'item', { itemTypes: ['i_toothbrush'] }), fld('head', 'Başlık', 'item', { itemTypes: ['i_brushhead'], itemIf: HEAD_IF })];
 const DEFAULT_TYPES = [
   // durationInput: bitiş saati sorulmaz; süre girilir, bitiş kendiliğinden hesaplanır.
   act({ id: 'sleep', name: 'Uyku', emoji: '😴', color: '#6366f1', atHome: true, durationInput: true, defaultDur: 480, quick: [360, 420, 450, 480, 510, 540], fields: [] }),
@@ -276,15 +284,16 @@ const DEFAULT_TYPES = [
   itm({ id: 'i_film', ...FILM_ITEM }),
   itm({ id: 'i_clothes', ...CLOTHES }),
   itm({ id: 'i_ps5', name: 'PS5 oyunu', emoji: '🕹️', color: '#1d4ed8', category: 'Eğlence', acquire: true, fields: GAME_FIELDS() }),
-  itm({ id: 'i_toothbrush', name: 'Diş fırçası', emoji: '🪥', color: '#0891b2', replaceDays: 180, fields: [fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text'), fld('kind', 'Tür', 'choice', opts('Manuel', 'Elektrikli'))] }),
+  // Manuel fırça 4 ayda bir değişir; elektriklide (başlığı değişen) gövde ömür boyu, başlık 6 ayda bir.
+  itm({ id: 'i_toothbrush', name: 'Diş fırçası', emoji: '🪥', color: '#0891b2', replaceDays: 120, replaceNever: ['kind', 'Elektrikli'], defaultVals: { kind: 'Manuel' }, fields: [fld('kind', 'Tür', 'choice', opts('Manuel', 'Elektrikli')), fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text')] }),
   itm({ id: 'i_brushhead', name: 'Fırça başlığı', emoji: '🔩', color: '#0e7490', replaceDays: 180, fields: [fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text')] }),
   itm({ id: 'i_pc', name: 'PC oyunu', emoji: '💻', color: '#334155', category: 'Eğlence', acquire: true, fields: GAME_FIELDS() }),
 ];
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.25';
-const SEED_VERSION = 33;
+const APP_VERSION = 'v0.26';
+const SEED_VERSION = 34;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -653,6 +662,17 @@ const Store = {
         if (t && t.atHome == null && def) this.save('types', { ...t, atHome: true, ...(def.homeIf ? { homeIf: def.homeIf } : {}) });
       }
     }
+    if (v < 34 && v > 0) {
+      // Diş fırçası: manuel 4 ay, elektriklinin gövdesi ömür boyu (başlık 6 ay); başlık sadece elektriklide sorulur.
+      const tb = this.get('types', 'i_toothbrush'), def = DEFAULT_TYPES.find((x) => x.id === 'i_toothbrush');
+      if (tb && !tb.replaceNever) {
+        const fl = [...(tb.fields || [])], k = fl.findIndex((f) => f.id === 'kind');
+        if (k > 0) fl.unshift(...fl.splice(k, 1));
+        this.save('types', { ...tb, replaceDays: tb.replaceDays === 180 ? 120 : tb.replaceDays, replaceNever: def.replaceNever, defaultVals: { ...def.defaultVals, ...(tb.defaultVals || {}) }, fields: fl });
+      }
+      const br = this.get('types', 'brush');
+      if (br && (br.fields || []).some((f) => f.id === 'head' && !f.itemIf)) this.save('types', { ...br, fields: br.fields.map((f) => (f.id === 'head' && !f.itemIf ? { ...f, itemIf: HEAD_IF } : f)) });
+    }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
 
@@ -822,7 +842,24 @@ const Q = {
   wornItems() {
     return Store.list('items').filter((it) => {
       const t = Store.get('types', it.typeId);
-      return t && t.replaceDays && it.status === 'active' && Q.itemAgeDays(it) >= t.replaceDays;
+      const d = Q.replaceDays(it);
+      return d && it.status === 'active' && Q.itemAgeDays(it) >= d;
+    });
+  },
+  /** Bu öğe kaç günde bir değişir (0: hiç; ör. elektrikli fırçanın gövdesi ömür boyu). */
+  replaceDays(it) {
+    const t = it && Store.get('types', it.typeId);
+    if (!t || !t.replaceDays) return 0;
+    if (t.replaceNever && (it.values || {})[t.replaceNever[0]] === t.replaceNever[1]) return 0;
+    return t.replaceDays;
+  },
+  /** Değiştirilmesi gereken gün (ms) ya da null. */
+  replaceDue(it) { const d = Q.replaceDays(it), s = Q.itemSince(it); return d && s ? s + d * 86400000 : null; },
+  /** Değiştirme günü yaklaşan (7 gün kala), henüz dolmamış öğeler. */
+  soonItems() {
+    return Store.list('items').filter((it) => {
+      const due = it.status === 'active' && Q.replaceDue(it);
+      return due && due > Date.now() && due - Date.now() <= 7 * 86400000 && Q.itemAgeDays(it) < Q.replaceDays(it);
     });
   },
   habitCount(habitId, d) { const day = Store.get('days', dayKey(d)); return (day && day.counts && day.counts[habitId]) || 0; },
@@ -1773,7 +1810,7 @@ function ItemRow({ it, onClick }) {
   const uses = Q.itemUses(it.id).length;
   const rep = t && (t.replaceDays || t.single) && it.status === 'active';
   const pr = t && t.shelf ? Q.progress(it) : t && t.episodic ? Q.series(it) : null;
-  const sub = [t && t.name, t && t.instant ? t.doneLabel || 'Okundu' : statusLabel(it.status, t), pr && pr.pct !== null && it.status === 'active' ? '%' + pr.pct : null, uses ? uses + ' ' + ((t && t.useLabel) || 'kullanım').toLocaleLowerCase(TR) : null, rep ? 'kullanımda ' + F.age(Q.itemAgeDays(it)) : it.buy && it.buy.date ? F.shortDate(it.buy.date) : null].filter(Boolean).join(' · ');
+  const sub = [t && t.name, t && t.instant ? t.doneLabel || 'Okundu' : statusLabel(it.status, t), pr && pr.pct !== null && it.status === 'active' ? '%' + pr.pct : null, uses ? uses + ' ' + ((t && t.useLabel) || 'kullanım').toLocaleLowerCase(TR) : null, rep ? 'kullanımda ' + F.age(Q.itemAgeDays(it)) + (Q.replaceDue(it) ? ' · değiştir: ' + F.shortDate(Q.replaceDue(it)) : '') : it.buy && it.buy.date ? F.shortDate(it.buy.date) : null].filter(Boolean).join(' · ');
   return html`<button class="row tap" onClick=${onClick || (() => Nav.push(ItemDetail, { id: it.id }))}>
     <${Badge} emoji=${t ? t.emoji : '📦'} color=${t ? t.color : '#475569'} />
     <div class="main"><div class="title">${it.title || 'Adsız'}</div><div class="sub">${sub}</div></div>
@@ -1845,13 +1882,26 @@ function Bookshelf({ items }) {
 /** Değiştirme zamanı gelen öğeler için uyarı (ör. 6 ayı dolduran diş fırçası). */
 function WearWarn() {
   useStore();
-  const worn = Q.wornItems();
-  if (!worn.length) return null;
-  return html`${worn.map((it) => {
+  const worn = Q.wornItems(), soon = Q.soonItems();
+  if (!worn.length && !soon.length) return null;
+  return html`${soon.map((it) => {
+    const t = Store.get('types', it.typeId), due = Q.replaceDue(it), left = Math.ceil((due - Date.now()) / 86400000);
+    return html`<button class="banner soon tap" onClick=${() => Nav.push(ItemDetail, { id: it.id })}>
+      <b>🔔 ${t.name} değiştirme günü yaklaşıyor</b><br />“${it.title}”: ${F.shortDate(due)} (${left} gün kaldı).</button>`;
+  })}${worn.map((it) => {
     const t = Store.get('types', it.typeId);
     return html`<button class="banner warn tap" onClick=${() => Nav.push(ItemDetail, { id: it.id })}>
-      <b>⚠️ ${t.name} değiştirme zamanı</b><br />“${it.title}” kullanımda: ${F.shortDate(Q.itemSince(it))} başladın, ${F.age(Q.itemAgeDays(it))} oldu. Yenisini alınca bir sonraki fırçalamada seçmen yeter.</button>`;
+      <b>⚠️ ${t.name} değiştirme zamanı</b><br />“${it.title}” kullanımda: ${F.shortDate(Q.itemSince(it))} başladın, ${F.age(Q.itemAgeDays(it))} oldu (değiştirme günü ${F.shortDate(Q.replaceDue(it))}). Yenisini alınca bir sonraki fırçalamada seçmen yeter.</button>`;
   })}`;
+}
+
+/** Değiştirme günü için takvim (.ics) hatırlatıcısı: o gün 09:00, alarmlı. iPhone'da dokununca Takvim'e eklenir. */
+function icsHref(title, due) {
+  const d = new Date(due), p = (n) => String(n).padStart(2, '0'), day = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`;
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Lifezone//TR', 'BEGIN:VEVENT', `UID:lifezone-${day}-${Math.abs([...title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 0))}`,
+    `DTSTAMP:${day}T000000`, `DTSTART:${day}T090000`, `DTEND:${day}T091500`, `SUMMARY:${title.replace(/[,;\\]/g, ' ')}`,
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${title.replace(/[,;\\]/g, ' ')}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  return 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics);
 }
 
 function ItemTypePick({ onSaved }) {
@@ -1868,7 +1918,7 @@ function ItemEditor({ typeId, id, closeAll, onSaved, initialTitle = '' }) {
   const type = Store.get('types', existing ? existing.typeId : typeId);
   const [s, setS] = useState(() => existing
     ? { ...existing, values: { ...(existing.values || {}) }, buy: existing.buy ? { ...existing.buy, catId: M.resolve(existing.buy, false) } : null }
-    : { typeId, title: initialTitle, status: type && type.defaultStatus ? type.defaultStatus : type && (type.replaceDays || type.single) ? 'active' : 'queue', startedAt: type && (type.replaceDays || type.single) ? Date.now() : null, values: { ...Object.fromEntries(((type && type.fields) || []).filter((f) => f.kind === 'date' && type.instant && !type.noAutoDate).map((f) => [f.id, Date.now()])), ...(type && type.episodic ? { numbering: 'Sezon ve bölüm' } : {}) }, seasons: [], note: '', buy: type && type.usesCost && !type.noBuy ? { amount: null, date: Date.now(), seller: '', catId: M.typeCat(type), accountId: lastAccount() } : null });
+    : { typeId, title: initialTitle, status: type && type.defaultStatus ? type.defaultStatus : type && (type.replaceDays || type.single) ? 'active' : 'queue', startedAt: type && (type.replaceDays || type.single) ? Date.now() : null, values: { ...((type && type.defaultVals) || {}), ...Object.fromEntries(((type && type.fields) || []).filter((f) => f.kind === 'date' && type.instant && !type.noAutoDate).map((f) => [f.id, Date.now()])), ...(type && type.episodic ? { numbering: 'Sezon ve bölüm' } : {}) }, seasons: [], note: '', buy: type && type.usesCost && !type.noBuy ? { amount: null, date: Date.now(), seller: '', catId: M.typeCat(type), accountId: lastAccount() } : null });
   if (!type) return html`<${Sheet} title="Arşiv"><${Empty} title="Tür bulunamadı">Bu tür silinmiş olabilir.<//><//>`;
   const up = (p) => setS((x) => ({ ...x, ...p }));
   const setVal = (fid, v) => setS((x) => {
@@ -1878,9 +1928,12 @@ function ItemEditor({ typeId, id, closeAll, onSaved, initialTitle = '' }) {
     return n;
   });
   const setBuy = (p) => setS((x) => ({ ...x, buy: { ...(x.buy || { amount: null, date: Date.now(), seller: '', catId: M.typeCat(type), accountId: lastAccount() }), ...p } }));
-  const ok = (s.title || '').trim().length > 0;
+  // Ad boşsa marka + model (yoksa değişen şeylerde tür adı) ad olur; "Kaydet" sessizce takılmasın.
+  const autoTitle = () => [s.values.brand, s.values.model].filter((x) => x && String(x).trim()).join(' ').trim()
+    || (type.replaceDays ? [s.values.kind, type.name.toLocaleLowerCase(TR)].filter(Boolean).join(' ').replace(/^./, (c) => c.toLocaleUpperCase(TR)) : '');
   function save() {
-    if (!ok) { toast('Önce adını yaz'); return; }
+    const title = (s.title || '').trim() || autoTitle();
+    if (!title) { toast('Önce adını yaz'); const el = document.getElementById('item-title'); if (el) el.focus(); return; }
     const values = {};
     for (const [k, v] of Object.entries(s.values)) if (v !== null && v !== undefined && v !== '') values[k] = v;
     const bought = !type.acquire || (s.acq || 'buy') === 'buy';
@@ -1890,7 +1943,7 @@ function ItemEditor({ typeId, id, closeAll, onSaved, initialTitle = '' }) {
     let status = type.instant ? 'done' : s.status || 'queue';
     if (type.episodic && existing && status === 'done' && existing.status === 'done') { const pr = Q.series({ ...existing, values, seasons }); if (pr.pct !== null && pr.pct < 100 && pr.watched > 0) status = 'active'; }
     const rec = {
-      id: existing ? existing.id : undefined, typeId: type.id, title: s.title.trim(), status, values, seasons, note: s.note || '',
+      id: existing ? existing.id : undefined, typeId: type.id, title, status, values, seasons, note: s.note || '',
       finishedAt: type.instant ? (b && b.date) || (existing && existing.finishedAt) || Date.now() : status === 'done' ? (existing && existing.status === 'done' && existing.finishedAt) || Date.now() : null,
       startedAt: s.startedAt || (s.status !== 'queue' && existing && existing.startedAt) || (s.status === 'active' ? Date.now() : null),
       buy: b && (b.amount > 0 || b.seller) ? { amount: b.amount > 0 ? b.amount : null, date: b.date || Date.now(), seller: (b.seller || '').trim(), catId: b.catId || M.typeCat(type), category: M.path(b.catId || M.typeCat(type)), accountId: b.accountId || null } : null,
@@ -1908,14 +1961,14 @@ function ItemEditor({ typeId, id, closeAll, onSaved, initialTitle = '' }) {
       right=${html`<button class="linkbtn" onClick=${save}>Kaydet</button>`}>
     <div class="hero" style=${{ marginBottom: '12px' }}>
       <${Badge} emoji=${type.emoji} color=${type.color} size="lg" />
-      <input class="in" id="item-title" style=${{ textAlign: 'left', fontSize: '19px', fontWeight: 700 }} placeholder=${type.name + ' adı'}
+      <input class="in" id="item-title" style=${{ textAlign: 'left', fontSize: '19px', fontWeight: 700 }} placeholder=${type.name + ' adı' + (type.replaceDays ? ' (boşsa marka + model)' : '')}
         value=${s.title} onInput=${(e) => up({ title: e.target.value })} />
     </div>
     ${!type.instant && html`<${Seg} value=${s.status || 'queue'} options=${statusesOf(type)} onChange=${(v) => up({ status: v })} />`}
     ${(type.replaceDays || type.single) && s.status !== 'queue' && html`<div class="group" style=${{ marginTop: '12px' }}>
       <div class="field"><label for="item-start">Kullanmaya başladım</label><div class="ctl">
         <input class="in" id="item-start" type="date" value=${s.startedAt ? dayKey(s.startedAt) : ''} onChange=${(e) => e.target.value && up({ startedAt: new Date(e.target.value + 'T12:00:00').getTime() })} /></div></div></div>
-      <p class="note">${type.replaceDays ? Math.round(type.replaceDays / 30) + ' ay dolunca uyarırım. ' : ''}Yenisini seçtiğinde bu otomatik "Bitti" olur.</p>`}
+      <p class="note">${(() => { const d = Q.replaceDays({ typeId: type.id, values: s.values }); return d ? `${Math.round(d / 30)} ayda bir değişir: değiştirme günü <b>${F.shortDate((s.startedAt || Date.now()) + d * 86400000)}</b>. 7 gün kala ve günü gelince Akış'ta hatırlatırım. ` : type.replaceNever ? 'Gövde ömür boyu kullanılır, değiştirme hatırlatması yok; başlığı 6 ayda bir değişir (Fırça başlığı olarak ekle). ' : ''; })()}Yenisini seçtiğinde bu otomatik "Bitti" olur.</p>`}
     ${(type.fields || []).length > 0 && html`
       <div class="section-h">Bilgiler</div>
       <div class="group">${type.fields.filter((f) => fieldShown(f, s.values)).map((f) => html`<${FieldInput} f=${f} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
@@ -2022,18 +2075,23 @@ function ItemDetail({ id }) {
   }
   const usage = usageTypesFor(it.typeId);
   const since = Q.itemSince(it), age = Q.itemAgeDays(it);
-  const worn = t && t.replaceDays && it.status === 'active' && age >= t.replaceDays;
+  const repD = Q.replaceDays(it), due = Q.replaceDue(it);
+  const worn = repD && it.status === 'active' && age >= repD;
   const del = () => askConfirm(`“${it.title}” arşivden silinsin mi? ${uses.length ? 'Kullanım kayıtları kalır ama bu öğeye bağlantıları kopar.' : ''}`, 'Sil', () => { Nav.pop(); Store.remove('items', id); toast('Silindi'); });
   const setStatus = (v) => Store.save('items', { ...it, status: v, finishedAt: v === 'done' ? it.finishedAt || Date.now() : null, startedAt: it.startedAt || (v === 'active' ? Date.now() : null) });
   return html`<${Sheet} title=${t ? t.name : 'Arşiv'} right=${html`<button class="linkbtn" onClick=${() => Nav.push(ItemEditor, { id })}>Düzenle</button>`}>
     <div class="hero"><${Badge} emoji=${t && t.emoji} color=${t && t.color} size="lg" /><div><h2>${it.title || 'Adsız'}</h2><div class="muted">${t ? t.name : ''}</div></div></div>
     ${!(t && t.instant) && html`<div style=${{ marginTop: '12px' }}><${Seg} value=${it.status || 'queue'} options=${statusesOf(t)} onChange=${setStatus} /></div>`}
-    ${worn && html`<div class="banner warn">⚠️ ${F.age(age)} oldu. ${Math.round(t.replaceDays / 30)} ayı geçti, değiştirme zamanı.</div>`}
+    ${worn && html`<div class="banner warn">⚠️ ${F.age(age)} oldu. ${Math.round(repD / 30)} ayı geçti, değiştirme zamanı.</div>`}
     ${t && (t.replaceDays || t.single) && since && it.status !== 'queue' && html`<div class="group" style=${{ marginTop: '12px' }}>
       <div class="field"><span class="lbl">Ne zamandan beri</span><div class="ctl">${F.shortDate(since)}</div></div>
       <div class="field"><span class="lbl">${it.status === 'done' ? 'Kullanım süresi' : 'Kullanılıyor'}</span><div class="ctl num">${F.age(Math.floor((((it.status === 'done' && it.finishedAt) || Date.now()) - since) / 86400000))}</div></div>
       ${it.status === 'done' && it.finishedAt && html`<div class="field"><span class="lbl">Bıraktım</span><div class="ctl">${F.shortDate(it.finishedAt)}</div></div>`}
-    </div>`}
+      ${it.status === 'active' && due && html`<div class="field"><span class="lbl">Değiştirilmesi gereken gün</span><div class=${'ctl' + (worn ? ' expense' : '')} id="item-due"><b>${F.shortDate(due)}</b></div></div>`}
+      ${it.status === 'active' && !due && t.replaceNever && html`<div class="field"><span class="lbl">Değiştirme</span><div class="ctl muted">Gövde ömür boyu</div></div>`}
+    </div>
+    ${it.status === 'active' && due && !worn && html`<a class="btn block" id="item-ics" style=${{ display: 'block', boxSizing: 'border-box', marginTop: '12px', textAlign: 'center', textDecoration: 'none' }} href=${icsHref(`${t.name} değiştir: ${it.title}`, due)} download="lifezone-hatirlatici.ics">📅 Telefon takvimine hatırlatıcı ekle</a>
+      <p class="note">Akış'ta 7 gün kala ve günü gelince ayrıca uyarı çıkar.</p>`}`}
     ${usage.length > 0 && !(t && t.episodic) && html`<div style=${{ display: 'grid', gap: '8px', marginTop: '12px' }}>${usage.map(([ut, f]) => html`
       <button class="btn primary block" onClick=${() => Nav.push(ActivityEditor, { typeId: ut.id, initValues: { [f.id]: id }, closeAll: false })}>${ut.emoji} ${ut.name} ekle</button>`)}</div>`}
     ${t && t.episodic && html`<${SeasonGrid} it=${it} type=${t} />`}
@@ -2993,12 +3051,16 @@ function WearCard({ typeId, label }) {
   if (!t) return null;
   if (!it) return html`<button class="row tap" onClick=${() => Nav.push(ItemEditor, { typeId })}><${Badge} emoji=${t.emoji} color=${t.color} size="sm" />
     <div class="main"><div class="title">${label}</div><div class="sub">Kullandığın ${t.name.toLocaleLowerCase(TR)} yok. Eklemek için dokun.</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`;
-  const age = Q.itemAgeDays(it), lim = t.replaceDays || 180, pct = Math.min(1, age / lim), left = lim - age;
+  const age = Q.itemAgeDays(it), lim = Q.replaceDays(it);
+  // Elektrikli fırçanın gövdesi ömür boyu: sayaç yok, sadece ne zamandan beri.
+  if (!lim) return html`<button class="row tap" onClick=${() => Nav.push(ItemDetail, { id: it.id })}><${Badge} emoji=${t.emoji} color=${t.color} size="sm" />
+    <div class="main"><div class="title">${label}: ${it.title}</div><div class="sub">${F.age(age)} oldu · ${Q.itemUses(it.id).length} fırçalama · gövde ömür boyu</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`;
+  const pct = Math.min(1, age / lim), left = lim - age;
   return html`<button class="row tap" style=${{ display: 'block' }} onClick=${() => Nav.push(ItemDetail, { id: it.id })}>
     <div style=${{ display: 'flex', alignItems: 'center', gap: '10px' }}><${Badge} emoji=${t.emoji} color=${t.color} size="sm" />
-      <div class="main"><div class="title">${label}: ${it.title}</div><div class="sub">${F.age(age)} oldu · ${Q.itemUses(it.id).length} fırçalama</div></div>
+      <div class="main"><div class="title">${label}: ${it.title}</div><div class="sub">${F.age(age)} oldu · ${Q.itemUses(it.id).length} fırçalama · değiştir: ${F.shortDate(Q.replaceDue(it))}</div></div>
       <b class=${'num' + (left <= 0 ? ' expense' : '')}>${left > 0 ? left + ' gün kaldı' : 'Değiştir'}</b></div>
-    <div class="wear" aria-label=${'6 ayın %' + Math.round(pct * 100) + 'i doldu'}><i class=${left <= 0 ? 'over' : ''} style=${{ width: Math.round(pct * 100) + '%' }}></i></div>
+    <div class="wear" aria-label=${Math.round(lim / 30) + ' ayın %' + Math.round(pct * 100) + 'i doldu'}><i class=${left <= 0 ? 'over' : ''} style=${{ width: Math.round(pct * 100) + '%' }}></i></div>
   </button>`;
 }
 
@@ -3066,10 +3128,10 @@ function BrushStats() {
     ${list.length > 0 && html`<div class="section-h"><span>Bu ayki kayıtlar</span><span class="right muted">${list.length}</span></div>
       <div class="group">${list.slice(0, 60).map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>`}
     <div class="section-h">Fırçalarım</div>
-    <div class="group"><${WearCard} typeId="i_toothbrush" label="Fırça" /><${WearCard} typeId="i_brushhead" label="Başlık" /></div>
+    <div class="group"><${WearCard} typeId="i_toothbrush" label="Fırça" />${(() => { const cur = Store.list('items').filter((i) => i.typeId === 'i_toothbrush' && i.status === 'active').sort((a, b) => Q.itemSince(b) - Q.itemSince(a))[0]; return !cur || (cur.values || {}).kind === 'Elektrikli' || Store.list('items').some((i) => i.typeId === 'i_brushhead' && i.status === 'active'); })() && html`<${WearCard} typeId="i_brushhead" label="Başlık" />`}</div>
     ${past.length > 0 && html`<div class="section-h"><span>Eskiler</span><span class="right muted">${past.length}</span></div>
       <div class="group">${past.map((it) => html`<${ItemRow} it=${it} />`)}</div>`}
-    <p class="note">Diş hekimleri fırçayı ya da başlığı en geç 3 ila 6 ayda bir değiştirmeyi öneriyor. 6 ay dolunca Zaman sekmesinde uyarı çıkar.</p>
+    <p class="note">Manuel fırça 4 ayda, elektrikli fırçanın başlığı 6 ayda bir değişir; elektriklinin gövdesi ömür boyu kullanılır. 7 gün kala ve günü gelince Akış'ta uyarı çıkar.</p>
   `;
 }
 

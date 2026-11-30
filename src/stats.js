@@ -467,12 +467,16 @@ function WearCard({ typeId, label }) {
   if (!t) return null;
   if (!it) return html`<button class="row tap" onClick=${() => Nav.push(ItemEditor, { typeId })}><${Badge} emoji=${t.emoji} color=${t.color} size="sm" />
     <div class="main"><div class="title">${label}</div><div class="sub">Kullandığın ${t.name.toLocaleLowerCase(TR)} yok. Eklemek için dokun.</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`;
-  const age = Q.itemAgeDays(it), lim = t.replaceDays || 180, pct = Math.min(1, age / lim), left = lim - age;
+  const age = Q.itemAgeDays(it), lim = Q.replaceDays(it);
+  // Elektrikli fırçanın gövdesi ömür boyu: sayaç yok, sadece ne zamandan beri.
+  if (!lim) return html`<button class="row tap" onClick=${() => Nav.push(ItemDetail, { id: it.id })}><${Badge} emoji=${t.emoji} color=${t.color} size="sm" />
+    <div class="main"><div class="title">${label}: ${it.title}</div><div class="sub">${F.age(age)} oldu · ${Q.itemUses(it.id).length} fırçalama · gövde ömür boyu</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`;
+  const pct = Math.min(1, age / lim), left = lim - age;
   return html`<button class="row tap" style=${{ display: 'block' }} onClick=${() => Nav.push(ItemDetail, { id: it.id })}>
     <div style=${{ display: 'flex', alignItems: 'center', gap: '10px' }}><${Badge} emoji=${t.emoji} color=${t.color} size="sm" />
-      <div class="main"><div class="title">${label}: ${it.title}</div><div class="sub">${F.age(age)} oldu · ${Q.itemUses(it.id).length} fırçalama</div></div>
+      <div class="main"><div class="title">${label}: ${it.title}</div><div class="sub">${F.age(age)} oldu · ${Q.itemUses(it.id).length} fırçalama · değiştir: ${F.shortDate(Q.replaceDue(it))}</div></div>
       <b class=${'num' + (left <= 0 ? ' expense' : '')}>${left > 0 ? left + ' gün kaldı' : 'Değiştir'}</b></div>
-    <div class="wear" aria-label=${'6 ayın %' + Math.round(pct * 100) + 'i doldu'}><i class=${left <= 0 ? 'over' : ''} style=${{ width: Math.round(pct * 100) + '%' }}></i></div>
+    <div class="wear" aria-label=${Math.round(lim / 30) + ' ayın %' + Math.round(pct * 100) + 'i doldu'}><i class=${left <= 0 ? 'over' : ''} style=${{ width: Math.round(pct * 100) + '%' }}></i></div>
   </button>`;
 }
 
@@ -540,10 +544,10 @@ function BrushStats() {
     ${list.length > 0 && html`<div class="section-h"><span>Bu ayki kayıtlar</span><span class="right muted">${list.length}</span></div>
       <div class="group">${list.slice(0, 60).map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>`}
     <div class="section-h">Fırçalarım</div>
-    <div class="group"><${WearCard} typeId="i_toothbrush" label="Fırça" /><${WearCard} typeId="i_brushhead" label="Başlık" /></div>
+    <div class="group"><${WearCard} typeId="i_toothbrush" label="Fırça" />${(() => { const cur = Store.list('items').filter((i) => i.typeId === 'i_toothbrush' && i.status === 'active').sort((a, b) => Q.itemSince(b) - Q.itemSince(a))[0]; return !cur || (cur.values || {}).kind === 'Elektrikli' || Store.list('items').some((i) => i.typeId === 'i_brushhead' && i.status === 'active'); })() && html`<${WearCard} typeId="i_brushhead" label="Başlık" />`}</div>
     ${past.length > 0 && html`<div class="section-h"><span>Eskiler</span><span class="right muted">${past.length}</span></div>
       <div class="group">${past.map((it) => html`<${ItemRow} it=${it} />`)}</div>`}
-    <p class="note">Diş hekimleri fırçayı ya da başlığı en geç 3 ila 6 ayda bir değiştirmeyi öneriyor. 6 ay dolunca Zaman sekmesinde uyarı çıkar.</p>
+    <p class="note">Manuel fırça 4 ayda, elektrikli fırçanın başlığı 6 ayda bir değişir; elektriklinin gövdesi ömür boyu kullanılır. 7 gün kala ve günü gelince Akış'ta uyarı çıkar.</p>
   `;
 }
 

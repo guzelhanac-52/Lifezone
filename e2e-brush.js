@@ -13,7 +13,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
     if (n) days.push({ id: `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`, counts: { teeth: n } });
   }
   acts[0].values = { brush: 'tb1', head: 'hd1' };
-  const items = [{ id: 'tb1', typeId: 'i_toothbrush', title: 'Oral-B Pro 3', status: 'active', startedAt: now - 200 * D, values: { brand: 'Oral-B', kind: 'Elektrikli' }, createdAt: now - 200 * D },
+  const items = [{ id: 'tb1', typeId: 'i_toothbrush', title: 'Oral-B Pro 3', status: 'active', startedAt: now - 200 * D, values: { brand: 'Oral-B', kind: 'Manuel' }, createdAt: now - 200 * D },
     { id: 'hd1', typeId: 'i_brushhead', title: 'CrossAction', status: 'active', startedAt: now - 40 * D, values: {}, createdAt: now - 40 * D }];
   const pre = { activities: acts, days, items, meta: [{ id: 'seed', v: 4 }],
     types: [{ id: 'sleep', name: 'Uyku', emoji: '😴', mode: 'activity', usesDuration: true, durationInput: true, fields: [], order: 0 }, { id: 'shower', name: 'Duş', emoji: '🚿', mode: 'activity', usesDuration: true, fields: [], order: 1 }],
@@ -43,7 +43,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.screenshot({ path: S + 'b4-warn.png' });
   // Yeni fırça: arşivden yeni ekle → eski fırça Bitti olmalı
   await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Diş fırçalama")'); await page.waitForTimeout(200);
-  console.log('prefill head:', await page.textContent('#f-head'));
+  console.log('prefill brush:', await page.textContent('#f-brush'), 'head hidden (manuel):', await page.locator('#f-head').count() === 0);
   await page.click('#f-brush'); await page.click('.btn:has-text("+ Yeni diş fırçası")'); await page.fill('#item-title', 'Colgate 360'); await page.waitForTimeout(100);
   await page.screenshot({ path: S + 'b5-newbrush.png' });
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(250);

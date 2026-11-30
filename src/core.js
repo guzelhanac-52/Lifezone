@@ -176,7 +176,13 @@ const MATCH = { name: 'Spor müsabakası', emoji: '🏟️', color: '#65a30d', u
   fields: [fld('name', 'Müsabaka adı', 'text'), fld('org', 'Organizasyon', 'text'), fld('branch', 'Branş', 'choice', opts('Futbol', 'Basketbol', 'Voleybol', 'Tenis', 'Formula 1', 'Diğer')),
     fld('where', 'Nerede izledim', 'choice', { options: [STADIUM, 'Evde / TV'], seg: true })] };
 /** Alan, başka bir alanın değerine göre görünür mü (showIf: eşitse, hideIf: eşitse gizle). */
-const fieldShown = (f, values) => (!f.showIf || (values || {})[f.showIf[0]] === f.showIf[1]) && (!f.hideIf || (values || {})[f.hideIf[0]] !== f.hideIf[1]);
+const fieldShown = (f, values) => (!f.showIf || (values || {})[f.showIf[0]] === f.showIf[1]) && (!f.hideIf || (values || {})[f.hideIf[0]] !== f.hideIf[1]) && itemIfOk(f, values);
+/** itemIf: [alan, öğe alanı, değer]: seçili arşiv öğesinin o alanı bu değer değilse gizle (manuel fırçada Başlık sorulmaz). Öğe seçilmemişse görünür. */
+function itemIfOk(f, values) {
+  if (!f.itemIf) return true;
+  const it = typeof Store !== 'undefined' && Store.get('items', (values || {})[f.itemIf[0]]);
+  return !it || ((it.values || {})[f.itemIf[1]] || '') === f.itemIf[2];
+}
 // Seyahat: özel araçta firma ve bilet (koltuk, numara) sorulmaz, mesafe sorulur.
 const OWN_CAR = 'Özel araç';
 const TRAVEL = { name: 'Seyahat', emoji: '✈️', color: '#0284c7', usesDuration: true, durationInput: true, defaultDur: 60, quick: [30, 60, 90, 120, 180, 240, 360, 480], usesCost: true, usesPlace: false, usesTicket: true, ticketAlways: true, ticketUnless: ['by', OWN_CAR], category: 'Seyahat',
@@ -239,7 +245,9 @@ function approxLabel(x) {
   return 'Tarih bilinmiyor';
 }
 const whenText = (a) => (a.approx ? approxLabel(a.approx) : F.shortDate(a.start));
-const BRUSH_FIELDS = () => [fld('brush', 'Fırça', 'item', { itemTypes: ['i_toothbrush'] }), fld('head', 'Başlık', 'item', { itemTypes: ['i_brushhead'] })];
+// Başlık yalnızca başlığı değişen (elektrikli) fırçada sorulur; manuel fırçanın başlığı olmaz.
+const HEAD_IF = ['brush', 'kind', 'Elektrikli'];
+const BRUSH_FIELDS = () => [fld('brush', 'Fırça', 'item', { itemTypes: ['i_toothbrush'] }), fld('head', 'Başlık', 'item', { itemTypes: ['i_brushhead'], itemIf: HEAD_IF })];
 const DEFAULT_TYPES = [
   // durationInput: bitiş saati sorulmaz; süre girilir, bitiş kendiliğinden hesaplanır.
   act({ id: 'sleep', name: 'Uyku', emoji: '😴', color: '#6366f1', atHome: true, durationInput: true, defaultDur: 480, quick: [360, 420, 450, 480, 510, 540], fields: [] }),
@@ -276,15 +284,16 @@ const DEFAULT_TYPES = [
   itm({ id: 'i_film', ...FILM_ITEM }),
   itm({ id: 'i_clothes', ...CLOTHES }),
   itm({ id: 'i_ps5', name: 'PS5 oyunu', emoji: '🕹️', color: '#1d4ed8', category: 'Eğlence', acquire: true, fields: GAME_FIELDS() }),
-  itm({ id: 'i_toothbrush', name: 'Diş fırçası', emoji: '🪥', color: '#0891b2', replaceDays: 180, fields: [fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text'), fld('kind', 'Tür', 'choice', opts('Manuel', 'Elektrikli'))] }),
+  // Manuel fırça 4 ayda bir değişir; elektriklide (başlığı değişen) gövde ömür boyu, başlık 6 ayda bir.
+  itm({ id: 'i_toothbrush', name: 'Diş fırçası', emoji: '🪥', color: '#0891b2', replaceDays: 120, replaceNever: ['kind', 'Elektrikli'], defaultVals: { kind: 'Manuel' }, fields: [fld('kind', 'Tür', 'choice', opts('Manuel', 'Elektrikli')), fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text')] }),
   itm({ id: 'i_brushhead', name: 'Fırça başlığı', emoji: '🔩', color: '#0e7490', replaceDays: 180, fields: [fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text')] }),
   itm({ id: 'i_pc', name: 'PC oyunu', emoji: '💻', color: '#334155', category: 'Eğlence', acquire: true, fields: GAME_FIELDS() }),
 ];
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.25';
-const SEED_VERSION = 33;
+const APP_VERSION = 'v0.26';
+const SEED_VERSION = 34;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -653,6 +662,17 @@ const Store = {
         if (t && t.atHome == null && def) this.save('types', { ...t, atHome: true, ...(def.homeIf ? { homeIf: def.homeIf } : {}) });
       }
     }
+    if (v < 34 && v > 0) {
+      // Diş fırçası: manuel 4 ay, elektriklinin gövdesi ömür boyu (başlık 6 ay); başlık sadece elektriklide sorulur.
+      const tb = this.get('types', 'i_toothbrush'), def = DEFAULT_TYPES.find((x) => x.id === 'i_toothbrush');
+      if (tb && !tb.replaceNever) {
+        const fl = [...(tb.fields || [])], k = fl.findIndex((f) => f.id === 'kind');
+        if (k > 0) fl.unshift(...fl.splice(k, 1));
+        this.save('types', { ...tb, replaceDays: tb.replaceDays === 180 ? 120 : tb.replaceDays, replaceNever: def.replaceNever, defaultVals: { ...def.defaultVals, ...(tb.defaultVals || {}) }, fields: fl });
+      }
+      const br = this.get('types', 'brush');
+      if (br && (br.fields || []).some((f) => f.id === 'head' && !f.itemIf)) this.save('types', { ...br, fields: br.fields.map((f) => (f.id === 'head' && !f.itemIf ? { ...f, itemIf: HEAD_IF } : f)) });
+    }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
 
@@ -822,7 +842,24 @@ const Q = {
   wornItems() {
     return Store.list('items').filter((it) => {
       const t = Store.get('types', it.typeId);
-      return t && t.replaceDays && it.status === 'active' && Q.itemAgeDays(it) >= t.replaceDays;
+      const d = Q.replaceDays(it);
+      return d && it.status === 'active' && Q.itemAgeDays(it) >= d;
+    });
+  },
+  /** Bu öğe kaç günde bir değişir (0: hiç; ör. elektrikli fırçanın gövdesi ömür boyu). */
+  replaceDays(it) {
+    const t = it && Store.get('types', it.typeId);
+    if (!t || !t.replaceDays) return 0;
+    if (t.replaceNever && (it.values || {})[t.replaceNever[0]] === t.replaceNever[1]) return 0;
+    return t.replaceDays;
+  },
+  /** Değiştirilmesi gereken gün (ms) ya da null. */
+  replaceDue(it) { const d = Q.replaceDays(it), s = Q.itemSince(it); return d && s ? s + d * 86400000 : null; },
+  /** Değiştirme günü yaklaşan (7 gün kala), henüz dolmamış öğeler. */
+  soonItems() {
+    return Store.list('items').filter((it) => {
+      const due = it.status === 'active' && Q.replaceDue(it);
+      return due && due > Date.now() && due - Date.now() <= 7 * 86400000 && Q.itemAgeDays(it) < Q.replaceDays(it);
     });
   },
   habitCount(habitId, d) { const day = Store.get('days', dayKey(d)); return (day && day.counts && day.counts[habitId]) || 0; },

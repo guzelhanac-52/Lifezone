@@ -145,7 +145,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   // 4) v32'den göç: ev rutinleri atHome alır.
   page = await open({ meta: [{ id: 'seed', v: 32 }], types: [{ id: 'sleep', name: 'Uyku', emoji: '😴', mode: 'activity', fields: [] }, { id: 'haircut', name: 'Tıraş', emoji: '💈', mode: 'activity', fields: [] }], activities: [] });
   r = await page.evaluate(() => [Store.get('types', 'sleep').atHome, JSON.stringify(Store.get('types', 'haircut').homeIf), Store.get('meta', 'seed').v]);
-  ok(r[0] === true && r[1] === '["where","Evde"]' && r[2] === 33, 'migration v33 ' + r);
+  ok(r[0] === true && r[1] === '["where","Evde"]' && r[2] >= 33, 'migration v33 ' + r);
   await page.click('.tab:has-text("Ayarlar")'); await page.click('text=Türler'); await page.waitForTimeout(300);
   await page.click('.row:has-text("Uyku")'); await page.waitForTimeout(300);
   ok(await page.isChecked('#t-home'), 'type editor home toggle');
