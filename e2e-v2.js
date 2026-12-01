@@ -1,4 +1,6 @@
 const { chromium } = require('playwright');
+// Başlangıç/bitiş: gün ve saat ayrı kutular (v0.29).
+const fillDT = async (pg, sel, v) => { await pg.fill(sel + '-d', v.slice(0, 10)); await pg.fill(sel + '-t', v.slice(11, 16)); };
 const fs = require('fs');
 (async () => {
   const W = __dirname + '/';
@@ -77,7 +79,7 @@ const fs = require('fs');
   await page.selectOption('#f-platform', 'Sinema');
   const fut = new Date(Date.now() + 3 * 86400000); fut.setHours(20, 30, 0, 0);
   const p = (n) => String(n).padStart(2, '0');
-  await page.fill('#act-start', `${fut.getFullYear()}-${p(fut.getMonth() + 1)}-${p(fut.getDate())}T20:30`);
+  await fillDT(page, '#act-start', `${fut.getFullYear()}-${p(fut.getMonth() + 1)}-${p(fut.getDate())}T20:30`);
   await page.fill('#act-amount', '250');
   await page.check('#act-ticket');
   await page.fill('#tk-seller', 'Paribu Cineverse');

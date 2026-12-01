@@ -159,6 +159,7 @@ function VisitEditor({ id, placeId, day, closeAll }) {
       cost: existing ? existing.cost || null : null, ticket: existing ? existing.ticket || null : null,
       approx: r.approx, createdAt: existing ? existing.createdAt || Date.now() : Date.now(),
     };
+    if (clashBlock(rec)) return;
     const nid = Store.save('activities', rec);
     Store.save('places', { ...place, lastUsed: Date.now() });
     try { const { p, y, m, y2, label, day: d, time } = w; localStorage.setItem('lifezone.visitWhen', JSON.stringify({ p, y, m, y2, label, day: d, time })); } catch (e) { /* yok say */ }

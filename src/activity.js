@@ -174,9 +174,11 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   const showPlace = (type.usesPlace || type.atHome) && (!type.placeIf || s.values[type.placeIf[0]] === type.placeIf[1]);
   const showTicket = type.usesTicket && (!type.ticketIf || s.values[type.ticketIf[0]] === type.ticketIf[1]) && (!type.ticketUnless || s.values[type.ticketUnless[0]] !== type.ticketUnless[1]);
   // Bitiş saati seçilirse süre ondan hesaplanır (başlangıçtan önceyse ertesi gün sayılır).
-  const setEndTime = (hm) => {
+  // Gün ayrıca seçilebildiği için: saat değişince bitişin kendi günü korunur (yoksa başlangıç günü).
+  const setEndTime = (hm, full) => {
     if (!/^\d\d:\d\d$/.test(hm)) return;
     setS((x) => {
+      if (full && x.hasEnd && x.end > x.start && dayKey(x.end) !== dayKey(x.start)) return { ...x, hasEnd: true, end: full };
       const d = new Date(x.start); const [h, m] = hm.split(':').map(Number); d.setHours(h, m, 0, 0);
       let e = d.getTime(); if (e <= x.start) e += 86400000;
       return { ...x, hasEnd: true, end: e };
@@ -199,6 +201,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
       ticket: showTicket && s.ticket ? { boughtAt: s.ticket.boughtAt || Date.now(), seller: (s.ticket.seller || '').trim(), seat: (s.ticket.seat || '').trim(), code: (s.ticket.code || '').trim() } : null,
       createdAt: existing ? existing.createdAt || Date.now() : Date.now(),
     };
+    if (clashBlock(rec)) return;
     Store.save('activities', rec);
     if (rec.cost && rec.cost.accountId) touchAccount(rec.cost.accountId);
     // Arşivden seçilen öğe "Sırada" ise artık "Devam ediyor" olur.
@@ -242,20 +245,20 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
 
     <div class="section-h">Zaman</div>
     <div class="group">
-      <div class="field"><label for="act-start">Başlangıç</label><div class="ctl">
-        <input class="in" id="act-start" type="datetime-local" value=${toLocalInput(s.start)} onInput=${(e) => setStart(fromLocalInput(e.target.value))} onChange=${(e) => setStart(fromLocalInput(e.target.value))} /></div></div>
+      <div class="field"><label for="act-start-d">Başlangıç</label><div class="ctl">
+        <${DateTimeInput} id="act-start" value=${s.start} onChange=${(t) => setStart(t)} /></div></div>
       ${type.usesDuration && type.durationInput && html`
         <div class="field"><label>Süre</label><div class="ctl"><${DurationInput} id="act-dur" sec=${!!type.durSec} value=${s.hasEnd && s.end > s.start ? (type.durSec ? Math.round((s.end - s.start) / 1000) / 60 : Math.round((s.end - s.start) / 60000)) : null}
           onChange=${(m) => up(m ? { hasEnd: true, end: s.start + Math.round(m * 60000) } : { hasEnd: false, end: null })} /></div></div>
         <div class="field"><div class="chips">${(type.quick || QUICK.map((q) => q[1])).map((m) => html`<button class=${'chip' + (s.hasEnd && s.end - s.start === m * 60000 ? ' on' : '')} onClick=${() => up({ hasEnd: true, end: s.start + m * 60000 })}>${F.dur(m)}</button>`)}</div></div>
-        <div class="field"><label for="act-endtime">Bitiş</label><div class="ctl">
-          ${s.hasEnd && s.end > s.start && dayKey(s.end) !== dayKey(s.start) && html`<span class="muted small" id="act-endtxt">ertesi gün</span>`}
-          <input class="in" id="act-endtime" type="time" style=${{ width: 'auto' }} value=${s.hasEnd && s.end > s.start ? F.time(s.end) : ''} onChange=${(e) => setEndTime(e.target.value)} /></div></div>`}
+        <div class="field"><label for="act-end-d">Bitiş</label><div class="ctl">
+          <${DateTimeInput} id="act-end" tId="act-endtime" value=${s.hasEnd && s.end ? s.end : null} onChange=${(t, k) => (k === 'time' ? setEndTime(F.time(t), t) : setS((x) => ({ ...x, hasEnd: true, end: t })))} /></div></div>
+        ${s.hasEnd && s.end <= s.start && html`<p class="note expense" id="act-endwarn">Bitiş, başlangıçtan önce olamaz.</p>`}`}
       ${type.usesDuration && !type.durationInput && html`
         <div class="field"><label for="act-hasend">Bitiş saati</label><div class="ctl">
           <input id="act-hasend" type="checkbox" checked=${s.hasEnd} onChange=${(e) => up({ hasEnd: e.target.checked, end: s.end || s.start + 3600000 })} /></div></div>
-        ${s.hasEnd && html`<div class="field"><label for="act-end">Bitiş</label><div class="ctl">
-          <input class="in" id="act-end" type="datetime-local" value=${toLocalInput(s.end || s.start)} onInput=${(e) => up({ end: fromLocalInput(e.target.value) })} onChange=${(e) => up({ end: fromLocalInput(e.target.value) })} /></div></div>`}
+        ${s.hasEnd && html`<div class="field"><label for="act-end-d">Bitiş</label><div class="ctl">
+          <${DateTimeInput} id="act-end" value=${s.end || s.start} onChange=${(t) => up({ end: t })} /></div></div>`}
         ${s.hasEnd && s.end > s.start && html`<div class="field"><span class="lbl">Süre</span><div class="ctl num">${F.dur((s.end - s.start) / 60000)}</div></div>`}
         <div class="field"><div class="chips">${QUICK.map(([l, m]) => html`<button class="chip" onClick=${() => up({ hasEnd: true, end: s.start + m * 60000 })}>${l}</button>`)}</div></div>`}
     </div>
@@ -319,6 +322,15 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
 /** Hazır listeli metin alanı: dokununca liste açılır, yazdıkça süzülür ("or" → Oral-B), listede olmayan da yazılabilir.
  *  Liste: alanın hazır önerileri + bu türde daha önce yazılanlar. */
 function suggestNorm(x) { return String(x || '').toLocaleLowerCase(TR).replace(/[^\p{L}\p{N}]/gu, ''); }
+/** Farklı mekânda aynı saatte kayıt varsa kaydı durdurur ve hangisiyle çakıştığını söyler. */
+function clashBlock(rec) {
+  const c = Q.placeClash(rec);
+  if (!c) return false;
+  const p = Store.get('places', actPlaceId(c));
+  askConfirm(`Bu saatte ${p ? '“' + p.name + '” mekânında' : 'başka bir mekânda'} “${Q.title(c)}” kaydın var (${F.time(c.start)}${c.end ? '–' + F.time(c.end) : ''}). Aynı anda iki yerde olunamaz; saati ya da mekânı düzelt. Kaydedilmedi.`, 'Çakışan kaydı aç', () => Nav.push(ActivityDetail, { id: c.id }));
+  return true;
+}
+
 function FieldInput({ f, value, onChange, typeId }) {
   const id = 'f-' + f.id;
   const [open, setOpen] = useState(false);

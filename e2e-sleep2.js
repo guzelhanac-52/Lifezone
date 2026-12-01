@@ -1,4 +1,6 @@
 const { chromium } = require('playwright'); const fs = require('fs');
+// Başlangıç/bitiş: gün ve saat ayrı kutular (v0.29).
+const fillDT = async (pg, sel, v) => { await pg.fill(sel + '-d', v.slice(0, 10)); await pg.fill(sel + '-t', v.slice(11, 16)); };
 (async () => {
   const W = __dirname + '/', S = '/tmp/claude-0/sh/';
   const body = fs.readFileSync(W + 'dist/lifezone.html', 'utf8');
@@ -27,14 +29,14 @@ const { chromium } = require('playwright'); const fs = require('fs');
   console.log('migrated sleep:', t.durationInput, t.fields.length);
   await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Uyku")'); await page.waitForTimeout(200);
   const d = new Date(); const p = (n) => String(n).padStart(2, '0');
-  await page.fill('#act-start', `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T00:30`);
+  await fillDT(page, '#act-start', `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T00:30`);
   await page.selectOption('#act-dur-h', '7'); await page.selectOption('#act-dur-m', '15');
   console.log('end shown:', await page.inputValue('#act-endtime'));
   await page.screenshot({ path: S + 'z1-form.png' });
   await page.click('.chip:has-text("8 sa")'); console.log('after chip:', await page.inputValue('#act-endtime'));
-  await page.fill('#act-start', `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T23:45`);
+  await fillDT(page, '#act-start', `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T23:45`);
   console.log('after start change:', await page.inputValue('#act-endtime'));
-  await page.fill('#act-start', `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T00:30`);
+  await fillDT(page, '#act-start', `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T00:30`);
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(200);
   await page.screenshot({ path: S + 'z2-timeline.png' });
   await page.click('.tab:has-text("Arşiv")'); await page.click('.chips.sections .chip:has-text("Uyku")'); await page.waitForTimeout(300);

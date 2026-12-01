@@ -32,7 +32,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
       await page.screenshot({ path: (process.env.SHOTS || '/tmp/shots/') + 'tl-scroll.png' });
       await page.click('button[aria-label="Önceki gün"]'); await page.waitForTimeout(200);
       await page.click('text=gününe ekle'); await page.click('.tcell:has-text("Duş")'); await page.waitForTimeout(200);
-      console.log('start field', await page.inputValue('#act-start'));
+      console.log('start field', (await page.inputValue('#act-start-d')) + 'T' + (await page.inputValue('#act-start-t')));
       await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(200);
       await page.screenshot({ path: (process.env.SHOTS || '/tmp/shots/') + 'tl-yesterday.png' });
       await page.click('button[aria-label="Ara"]'); await page.fill('#feed-q', 'latte'); await page.waitForTimeout(200);

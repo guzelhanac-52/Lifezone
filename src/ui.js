@@ -61,6 +61,18 @@ function NumInput({ value, onChange, placeholder = '0', id }) {
     onInput=${(e) => { setText(e.target.value); onChange(parseNum(e.target.value)); }} />`;
 }
 
+/** Gün ve saat ayrı ayrı seçilir (iPhone'da gün takvimi ve saat çarkı ayrı açılır). Kimlikler: id-d (gün), id-t (saat; tId verilirse o). */
+function DateTimeInput({ id, tId, value, onChange }) {
+  const p = (n) => String(n).padStart(2, '0'), x = value ? new Date(value) : null;
+  const dv = x ? `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}` : '', tv = x ? `${p(x.getHours())}:${p(x.getMinutes())}` : '';
+  const setDay = (d) => { if (!/^\d{4}-\d\d-\d\d$/.test(d)) return; const n = new Date(d + 'T' + (tv || '12:00') + ':00'); if (x) n.setSeconds(x.getSeconds(), 0); onChange(n.getTime(), 'day'); };
+  const setTime = (t) => { if (!/^\d\d:\d\d$/.test(t)) return; const n = new Date((dv || dayKey(new Date())) + 'T' + t + ':00'); onChange(n.getTime(), 'time'); };
+  return html`<span class="dt" style=${{ display: 'flex', gap: '6px', alignItems: 'center', justifyContent: 'flex-end' }}>
+    <input class="in" id=${id + '-d'} type="date" aria-label="Gün" style=${{ width: 'auto' }} value=${dv} onInput=${(e) => setDay(e.target.value)} onChange=${(e) => setDay(e.target.value)} />
+    <input class="in" id=${tId || id + '-t'} type="time" aria-label="Saat" style=${{ width: 'auto' }} value=${tv} onInput=${(e) => setTime(e.target.value)} onChange=${(e) => setTime(e.target.value)} />
+  </span>`;
+}
+
 function DurationInput({ value, onChange, id, sec = false }) {
   if (sec) {
     // Kısa süreler (diş fırçalama): dakika + saniye.

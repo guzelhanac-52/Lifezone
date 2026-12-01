@@ -1,4 +1,6 @@
 const { chromium } = require('playwright'); const fs = require('fs');
+// Başlangıç/bitiş: gün ve saat ayrı kutular (v0.29).
+const fillDT = async (pg, sel, v) => { await pg.fill(sel + '-d', v.slice(0, 10)); await pg.fill(sel + '-t', v.slice(11, 16)); };
 (async () => {
   const W = __dirname + '/', S = (process.env.SHOTS || '/tmp/shots/');
   const body = fs.readFileSync(W + 'dist/lifezone.html', 'utf8');
@@ -31,7 +33,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   console.log('types:', await page.evaluate(() => JSON.parse(localStorage.getItem('lifezone.local.v1')).types.map((x) => x.id + ':' + x.order).join(',')));
   await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Diş fırçalama")'); await page.waitForTimeout(200);
   const d = new Date(); d.setMinutes(d.getMinutes() - 30); const p = (n) => String(n).padStart(2, '0');
-  await page.fill('#act-start', `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`);
+  await fillDT(page, '#act-start', `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`);
   const e = new Date(d.getTime() + 3 * 60e3);
   await page.fill('#act-endtime', `${p(e.getHours())}:${p(e.getMinutes())}`); await page.dispatchEvent('#act-endtime', 'change');
   console.log('dur after end set:', await page.inputValue('#act-dur-m'), 'm', await page.inputValue('#act-dur-s'), 's', '| no hour select:', await page.locator('#act-dur-h').count() === 0);

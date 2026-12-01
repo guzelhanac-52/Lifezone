@@ -1,4 +1,6 @@
 const { chromium } = require('playwright'); const fs = require('fs');
+// Başlangıç/bitiş: gün ve saat ayrı kutular (v0.29).
+const fillDT = async (pg, sel, v) => { await pg.fill(sel + '-d', v.slice(0, 10)); await pg.fill(sel + '-t', v.slice(11, 16)); };
 (async () => {
   const W = __dirname + '/', S = (process.env.SHOTS || '/tmp/shots/');
   const body = fs.readFileSync(W + 'dist/lifezone.html', 'utf8');
@@ -20,7 +22,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Tiyatro")'); await page.waitForTimeout(200);
   console.log('ticket shown:', await page.locator('#tk-seller').count(), '| checkbox', await page.locator('#act-ticket').count(), '| dur', await page.inputValue('#act-dur-h'));
   await page.fill('#f-name', 'Hamlet'); await page.selectOption('#f-genre', 'Trajedi');
-  await page.fill('#act-start', '2026-11-20T20:30'); await page.fill('#act-amount', '450'); await page.fill('#tk-seller', 'Biletix'); await page.fill('#tk-date', '2026-11-01T10:00');
+  await fillDT(page, '#act-start', '2026-11-20T20:30'); await page.fill('#act-amount', '450'); await page.fill('#tk-seller', 'Biletix'); await page.fill('#tk-date', '2026-11-01T10:00');
   await page.screenshot({ path: S + 'th1.png', fullPage: true });
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(300);
   const a = (await db()).activities.find((x) => x.values && x.values.name === 'Hamlet');
