@@ -3,8 +3,8 @@
 const TM_TABS = [['day', 'Gün', 'cal'], ['places', 'Yerler', 'pin'], ['cities', 'Şehirler', 'city'], ['world', 'Dünya', 'globe'], ['heat', 'Yoğunluk', 'heat']];
 const HEAT_RANGES = [['all', 'Tüm zamanlar'], ['year', 'Son 1 yıl'], ['month', 'Son 30 gün']];
 
-/** Yoğunluk (ısı) haritası noktaları: ziyaret edilen mekânlar (ziyaret sayısı kadar ağırlık) ve
-   kayıtlı/otomatik rotalar boyunca geçilen yerler (daha hafif). */
+/** Yoğunluk (ısı) haritası noktaları: ziyaret edilen mekânlar (ziyaret sayısı kadar ağırlık) ve ulaşımın nereden/nereye
+   yerleri. Rota boyunca geçilen yollar v0.32'den beri eklenmez (Ahmet: "yollar olmasın"). */
 function heatPoints(range) {
   const since = range === 'year' ? Date.now() - 365 * 864e5 : range === 'month' ? Date.now() - 30 * 864e5 : 0, now = Date.now();
   const pts = [];
@@ -13,12 +13,8 @@ function heatPoints(range) {
     const t = Store.get('types', a.typeId);
     if (t && t.transport) {
       const v = a.values || {}, f = Store.get('places', v.from), to = Store.get('places', v.to);
+      // Sadece gidilen yerler; yollar ısınmaz (Ahmet, v0.32: "yollar olmasın" — içinden geçilen yol, zaman geçirilen yer değil).
       if (hasLoc(f)) pts.push([f.lat, f.lon, 1]); if (hasLoc(to)) pts.push([to.lat, to.lon, 1]);
-      if (hasLoc(f) && hasLoc(to) && routeFits(a.route, v)) {
-        // Rota boyunca ~150 m'de bir hafif nokta.
-        const line = decodeLine(a.route.line); let acc = 0;
-        for (let i = 1; i < line.length; i++) { acc += distKm({ lat: line[i - 1][0], lon: line[i - 1][1] }, { lat: line[i][0], lon: line[i][1] }); if (acc >= 0.15) { pts.push([line[i][0], line[i][1], 0.25]); acc = 0; } }
-      }
       continue;
     }
     const p = Store.get('places', a.placeId);

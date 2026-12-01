@@ -36,6 +36,15 @@ const { chromium } = require('playwright'); const fs = require('fs');
   ok(+(await page.textContent('#heat-n')) === new Set(activities.map((a) => a.placeId)).size, 'Yoğunluk paneli: yer sayısı ' + await page.textContent('#heat-n'));
   await page.click('.chip:has-text("Son 30 gün")'); await page.waitForTimeout(500);
   ok(await page.locator('canvas.lz-heat').count() === 1, 'dönem değişince katman yenilendi');
+  // v0.32: yollar ısınmaz; sadece nereden/nereye yerleri.
+  const hp = await page.evaluate(() => {
+    const ps = Store.list('places').filter(hasLoc).slice(0, 2);
+    const line = [[ps[0].lat, ps[0].lon], [(ps[0].lat + ps[1].lat) / 2 + 0.01, (ps[0].lon + ps[1].lon) / 2], [ps[1].lat, ps[1].lon]];
+    const v = { from: ps[0].id, to: ps[1].id, by: 'Araba' };
+    Store.save('activities', { typeId: 'transport', start: Date.now() - 3600e3, end: Date.now() - 3000e3, values: v, route: { mode: routeModeOf('Araba'), ends: [ps[0].id, ps[1].id], via: [], line: encodeLine(line), km: 5 } });
+    return heatPoints('all').filter((p) => p[2] < 1).length;
+  });
+  ok(hp === 0, 'rota boyunca nokta yok (yollar ısınmaz): ' + hp);
   await page.screenshot({ path: S + 'ht3-panel.png' });
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();
 })();
