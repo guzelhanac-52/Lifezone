@@ -121,7 +121,7 @@ function StatsScreen({ section = 'acts', asTab = false }) {
     ['book', '📚 Kitap', acts.some((a) => a.typeId === 'book') || Store.list('items').some((i) => i.typeId === 'i_book')],
     ['series', '📺 Dizi', acts.some((a) => a.typeId === 'series_watch') || Store.list('items').some((i) => i.typeId === 'i_series')],
     ['football', '⚽ Futbol', acts.some((a) => a.typeId === 'football')],
-    ['intimacy', '❤️ Cinsel', acts.some((a) => a.typeId === 'intimacy')],
+    ['intimacy', '❤️ Cinsel', acts.some((a) => a.typeId === 'intimacy') || Store.list('cycles').length > 0],
     ['wardrobe', '👕 Gardırop', Store.list('items').some((i) => i.typeId === 'i_clothes')],
     ['health', '🩺 Sağlık', acts.some((a) => a.typeId === 'measure')],
     ['brush', '🪥 Diş', acts.some((a) => a.typeId === 'brush') || Store.list('items').some((i) => i.typeId === 'i_toothbrush' || i.typeId === 'i_brushhead')],
@@ -579,7 +579,7 @@ const HaircutStats = () => html`<${RhythmStats} typeId="haircut" />`;
 const FootballStats = () => html`<${RhythmStats} typeId="football" />`;
 const BookStats = () => html`<${BookLibrary} /><${RhythmStats} typeId="book" />`;
 const SeriesStats = () => html`<${SeriesLibrary} /><${RhythmStats} typeId="series_watch" />`;
-const IntimacyStats = () => html`<${RhythmStats} typeId="intimacy" />`;
+const IntimacyStats = () => html`<${CycleEntry} /><${RhythmStats} typeId="intimacy" />`;
 
 /** Süreli, ara sıra yapılan türler (duş, cinsel aktivite): ortalama süre, kaç günde bir, aylık grafik. */
 function RhythmStats({ typeId }) {
@@ -663,7 +663,11 @@ function RhythmStats({ typeId }) {
       <${Tile} k="Bu ay" v=${all.filter((a) => a.start >= ms.getTime() && a.start < me.getTime()).length + ' kez'} />
       <${Tile} k=${String(yr)} v=${all.filter((a) => a.start >= y0 && a.start < y1).length + ' kez'} />
       <${Tile} k=${'Korunmalı · ' + yr} v=${protPct(all.filter((a) => a.start >= y0 && a.start < y1))} />
-    </div>`}
+    </div>
+    ${all.some((a) => a.values && a.values.pregRisk) && html`<div class="tiles two" id="risk-tiles" style=${{ marginTop: '8px' }}>
+      <${Tile} k=${'Riskli günde · ' + yr} v=${all.filter((a) => a.start >= y0 && a.start < y1 && a.values && (a.values.pregRisk === 'Çok yüksek' || a.values.pregRisk === 'Yüksek')).length + ' kez'} />
+      <${Tile} k=${'Riskli günde korunmasız · ' + yr} v=${all.filter((a) => a.start >= y0 && a.start < y1 && a.values && (a.values.pregRisk === 'Çok yüksek' || a.values.pregRisk === 'Yüksek') && a.values.protection === 'Yok').length + ' kez'} />
+    </div>`}`}
     <${DayChart} days=${days} title=${F.monthTitle(ms) + ' · ' + L.chart} yMin=${L.yMin || 20} step=${L.step || 5} scale=${L.scale || 1} target=${null} fmt=${F.dur} cls=${L.cls} />
     <p class="note">${monthDays ? L.month(monthDays, F.dur(mSum)) : L.none}</p>
     ${byPart.some((x) => x.value) && html`<div class="section-h">Günün hangi saatinde? <span class="right muted">${yr}</span></div>

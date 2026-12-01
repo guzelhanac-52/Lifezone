@@ -255,6 +255,8 @@ const HEAD_IF = ['brush', 'kind', 'Elektrikli'];
 /** Diş fırçası markası alanında hazır liste (Ahmet'in seçtikleri); başkası da yazılabilir. */
 const BRUSH_BRANDS = ['Oral-B', 'Colgate', 'Signal', 'Ipana', 'Parodontax'];
 const BRUSH_FIELDS = () => [fld('brush', 'Fırça', 'item', { itemTypes: ['i_toothbrush'] }), fld('head', 'Başlık', 'item', { itemTypes: ['i_brushhead'], itemIf: HEAD_IF })];
+// Cinsel aktivitede gebelik riski: eşin adet döngüsüne göre kendiliğinden dolar (src/cycle.js), elle değiştirilebilir.
+const PREG_RISK_FIELD = () => fld('pregRisk', 'Gebelik riski', 'choice', opts('Çok yüksek', 'Yüksek', 'Orta', 'Düşük', 'Çok düşük', 'Yok'));
 const DEFAULT_TYPES = [
   // durationInput: bitiş saati sorulmaz; süre girilir, bitiş kendiliğinden hesaplanır.
   act({ id: 'sleep', name: 'Uyku', emoji: '😴', color: '#6366f1', atHome: true, durationInput: true, defaultDur: 480, quick: [360, 420, 450, 480, 510, 540], fields: [] }),
@@ -262,7 +264,7 @@ const DEFAULT_TYPES = [
   // Fırça ve başlık arşivden seçilir; bir sonraki kayıtta otomatik gelir.
   act({ id: 'brush', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', atHome: true, durationInput: true, durSec: true, plainTitle: true, defaultDur: 2, quick: [1, 2, 3, 4, 5], fields: BRUSH_FIELDS() }),
   act({ id: 'haircut', ...HAIRCUT, category: 'Kişisel bakım', atHome: true, homeIf: ['where', 'Evde'] }),
-  act({ id: 'intimacy', name: 'Cinsel aktivite', emoji: '❤️', color: '#db2777', durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60], fields: [fld('protection', 'Korunma', 'choice', opts('Var', 'Yok'))] }),
+  act({ id: 'intimacy', name: 'Cinsel aktivite', emoji: '❤️', color: '#db2777', durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60], fields: [fld('protection', 'Korunma', 'choice', opts('Var', 'Yok')), PREG_RISK_FIELD()] }),
   act({ id: 'football', ...FOOTBALL, category: 'Spor' }),
   act({ id: 'gym', name: 'Spor salonu', emoji: '🏋️', color: '#ea580c', archived: true, usesCost: true, usesPlace: true, category: 'Spor', fields: [fld('area', 'Bölge', 'choice', opts('Üst vücut', 'Alt vücut', 'Tüm vücut', 'Kardiyo'))] }),
   act({ id: 'book', ...BOOK_READ, fields: [fld('book', 'Kitap', 'item', { itemTypes: ['i_book'] }), fld('pages', 'Okunan sayfa', 'number', { unit: 'sayfa' })] }),
@@ -299,8 +301,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.32';
-const SEED_VERSION = 37;
+const APP_VERSION = 'v0.33';
+const SEED_VERSION = 38;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -316,7 +318,7 @@ const EMOJIS = ['⭐', '😴', '🛏️', '📚', '📖', '⚽', '🏀', '🎾',
 // ---------- Veri deposu ----------
 // Bulutta (claude db) her koleksiyon kişinin gizli alanında: data/users/<id>/lifezone/<koleksiyon>/<belge>.
 // Bulut yoksa (önizleme vb.) tarayıcı belleğine yazar.
-const COLLECTIONS = ['types', 'activities', 'places', 'money', 'habits', 'days', 'items', 'meta', 'cats', 'accounts'];
+const COLLECTIONS = ['types', 'activities', 'places', 'money', 'habits', 'days', 'items', 'meta', 'cats', 'accounts', 'cycles'];
 const LOCAL_KEY = 'lifezone.local.v1';
 const Store = {
   mode: 'loading', // loading | cloud | local
@@ -704,6 +706,11 @@ const Store = {
         for (const a of this.list('activities')) if (a.typeId === 'haircut' && a.values && a.values.what === 'Sakal' && a.cost && !a.cost.income && (!a.cost.catId || a.cost.catId === kb))
           this.save('activities', { ...a, cost: { ...a.cost, catId: nid, category: M.path(nid) } });
       }
+    }
+    if (v < 38 && v > 0) {
+      // Cinsel aktivite: Gebelik riski alanı (eşin adet döngüsünden otomatik).
+      const it = this.get('types', 'intimacy');
+      if (it && !(it.fields || []).some((f) => f.id === 'pregRisk')) this.save('types', { ...it, fields: [...(it.fields || []), PREG_RISK_FIELD()] });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
