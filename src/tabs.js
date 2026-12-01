@@ -81,6 +81,39 @@ function placeBlocks(acts) {
   return out;
 }
 
+/** Mekân kutusuna dokununca: o mekâna geliş ve oradan ayrılış saati (evden kaçta çıktım gibi).
+   "Ziyaret" kaydı olarak saklanır (kutuda zaten varsa o güncellenir); sonraki mekâna kadarki boşluk otomatik yol olur. */
+function StayEditor({ block }) {
+  const p = block.place;
+  const stay = block.acts.find((a) => (Store.get('types', a.typeId) || {}).visit && !a.approx);
+  const [s, setS] = useState(block.start), [e, setE] = useState(block.end > block.start ? block.end : null);
+  const [err, setErr] = useState('');
+  const others = block.acts.filter((a) => a !== stay);
+  function save() {
+    if (!e || e <= s) { setErr('Ayrılış saati, geliş saatinden sonra olmalı.'); return; }
+    setErr('');
+    const rec = stay ? { ...stay, start: s, end: e } : { typeId: 'visit', title: '', start: s, end: e, values: {}, note: '', placeId: p.id, cost: null, ticket: null, approx: null, createdAt: Date.now() };
+    if (clashBlock(rec)) return;
+    Store.save('activities', rec);
+    toast('Kaydedildi'); Nav.pop();
+  }
+  return html`<${Sheet} title=${(placeEmoji(p) || '📍') + ' ' + p.name} right=${html`<button class="linkbtn" onClick=${save}>Kaydet</button>`}>
+    <div class="section-h">Bu mekânda</div>
+    <div class="group">
+      <div class="field"><label for="stay-start-d">Geliş</label><div class="ctl"><${DateTimeInput} id="stay-start" value=${s} onChange=${(t) => setS(t)} /></div></div>
+      <div class="field"><label for="stay-end-d">Ayrılış</label><div class="ctl"><${DateTimeInput} id="stay-end" value=${e} onChange=${(t) => setE(t)} /></div></div>
+    </div>
+    ${err && html`<p class="note expense" id="stay-err">${err}</p>`}
+    <p class="note">Örneğin evden kaçta çıktığını yaz. Bir sonraki mekâna kadar kalan süre yol olarak gösterilir (otomatik km + süre).</p>
+    ${others.length > 0 && html`<div class="section-h">Burada yapılanlar</div>
+      <div class="group">${others.map((a) => { const t = Store.get('types', a.typeId) || {}; return html`<button class="row tap" onClick=${() => Nav.push(ActivityDetail, { id: a.id })}>
+        <${Badge} emoji=${t.emoji || '⭐'} color=${t.color} size="sm" /><div class="main"><div class="title">${Q.title(a)}</div><div class="sub num">${F.time(a.start)}${a.end && a.end > a.start ? '–' + F.time(a.end) : ''}</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`; })}</div>`}
+    <div style=${{ marginTop: '20px' }}><button class="btn primary block" id="stay-save" onClick=${save}>Kaydet</button></div>
+    <div style=${{ marginTop: '10px' }}><button class="btn block" id="stay-place" onClick=${() => Nav.push(PlaceSummary, { id: p.id })}>Mekân bilgileri</button></div>
+    ${stay && html`<div style=${{ marginTop: '10px' }}><button class="btn block" onClick=${() => Nav.push(ActivityDetail, { id: stay.id })}>Ziyaret kaydını aç</button></div>`}
+  <//>`;
+}
+
 function PlaceDay({ acts, day }) {
   return html`<div class="tl">${placeBlocks(acts).map((b) => {
     if (b.kind === 'act' && !fromToType(b.a)) return html`<div class="tl-place noplace" style=${{ '--c': '#6b7280' }}>
@@ -97,7 +130,7 @@ function PlaceDay({ acts, day }) {
     const pe = placeEmoji(p) || t0.emoji || '📍';
     const cost = b.acts.reduce((s, a) => s + (a.cost && !a.cost.income ? a.cost.amount : 0), 0);
     const note = visits.map((a) => a.note).filter(Boolean).join(' · ');
-    const open = () => (visits.length === 1 && !rest.length ? Nav.push(ActivityDetail, { id: visits[0].id }) : Nav.push(PlaceSummary, { id: p.id }));
+    const open = () => Nav.push(StayEditor, { block: b });
     return html`<div class="tl-place" style=${{ '--c': '#c2413a' }}>
       <button class="tl-phead" onClick=${open}>
         <span class="tl-time num">${tlTime(b.start, b.end, day)}${b.end > b.start && dayKey(b.end) <= day ? html`<small class="tl-to">${F.time(b.end)}</small>` : ''}</span>
@@ -187,7 +220,7 @@ function DayGrid({ acts, day }) {
           const p = b.place, visits = b.acts.filter((a) => (Store.get('types', a.typeId) || {}).visit), rest = b.acts.filter((a) => !visits.includes(a));
           const cost = b.acts.reduce((t, a) => t + (a.cost && !a.cost.income ? a.cost.amount : 0), 0);
           const note = visits.map((a) => a.note).filter(Boolean).join(' · ');
-          const open = () => (visits.length === 1 && !rest.length ? Nav.push(ActivityDetail, { id: visits[0].id }) : Nav.push(PlaceSummary, { id: p.id }));
+          const open = () => Nav.push(StayEditor, { block: b });
           return html`<div class=${'dg-b place' + (x.h < 46 ? ' short' : '')} style=${{ ...st, '--c': `hsl(${hashHue(p.name)} 52% 40%)` }} onClick=${open}>
             <div class="dg-t"><b>${placeEmoji(p) || '📍'} ${p.name}</b><span class="num">${range(x)}</span>${cost ? html`<span class="num"> · ${F.money(cost)}</span>` : ''}</div>
             <div class="dg-acts">${rest.map((a) => { const t = Store.get('types', a.typeId) || {}; return html`<button class="dg-a" onClick=${(e) => { e.stopPropagation(); Nav.push(ActivityDetail, { id: a.id }); }}><span class="num">${F.time(a.start)}</span> ${t.emoji || '⭐'} ${Q.title(a)}</button>`; })}
