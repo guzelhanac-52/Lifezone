@@ -129,7 +129,8 @@ const { chromium } = require('playwright'); const fs = require('fs');
   r = await page.evaluate(() => Store.list('activities').find((a) => a.typeId === 'sleep').placeId);
   ok(r === 'ph', 'sleep saved at home');
   await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("tıraş")'); await page.waitForTimeout(300);
-  await page.click('.seg button:has-text("Evde")'); await page.waitForTimeout(100);
+  // v0.30: Sakal tıraşı Evde seçili açılır (yeniden dokunmak seçimi kaldırır, o yüzden dokunulmaz).
+  ok(await page.locator('.seg button.on:has-text("Evde")').count() === 1, 'haircut opens with Evde');
   ok((await page.locator('#act-place').textContent()).includes('Evim'), 'haircut Evde: home');
   await page.click('.seg button:has-text("Berberde")'); await page.waitForTimeout(100);
   ok(!(await page.locator('#act-place').textContent()).includes('Evim'), 'haircut Berberde: not home');

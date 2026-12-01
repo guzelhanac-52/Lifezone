@@ -14,7 +14,7 @@ const DEFAULT_CATS = {
     ['Seyahat', '✈️', ['Uçak Bileti', 'Otobüs Bileti', 'Tren Bileti', 'Taksi Ücreti', 'Ankara Kart Dolum']],
     // Hazır aktivite türlerinin ihtiyaç duyduğu ek ana kategoriler (silinebilir).
     ['Spor', '⚽', []],
-    ['Kişisel Bakım', '💈', []],
+    ['Kişisel Bakım', '💈', ['Sakal Tıraşı']],
     ['Sağlık', '🏥', []],
     ['Eğitim', '🎓', ['Kitap']],
     ['Kitap ve Oyun', '📚', ['PS5 Oyunu', 'PC Oyunu']],

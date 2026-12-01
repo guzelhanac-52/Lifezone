@@ -139,7 +139,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     if (type && type.atHome && !src && !base.placeId && (!type.homeIf || base.values[type.homeIf[0]] === type.homeIf[1])) base.placeId = homeId();
     // Tiyatro: satın alma yeri ve tarihi her zaman sorulur; tarih, gösteri geçmişteyse gösteri günü.
     if (type && type.ticketAlways && !base.ticket) base.ticket = { boughtAt: Math.min(Date.now(), base.start), seller: '', seat: '', code: '' };
-    if (!base.cost && type && type.usesCost) base.cost = { amount: null, income: false, catId: M.typeCat(type), accountId: lastAccount() };
+    // Seçime bağlı gider kategorisi (tıraşta Sakal → Sakal Tıraşı) baştan doğru gelir.
+    if (!base.cost && type && type.usesCost) base.cost = { amount: null, income: false, catId: (type.catBy && M.byPath(false, type.catBy[1][base.values[type.catBy[0]]])) || M.typeCat(type), accountId: lastAccount() };
     if (base.cost && !base.cost.catId) base.cost.catId = M.resolve(base.cost, !!base.cost.income);
     return base;
   });

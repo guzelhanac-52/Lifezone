@@ -114,8 +114,10 @@ const GAME_FIELDS = () => [fld('genre', 'Tür', 'text'), fld('dev', 'Geliştiric
 const act = (o) => ({ mode: 'activity', usesDuration: true, usesCost: false, usesPlace: false, usesTicket: false, category: '', fields: [], ...o });
 const itm = (o) => ({ mode: 'item', usesCost: true, usesDuration: false, usesPlace: false, usesTicket: false, category: 'Alışveriş', fields: [], ...o });
 // Tıraş: evde/berberde. Ücret Para sekmesine gider (boş bırakılırsa yazılmaz); yer, aynı seçimle son gidilen yerden gelir (ileride haritaya bağlanacak).
+// Ücret yalnız berberde; gider Kişisel Bakım, sakalda alt kategori Sakal Tıraşı.
+const HAIRCUT_COST = { costIf: ['where', 'Berberde'], catBy: ['what', { Sakal: ['Kişisel Bakım', 'Sakal Tıraşı'] }, ['Kişisel Bakım']] };
 const HAIRCUT = { name: 'Saç / sakal tıraşı', emoji: '💈', color: '#0d9488', usesDuration: true, durationInput: true, defaultDur: 20, quick: [5, 10, 15, 20, 30, 45, 60],
-  usesCost: true, usesPlace: true, placeBy: 'where', titleBy: 'what', titleSuffix: ' tıraşı',
+  usesCost: true, usesPlace: true, placeBy: 'where', titleBy: 'what', titleSuffix: ' tıraşı', ...HAIRCUT_COST,
   fields: [fld('where', 'Nerede', 'choice', { options: ['Evde', 'Berberde'], seg: true }), fld('what', 'Ne yapıldı', 'choice', { options: ['Saç', 'Sakal', 'Saç + sakal'], seg: true }), fld('happy', 'Memnuniyet', 'rating')] };
 // Gazete: ad = başlık; tarih gazetenin günü; ücret ve satın alma yeri "Satın alma" bölümünde.
 const NEWSPAPER = { name: 'Gazete', emoji: '🗞️', color: '#475569', instant: true, defaultStatus: 'done', fields: [fld('pubDate', 'Tarih', 'date'), fld('genre', 'Tür', 'choice', opts('Günlük', 'Haftalık', 'Spor', 'Ekonomi', 'Diğer'))] };
@@ -214,7 +216,7 @@ const FOOD = { name: 'Yemek', emoji: '🍽️', color: '#b45309', usesDuration: 
   fields: [fld('meal', 'Öğün', 'choice', { options: ['Kahvaltı', 'Öğle yemeği', 'Akşam yemeği', 'Ara öğün'], seg: true }), fld('ate', 'Ne yedim', 'text'), fld('rating', 'Puan', 'rating')] };
 // + ekranındaki sıra (Ahmet'in listesi). [tür, {ad, emoji, hazır değerler, süre}] — aynı tür birden çok düğme olabilir.
 const ADD_ORDER = [['sleep'], ['brush'], ['shower'],
-  ['haircut', { label: 'Sakal tıraşı', emoji: '🪒', init: { what: 'Sakal' }, dur: 5 }], ['haircut', { label: 'Saç tıraşı', emoji: '💈', init: { what: 'Saç' }, dur: 30 }],
+  ['haircut', { label: 'Sakal tıraşı', emoji: '🪒', init: { what: 'Sakal', where: 'Evde' }, dur: 5 }], ['haircut', { label: 'Saç tıraşı', emoji: '💈', init: { what: 'Saç' }, dur: 30 }],
   ['intimacy'], ['football'], ['series_watch'], ['film'], ['theatre'], ['concert'], ['match'], ['travel'], ['visit'], ['hospital'], ['education'], ['exam'],
   ['food', { label: 'Kahvaltı', emoji: '🍳', init: { meal: 'Kahvaltı' } }], ['food', { label: 'Öğle yemeği', emoji: '🥗', init: { meal: 'Öğle yemeği' } }], ['food', { label: 'Akşam yemeği', emoji: '🍽️', init: { meal: 'Akşam yemeği' } }],
   ['shopping']];
@@ -297,8 +299,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.29';
-const SEED_VERSION = 36;
+const APP_VERSION = 'v0.30';
+const SEED_VERSION = 37;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -691,6 +693,17 @@ const Store = {
       }
       const br = this.get('types', 'brush');
       if (br && br.plainTitle == null) this.save('types', { ...br, plainTitle: true });
+    }
+    if (v < 37 && v > 0) {
+      // Tıraş: ücret yalnız "Berberde"; sakal tıraşı gideri Kişisel Bakım › Sakal Tıraşı.
+      const hc = this.get('types', 'haircut');
+      if (hc && !hc.costIf) this.save('types', { ...hc, ...HAIRCUT_COST });
+      const kb = catId(false, 'Kişisel Bakım'), nid = catId(false, 'Kişisel Bakım', 'Sakal Tıraşı');
+      if (this.get('cats', kb)) {
+        if (!this.get('cats', nid)) this.save('cats', { id: nid, name: 'Sakal Tıraşı', income: false, parentId: kb, order: M.subs(kb).length });
+        for (const a of this.list('activities')) if (a.typeId === 'haircut' && a.values && a.values.what === 'Sakal' && a.cost && !a.cost.income && (!a.cost.catId || a.cost.catId === kb))
+          this.save('activities', { ...a, cost: { ...a.cost, catId: nid, category: M.path(nid) } });
+      }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -1600,7 +1613,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     if (type && type.atHome && !src && !base.placeId && (!type.homeIf || base.values[type.homeIf[0]] === type.homeIf[1])) base.placeId = homeId();
     // Tiyatro: satın alma yeri ve tarihi her zaman sorulur; tarih, gösteri geçmişteyse gösteri günü.
     if (type && type.ticketAlways && !base.ticket) base.ticket = { boughtAt: Math.min(Date.now(), base.start), seller: '', seat: '', code: '' };
-    if (!base.cost && type && type.usesCost) base.cost = { amount: null, income: false, catId: M.typeCat(type), accountId: lastAccount() };
+    // Seçime bağlı gider kategorisi (tıraşta Sakal → Sakal Tıraşı) baştan doğru gelir.
+    if (!base.cost && type && type.usesCost) base.cost = { amount: null, income: false, catId: (type.catBy && M.byPath(false, type.catBy[1][base.values[type.catBy[0]]])) || M.typeCat(type), accountId: lastAccount() };
     if (base.cost && !base.cost.catId) base.cost.catId = M.resolve(base.cost, !!base.cost.income);
     return base;
   });
@@ -2248,7 +2262,7 @@ const DEFAULT_CATS = {
     ['Seyahat', '✈️', ['Uçak Bileti', 'Otobüs Bileti', 'Tren Bileti', 'Taksi Ücreti', 'Ankara Kart Dolum']],
     // Hazır aktivite türlerinin ihtiyaç duyduğu ek ana kategoriler (silinebilir).
     ['Spor', '⚽', []],
-    ['Kişisel Bakım', '💈', []],
+    ['Kişisel Bakım', '💈', ['Sakal Tıraşı']],
     ['Sağlık', '🏥', []],
     ['Eğitim', '🎓', ['Kitap']],
     ['Kitap ve Oyun', '📚', ['PS5 Oyunu', 'PC Oyunu']],
