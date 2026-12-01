@@ -27,6 +27,12 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Diş fırçası")'); await page.waitForTimeout(200);
   ok(await page.inputValue('#f-kind') === 'Manuel', 'yeni fırça varsayılan Manuel');
   ok((await page.textContent('.sheet >> nth=-1 >> .note')).includes('4 ayda bir'), 'not: 4 ayda bir + değiştirme günü');
+  await page.click('#f-brand'); await page.waitForTimeout(100);
+  ok((await page.locator('#f-brand-list .row').allTextContents()).join(',') === 'Oral-B,Colgate,Signal,Ipana,Parodontax', 'marka: dokununca hazır liste');
+  await page.fill('#f-brand', 'or'); await page.waitForTimeout(100);
+  ok((await page.locator('#f-brand-list .row').allTextContents()).join(',') === 'Oral-B', '"or" yazınca sadece Oral-B');
+  await page.click('#f-brand-list .row'); await page.waitForTimeout(100);
+  ok(await page.inputValue('#f-brand') === 'Oral-B' && await page.locator('#f-brand-list').count() === 0, 'listeden seçildi, liste kapandı');
   await page.fill('#f-brand', 'Colgate'); await page.screenshot({ path: S + 'bb1-new.png', fullPage: true });
   await save(page); await page.waitForTimeout(250);
   let it = (await items(page))[0];
@@ -39,6 +45,18 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await save(page); await page.waitForTimeout(250);
   const el = (await items(page)).find((x) => x.values.kind === 'Elektrikli');
   ok(el && el.title === 'Elektrikli diş fırçası', 'boş adla elektrikli kaydedildi: ' + (el && el.title));
+  // Listede olmayan marka yazılabilir ve sonra listede çıkar
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Diş fırçası")'); await page.waitForTimeout(200);
+  await page.fill('#f-brand', 'Sensodyne'); await page.click('#f-model'); await page.waitForTimeout(200);
+  await page.click('#f-brand'); await page.fill('#f-brand', 's'); await page.waitForTimeout(100);
+  ok((await page.locator('#f-brand-list .row').allTextContents()).join(',') === 'Signal', 'yazılırken: s → Signal');
+  await page.fill('#f-brand', 'Sensodyne'); await save(page); await page.waitForTimeout(250);
+  ok((await items(page)).some((x) => x.values.brand === 'Sensodyne'), 'listede olmayan marka kaydedildi');
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Diş fırçası")'); await page.waitForTimeout(200);
+  await page.click('#f-brand'); await page.fill('#f-brand', 'se'); await page.waitForTimeout(100);
+  ok((await page.locator('#f-brand-list .row').allTextContents()).join(',') === 'Sensodyne', 'yeni marka bir dahakine listede');
+  await page.screenshot({ path: S + 'bb5-brand.png' });
+  await page.click('.sheet >> nth=-1 >> text=Geri').catch(() => {}); await page.click('text=Kapat').catch(() => {}); await page.waitForTimeout(200);
   // Ad da marka da yoksa ve değişmeyen tür: kitap → uyarı, kaydetmez
   // 2) Fırçalama formu: manuelde Başlık yok, elektrikli seçince var.
   await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Diş fırçalama")'); await page.waitForTimeout(200);
@@ -54,7 +72,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   const its = await items(page);
   const ba = await page.evaluate(() => JSON.parse(localStorage.getItem('lifezone.local.v1')).activities.find((x) => x.typeId === 'brush'));
   ok(ba && ba.end - ba.start === 155000, 'kaydedilen süre 2 dk 35 sn: ' + (ba && (ba.end - ba.start)));
-  await page.click('.seg button:has-text("Liste")'); await page.waitForTimeout(200); await page.screenshot({ path: S + 'bb4-feed.png' }); const ft = await page.evaluate(() => document.body.innerText); ok(/2 dk 35 sn/.test(ft), 'akışta "2 dk 35 sn" yazıyor'); if (!/2 dk 35 sn/.test(ft)) console.log(ft.slice(0, 900));
+  await page.click('.seg button:has-text("Liste")'); await page.waitForTimeout(200); await page.screenshot({ path: S + 'bb4-feed.png' }); const ft = await page.evaluate(() => document.body.innerText); ok(/2 dk 35 sn/.test(ft), 'akışta "2 dk 35 sn" yazıyor'); ok(/Diş fırçalama/.test(ft) && !/Diş fırçalama:/.test(ft), 'akışta sadece "Diş fırçalama" (marka/model yok)'); if (!/2 dk 35 sn/.test(ft)) console.log(ft.slice(0, 900));
   ok(its.find((x) => x.title === 'Colgate').status === 'done' && its.find((x) => x.title === 'CrossAction').status === 'active', 'yeni fırça seçilince eski manuel Bitti');
   await page.close();
 

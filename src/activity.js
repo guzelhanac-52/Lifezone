@@ -316,8 +316,24 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   <//>`;
 }
 
-function FieldInput({ f, value, onChange }) {
+/** Hazır listeli metin alanı: dokununca liste açılır, yazdıkça süzülür ("or" → Oral-B), listede olmayan da yazılabilir.
+ *  Liste: alanın hazır önerileri + bu türde daha önce yazılanlar. */
+function suggestNorm(x) { return String(x || '').toLocaleLowerCase(TR).replace(/[^\p{L}\p{N}]/gu, ''); }
+function FieldInput({ f, value, onChange, typeId }) {
   const id = 'f-' + f.id;
+  const [open, setOpen] = useState(false);
+  if (f.suggest && (!f.kind || f.kind === 'text')) {
+    const seen = typeId ? Store.list('items').filter((i) => i.typeId === typeId).map((i) => (i.values || {})[f.id]) : [];
+    const all = [];
+    for (const o of [...f.suggest, ...seen]) if (o && String(o).trim() && !all.some((x) => suggestNorm(x) === suggestNorm(o))) all.push(String(o).trim());
+    const q = suggestNorm(value);
+    const list = all.filter((o) => !q || suggestNorm(o).startsWith(q)).filter((o) => suggestNorm(o) !== q || !q);
+    return html`<div class="field"><label for=${id}>${f.name}</label><div class="ctl">
+        <input class="in" id=${id} value=${value || ''} placeholder=${f.name + ' seç ya da yaz'} autocomplete="off"
+          onFocus=${() => setOpen(true)} onBlur=${() => setTimeout(() => setOpen(false), 150)} onInput=${(e) => { onChange(e.target.value); setOpen(true); }} /></div></div>
+      ${open && list.length > 0 && html`<div class="sugg" id=${id + '-list'}>${list.map((o) => html`<button class="row tap" onPointerDown=${(e) => e.preventDefault()} onMouseDown=${(e) => e.preventDefault()}
+        onClick=${() => { onChange(o); setOpen(false); const el = document.getElementById(id); if (el) el.blur(); }}><span class="main">${o}</span></button>`)}</div>`}`;
+  }
   let ctl;
   switch (f.kind) {
     case 'date': ctl = html`<input class="in" id=${id} type="date" value=${value ? dayKey(value) : ''} onChange=${(e) => onChange(e.target.value ? new Date(e.target.value + 'T12:00:00').getTime() : null)} />`; break;

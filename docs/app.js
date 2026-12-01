@@ -250,13 +250,15 @@ function approxLabel(x) {
 const whenText = (a) => (a.approx ? approxLabel(a.approx) : F.shortDate(a.start));
 // Başlık yalnızca başlığı değişen (elektrikli) fırçada sorulur; manuel fırçanın başlığı olmaz.
 const HEAD_IF = ['brush', 'kind', 'Elektrikli'];
+/** Diş fırçası markası alanında hazır liste (Ahmet'in seçtikleri); başkası da yazılabilir. */
+const BRUSH_BRANDS = ['Oral-B', 'Colgate', 'Signal', 'Ipana', 'Parodontax'];
 const BRUSH_FIELDS = () => [fld('brush', 'Fırça', 'item', { itemTypes: ['i_toothbrush'] }), fld('head', 'Başlık', 'item', { itemTypes: ['i_brushhead'], itemIf: HEAD_IF })];
 const DEFAULT_TYPES = [
   // durationInput: bitiş saati sorulmaz; süre girilir, bitiş kendiliğinden hesaplanır.
   act({ id: 'sleep', name: 'Uyku', emoji: '😴', color: '#6366f1', atHome: true, durationInput: true, defaultDur: 480, quick: [360, 420, 450, 480, 510, 540], fields: [] }),
   act({ id: 'shower', name: 'Duş', emoji: '🚿', color: '#0e7490', atHome: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30] }),
   // Fırça ve başlık arşivden seçilir; bir sonraki kayıtta otomatik gelir.
-  act({ id: 'brush', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', atHome: true, durationInput: true, durSec: true, defaultDur: 2, quick: [1, 2, 3, 4, 5], fields: BRUSH_FIELDS() }),
+  act({ id: 'brush', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', atHome: true, durationInput: true, durSec: true, plainTitle: true, defaultDur: 2, quick: [1, 2, 3, 4, 5], fields: BRUSH_FIELDS() }),
   act({ id: 'haircut', ...HAIRCUT, category: 'Kişisel bakım', atHome: true, homeIf: ['where', 'Evde'] }),
   act({ id: 'intimacy', name: 'Cinsel aktivite', emoji: '❤️', color: '#db2777', durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60], fields: [fld('protection', 'Korunma', 'choice', opts('Var', 'Yok'))] }),
   act({ id: 'football', ...FOOTBALL, category: 'Spor' }),
@@ -288,15 +290,15 @@ const DEFAULT_TYPES = [
   itm({ id: 'i_clothes', ...CLOTHES }),
   itm({ id: 'i_ps5', name: 'PS5 oyunu', emoji: '🕹️', color: '#1d4ed8', category: 'Eğlence', acquire: true, fields: GAME_FIELDS() }),
   // Manuel fırça 4 ayda bir değişir; elektriklide (başlığı değişen) gövde ömür boyu, başlık 6 ayda bir.
-  itm({ id: 'i_toothbrush', name: 'Diş fırçası', emoji: '🪥', color: '#0891b2', replaceDays: 120, replaceNever: ['kind', 'Elektrikli'], defaultVals: { kind: 'Manuel' }, fields: [fld('kind', 'Tür', 'choice', opts('Manuel', 'Elektrikli')), fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text')] }),
-  itm({ id: 'i_brushhead', name: 'Fırça başlığı', emoji: '🔩', color: '#0e7490', replaceDays: 180, fields: [fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text')] }),
+  itm({ id: 'i_toothbrush', name: 'Diş fırçası', emoji: '🪥', color: '#0891b2', replaceDays: 120, replaceNever: ['kind', 'Elektrikli'], defaultVals: { kind: 'Manuel' }, fields: [fld('kind', 'Tür', 'choice', opts('Manuel', 'Elektrikli')), fld('brand', 'Marka', 'text', { suggest: BRUSH_BRANDS }), fld('model', 'Model', 'text')] }),
+  itm({ id: 'i_brushhead', name: 'Fırça başlığı', emoji: '🔩', color: '#0e7490', replaceDays: 180, fields: [fld('brand', 'Marka', 'text', { suggest: BRUSH_BRANDS }), fld('model', 'Model', 'text')] }),
   itm({ id: 'i_pc', name: 'PC oyunu', emoji: '💻', color: '#334155', category: 'Eğlence', acquire: true, fields: GAME_FIELDS() }),
 ];
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.27';
-const SEED_VERSION = 35;
+const APP_VERSION = 'v0.28';
+const SEED_VERSION = 36;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -681,6 +683,15 @@ const Store = {
       const br = this.get('types', 'brush');
       if (br && br.durSec == null) this.save('types', { ...br, durSec: true });
     }
+    if (v < 36 && v > 0) {
+      // Fırça/başlık markasına hazır liste; akışta sadece "Diş fırçalama".
+      for (const id of ['i_toothbrush', 'i_brushhead']) {
+        const t = this.get('types', id);
+        if (t && (t.fields || []).some((f) => f.id === 'brand' && !f.suggest)) this.save('types', { ...t, fields: t.fields.map((f) => (f.id === 'brand' && !f.suggest ? { ...f, suggest: BRUSH_BRANDS } : f)) });
+      }
+      const br = this.get('types', 'brush');
+      if (br && br.plainTitle == null) this.save('types', { ...br, plainTitle: true });
+    }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
 
@@ -874,6 +885,8 @@ const Q = {
   title(a) {
     if (a.title) return a.title;
     const t = Store.get('types', a.typeId);
+    // plainTitle: akışta sadece tür adı (diş fırçalamada marka/model yazmaz).
+    if (t && t.plainTitle) return t.name;
     if (t) {
       if (t.titleBy && a.values && a.values[t.titleBy]) { const tx = (t.fields || []).find((x) => x.kind === 'text'), tv = tx && a.values[tx.id]; return a.values[t.titleBy] + (t.titleSuffix || '') + (tv ? ': ' + tv : ''); }
       const f = (t.fields || []).find((x) => x.kind === 'text');
@@ -1735,8 +1748,24 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   <//>`;
 }
 
-function FieldInput({ f, value, onChange }) {
+/** Hazır listeli metin alanı: dokununca liste açılır, yazdıkça süzülür ("or" → Oral-B), listede olmayan da yazılabilir.
+ *  Liste: alanın hazır önerileri + bu türde daha önce yazılanlar. */
+function suggestNorm(x) { return String(x || '').toLocaleLowerCase(TR).replace(/[^\p{L}\p{N}]/gu, ''); }
+function FieldInput({ f, value, onChange, typeId }) {
   const id = 'f-' + f.id;
+  const [open, setOpen] = useState(false);
+  if (f.suggest && (!f.kind || f.kind === 'text')) {
+    const seen = typeId ? Store.list('items').filter((i) => i.typeId === typeId).map((i) => (i.values || {})[f.id]) : [];
+    const all = [];
+    for (const o of [...f.suggest, ...seen]) if (o && String(o).trim() && !all.some((x) => suggestNorm(x) === suggestNorm(o))) all.push(String(o).trim());
+    const q = suggestNorm(value);
+    const list = all.filter((o) => !q || suggestNorm(o).startsWith(q)).filter((o) => suggestNorm(o) !== q || !q);
+    return html`<div class="field"><label for=${id}>${f.name}</label><div class="ctl">
+        <input class="in" id=${id} value=${value || ''} placeholder=${f.name + ' seç ya da yaz'} autocomplete="off"
+          onFocus=${() => setOpen(true)} onBlur=${() => setTimeout(() => setOpen(false), 150)} onInput=${(e) => { onChange(e.target.value); setOpen(true); }} /></div></div>
+      ${open && list.length > 0 && html`<div class="sugg" id=${id + '-list'}>${list.map((o) => html`<button class="row tap" onPointerDown=${(e) => e.preventDefault()} onMouseDown=${(e) => e.preventDefault()}
+        onClick=${() => { onChange(o); setOpen(false); const el = document.getElementById(id); if (el) el.blur(); }}><span class="main">${o}</span></button>`)}</div>`}`;
+  }
   let ctl;
   switch (f.kind) {
     case 'date': ctl = html`<input class="in" id=${id} type="date" value=${value ? dayKey(value) : ''} onChange=${(e) => onChange(e.target.value ? new Date(e.target.value + 'T12:00:00').getTime() : null)} />`; break;
@@ -1985,10 +2014,10 @@ function ItemEditor({ typeId, id, closeAll, onSaved, initialTitle = '' }) {
     ${(type.replaceDays || type.single) && s.status !== 'queue' && html`<div class="group" style=${{ marginTop: '12px' }}>
       <div class="field"><label for="item-start">Kullanmaya başladım</label><div class="ctl">
         <input class="in" id="item-start" type="date" value=${s.startedAt ? dayKey(s.startedAt) : ''} onChange=${(e) => e.target.value && up({ startedAt: new Date(e.target.value + 'T12:00:00').getTime() })} /></div></div></div>
-      <p class="note">${(() => { const d = Q.replaceDays({ typeId: type.id, values: s.values }); return d ? `${Math.round(d / 30)} ayda bir değişir: değiştirme günü <b>${F.shortDate((s.startedAt || Date.now()) + d * 86400000)}</b>. 7 gün kala ve günü gelince Akış'ta hatırlatırım. ` : type.replaceNever ? 'Gövde ömür boyu kullanılır, değiştirme hatırlatması yok; başlığı 6 ayda bir değişir (Fırça başlığı olarak ekle). ' : ''; })()}Yenisini seçtiğinde bu otomatik "Bitti" olur.</p>`}
+      <p class="note">${(() => { const d = Q.replaceDays({ typeId: type.id, values: s.values }); return d ? html`${Math.round(d / 30)} ayda bir değişir: değiştirme günü <b>${F.shortDate((s.startedAt || Date.now()) + d * 86400000)}</b>. 7 gün kala ve günü gelince Akış'ta hatırlatırım. ` : type.replaceNever ? 'Gövde ömür boyu kullanılır, değiştirme hatırlatması yok; başlığı 6 ayda bir değişir (Fırça başlığı olarak ekle). ' : ''; })()}Yenisini seçtiğinde bu otomatik "Bitti" olur.</p>`}
     ${(type.fields || []).length > 0 && html`
       <div class="section-h">Bilgiler</div>
-      <div class="group">${type.fields.filter((f) => fieldShown(f, s.values)).map((f) => html`<${FieldInput} f=${f} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
+      <div class="group">${type.fields.filter((f) => fieldShown(f, s.values)).map((f) => html`<${FieldInput} f=${f} typeId=${type.id} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
     ${type.episodic && !isFlat(s) && html`<${SeasonEditor} seasons=${s.seasons || []} onChange=${(v) => up({ seasons: v })} />`}
     ${type.episodic && isFlat(s) && html`<p class="note">Sıralı bölümde sezon sorulmaz; bölümler 1'den başlayıp sırayla gider. Toplam bölüm bilinmiyorsa boş bırak.</p>`}
     ${type.acquire && html`<div class="section-h">Nasıl edindin?</div>

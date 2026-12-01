@@ -569,3 +569,8 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
 .dg-mv.auto { opacity: .85; }
 .dg-b.noplace { background: repeating-linear-gradient(135deg, #6b7280 0 10px, #727a86 10px 20px); }
 .tl-place.noplace .tl-card.pcard { border-left-style: dashed; }
+
+/* Hazır listeli metin alanı (diş fırçası markası) */
+.sugg { display: block; border-top: 1px solid var(--line, rgba(127,127,127,.18)); background: var(--accent-soft); }
+.sugg .row { width: 100%; padding: 11px 16px; font: inherit; font-size: 15px; text-align: left; background: none; border: 0; color: inherit; }
+.sugg .row + .row { border-top: 1px solid var(--line, rgba(127,127,127,.12)); }
