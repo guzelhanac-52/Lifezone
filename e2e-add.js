@@ -28,7 +28,8 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(300);
   await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Kahvaltı")'); await page.waitForTimeout(200);
   console.log('kahvaltı dur:', await page.inputValue('#act-dur-m'), '| meal:', await page.locator('.sheet:last-child .seg button.on').allTextContents());
-  await page.fill('#f-ate', 'Menemen'); await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(300);
+  // v0.37: "Ne yedim" alanı kaldırıldı (Ahmet istemedi).
+  await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(300);
   console.log('titles:', (await page.locator('.tl-item').allTextContents()).join(' || '));
   await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Alışveriş")'); await page.waitForTimeout(200);
   console.log('shop dur:', await page.inputValue('#act-dur-m'), '| cost', await page.locator('#act-amount').count());

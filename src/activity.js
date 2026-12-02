@@ -167,10 +167,14 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   const place = Store.get('places', s.placeId);
   // Sıralı numaralanan dizide sezon sorulmaz.
   const epItem = type.episodes && Store.get('items', s.values[type.episodes[0]]);
-  const shownFields = (type.fields || []).filter((f) => !(type.episodes && f.id === type.episodes[1] && isFlat(epItem)) && fieldShown(f, s.values));
+  // Yemek: "Nasıl" (Ev yapımı / Dışarıdan / Sipariş) yalnız yer Ev iken (yer boşsa da Ev sayılır).
+  const atHomeNow = !s.placeId || s.placeId === homeId();
+  const homeHidden = (f) => f.atHomeOnly && !atHomeNow;
+  const shownFields = (type.fields || []).filter((f) => !(type.episodes && f.id === type.episodes[1] && isFlat(epItem)) && fieldShown(f, s.values) && !homeHidden(f));
   const isPlanned = s.start > Date.now() + 60000;
   // Ücret bazı türlerde bir seçime bağlı (ör. tıraşta sadece "Berberde").
-  const showCost = type.usesCost && (!type.costIf || s.values[type.costIf[0]] === type.costIf[1]);
+  const showCost = type.usesCost && (!type.costIf || s.values[type.costIf[0]] === type.costIf[1])
+    && (!type.homeSrc || !atHomeNow || s.values[type.homeSrc[0]] !== type.homeSrc[1]); // Yemek: Ev yapımında ücret yok
   // Film: yer ve bilet yalnızca "Sinema" seçilince.
   const showPlace = (type.usesPlace || type.atHome) && (!type.placeIf || s.values[type.placeIf[0]] === type.placeIf[1]);
   const showTicket = type.usesTicket && (!type.ticketIf || s.values[type.ticketIf[0]] === type.ticketIf[1]) && (!type.ticketUnless || s.values[type.ticketUnless[0]] !== type.ticketUnless[1]);
@@ -190,7 +194,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
 
   function save() {
     const values = {};
-    for (const [k, v] of Object.entries(s.values)) if (v !== null && v !== undefined && v !== '' && !((type.fields || []).some((f) => f.id === k && !fieldShown(f, s.values)))) values[k] = v;
+    for (const [k, v] of Object.entries(s.values)) if (v !== null && v !== undefined && v !== '' && !((type.fields || []).some((f) => f.id === k && (!fieldShown(f, s.values) || homeHidden(f))))) values[k] = v;
     const rec = {
       id: existing ? existing.id : undefined,
       typeId, title: (s.title || '').trim(), start: s.start,

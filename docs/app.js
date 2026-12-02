@@ -212,8 +212,13 @@ const SHOPPING = { id: 'shopping', name: 'Alışveriş', emoji: '🛍️', color
 const bmiOf = (kg, cm) => (kg > 0 && cm > 0 ? Math.round((kg / ((cm / 100) ** 2)) * 10) / 10 : null);
 const bmiLabel = (b) => (b < 18.5 ? 'Zayıf' : b < 25 ? 'Normal' : b < 30 ? 'Fazla kilolu' : 'Obez');
 // Yemek: öğün seçimli (kahvaltı, öğle, akşam); + ekranında üç ayrı düğme aynı türü açar.
-const FOOD = { name: 'Yemek', emoji: '🍽️', color: '#b45309', usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60, 90], usesCost: true, usesPlace: true, category: 'Yemek', titleBy: 'meal',
-  fields: [fld('meal', 'Öğün', 'choice', { options: ['Kahvaltı', 'Öğle yemeği', 'Akşam yemeği', 'Ara öğün'], seg: true }), fld('ate', 'Ne yedim', 'text'), fld('rating', 'Puan', 'rating')] };
+// v0.37 (Ahmet): yer varsayılan Ev; Ev'deyken "Ev yapımı / Dışarıdan alındı / Sipariş edildi" sorulur, ücret yalnız
+// dışarıdan/siparişte; başka her yerde ücret açık. Gider Yeme-İçme › öğün. "Ne yedim" İSTEMEDİ.
+const FOOD_SRC = ['Ev yapımı', 'Dışarıdan alındı', 'Sipariş edildi'];
+const FOOD_COST = { homeSrc: ['source', 'Ev yapımı'], defaultVals: { source: 'Ev yapımı' },
+  catBy: ['meal', { 'Kahvaltı': ['Yeme-İçme', 'Kahvaltı'], 'Öğle yemeği': ['Yeme-İçme', 'Öğle Yemeği'], 'Akşam yemeği': ['Yeme-İçme', 'Akşam Yemeği'], 'Ara öğün': ['Yeme-İçme', 'Atıştırmalıklar'] }, ['Yeme-İçme']] };
+const FOOD = { name: 'Yemek', emoji: '🍽️', color: '#b45309', usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60, 90], usesCost: true, usesPlace: true, atHome: true, category: 'Yemek', titleBy: 'meal', ...FOOD_COST,
+  fields: [fld('meal', 'Öğün', 'choice', { options: ['Kahvaltı', 'Öğle yemeği', 'Akşam yemeği', 'Ara öğün'], seg: true }), fld('source', 'Nasıl', 'choice', { options: FOOD_SRC, seg: true, atHomeOnly: true }), fld('rating', 'Puan', 'rating')] };
 // + ekranındaki sıra (Ahmet'in listesi). [tür, {ad, emoji, hazır değerler, süre}] — aynı tür birden çok düğme olabilir.
 const ADD_ORDER = [['sleep'], ['brush'], ['shower'],
   ['haircut', { label: 'Sakal tıraşı', emoji: '🪒', init: { what: 'Sakal', where: 'Evde' }, dur: 5 }], ['haircut', { label: 'Saç tıraşı', emoji: '💈', init: { what: 'Saç' }, dur: 30 }],
@@ -299,8 +304,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.36';
-const SEED_VERSION = 39;
+const APP_VERSION = 'v0.37';
+const SEED_VERSION = 40;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -709,6 +714,21 @@ const Store = {
       // Cinsel aktivite: mekân sorulur (varsayılan Ev); gebelik riski seçimi yok, adet takviminden hesaplanır (src/cycle.js).
       const it = this.get('types', 'intimacy');
       if (it) this.save('types', { ...it, atHome: true, fields: (it.fields || []).filter((f) => f.id !== 'pregRisk') });
+    }
+    if (v < 40 && v > 0) {
+      // Yemek (v0.37): yer varsayılan Ev, Ev'de "Nasıl" seçimi, ücret Ev yapımında yok, gider Yeme-İçme › öğün; "Ne yedim" alanı kalktı (yazılanlar nota taşınır).
+      const fd = this.get('types', 'food');
+      if (fd) {
+        const keep = (fd.fields || []).filter((f) => !['meal', 'source', 'ate', 'rating'].includes(f.id));
+        this.save('types', { ...fd, atHome: true, ...FOOD_COST, fields: [...FOOD.fields, ...keep] });
+        for (const a of this.list('activities')) if (a.typeId === 'food') {
+          let n = a;
+          if (a.values && a.values.ate) { const { ate, ...rest } = a.values; n = { ...n, values: rest, note: [ate, a.note].filter(Boolean).join(' · ') }; }
+          const path = a.values && FOOD_COST.catBy[1][a.values.meal], cid = path && M.byPath(false, path);
+          if (cid && a.cost && !a.cost.income && (!a.cost.catId || a.cost.catId === M.byPath(false, ['Yeme-İçme']))) n = { ...n, cost: { ...a.cost, catId: cid, category: M.path(cid) } };
+          if (n !== a) this.save('activities', n);
+        }
+      }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -1646,10 +1666,14 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   const place = Store.get('places', s.placeId);
   // Sıralı numaralanan dizide sezon sorulmaz.
   const epItem = type.episodes && Store.get('items', s.values[type.episodes[0]]);
-  const shownFields = (type.fields || []).filter((f) => !(type.episodes && f.id === type.episodes[1] && isFlat(epItem)) && fieldShown(f, s.values));
+  // Yemek: "Nasıl" (Ev yapımı / Dışarıdan / Sipariş) yalnız yer Ev iken (yer boşsa da Ev sayılır).
+  const atHomeNow = !s.placeId || s.placeId === homeId();
+  const homeHidden = (f) => f.atHomeOnly && !atHomeNow;
+  const shownFields = (type.fields || []).filter((f) => !(type.episodes && f.id === type.episodes[1] && isFlat(epItem)) && fieldShown(f, s.values) && !homeHidden(f));
   const isPlanned = s.start > Date.now() + 60000;
   // Ücret bazı türlerde bir seçime bağlı (ör. tıraşta sadece "Berberde").
-  const showCost = type.usesCost && (!type.costIf || s.values[type.costIf[0]] === type.costIf[1]);
+  const showCost = type.usesCost && (!type.costIf || s.values[type.costIf[0]] === type.costIf[1])
+    && (!type.homeSrc || !atHomeNow || s.values[type.homeSrc[0]] !== type.homeSrc[1]); // Yemek: Ev yapımında ücret yok
   // Film: yer ve bilet yalnızca "Sinema" seçilince.
   const showPlace = (type.usesPlace || type.atHome) && (!type.placeIf || s.values[type.placeIf[0]] === type.placeIf[1]);
   const showTicket = type.usesTicket && (!type.ticketIf || s.values[type.ticketIf[0]] === type.ticketIf[1]) && (!type.ticketUnless || s.values[type.ticketUnless[0]] !== type.ticketUnless[1]);
@@ -1669,7 +1693,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
 
   function save() {
     const values = {};
-    for (const [k, v] of Object.entries(s.values)) if (v !== null && v !== undefined && v !== '' && !((type.fields || []).some((f) => f.id === k && !fieldShown(f, s.values)))) values[k] = v;
+    for (const [k, v] of Object.entries(s.values)) if (v !== null && v !== undefined && v !== '' && !((type.fields || []).some((f) => f.id === k && (!fieldShown(f, s.values) || homeHidden(f))))) values[k] = v;
     const rec = {
       id: existing ? existing.id : undefined,
       typeId, title: (s.title || '').trim(), start: s.start,
