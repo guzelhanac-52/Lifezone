@@ -315,7 +315,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.38.2';
+const APP_VERSION = 'v0.38.3';
 const SEED_VERSION = 44;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -1002,6 +1002,11 @@ const Q = {
     const t = Store.get('types', a.typeId);
     // plainTitle: akışta sadece tür adı (diş fırçalamada marka/model yazmaz).
     if (t && t.plainTitle) return t.name;
+    // v0.38.3: halısahada krampon yazmaz; "Halı Saha Maçı 3-2 (Galibiyet)".
+    if (t && t.scorePair) {
+      const v = a.values || {}, us = v[t.scorePair[0]], them = v[t.scorePair[1]];
+      return 'Halı Saha Maçı' + (typeof us === 'number' && typeof them === 'number' ? ` ${us}-${them}` : '') + (v.result ? ` (${v.result})` : '');
+    }
     if (t) {
       if (t.titleBy && a.values && a.values[t.titleBy]) { const tx = (t.fields || []).find((x) => x.kind === 'text'), tv = tx && a.values[tx.id]; return a.values[t.titleBy] + (t.titleSuffix || '') + (tv ? ': ' + tv : ''); }
       const f = (t.fields || []).find((x) => x.kind === 'text');

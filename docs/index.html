@@ -968,6 +968,8 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
 .tl-item:active .tl-card { background: var(--surface-2); }
 .tl-title { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .tl-title b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* v0.38.3: uzun başlık (Halı Saha Maçı 7-4 (Galibiyet)) kesilmesin, en çok 2 satır */
+.tl-title b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .tl-cost { margin-left: auto; flex: none; font-weight: 700; font-size: 14px; }
 .tl-line { display: flex; gap: 6px; font-size: 13px; color: var(--muted); min-width: 0; }
 .tl-line i { font-style: normal; flex: none; width: 18px; text-align: center; }
@@ -1298,12 +1300,12 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
 </head>
 <body>
 <div id="app" lang="tr"><div class="boot">Lifezone</div></div>
-<script>window.LZ_CONFIG = {"dataRepo":"guzelhanac-52/lifezone-data","version":"202612020932"};</script>
-<script src="vendor/preact-htm.umd.js?v=202612020932"></script>
-<script src="vendor/leaflet.js?v=202612020932"></script>
-<script src="vendor/leaflet.markercluster.js?v=202612020932"></script>
-<script src="geo.js?v=202612020932"></script>
-<script src="app.js?v=202612020932"></script>
+<script>window.LZ_CONFIG = {"dataRepo":"guzelhanac-52/lifezone-data","version":"202612020935"};</script>
+<script src="vendor/preact-htm.umd.js?v=202612020935"></script>
+<script src="vendor/leaflet.js?v=202612020935"></script>
+<script src="vendor/leaflet.markercluster.js?v=202612020935"></script>
+<script src="geo.js?v=202612020935"></script>
+<script src="app.js?v=202612020935"></script>
 <script>
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
 </script>

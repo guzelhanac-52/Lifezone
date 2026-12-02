@@ -60,6 +60,12 @@ const { chromium } = require('playwright'); const fs = require('fs');
   d = await db(); const last = d.activities.filter((a) => a.typeId === 'football').sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
   ok(last.values.scoreUs === 7 && last.values.scoreThem === 4 && last.values.result === 'Galibiyet', 'kaydedildi: ' + JSON.stringify(last.values));
   ok(last.values.boots === 'c1' && catPath(d, last.cost.catId) === 'Spor › Halı Saha Ücreti', 'krampon + gider');
+  ok(d.activities.filter((a) => a.typeId === 'football').length === 3, '3 maç');
+  await page.goto('http://app.test/'); await page.waitForTimeout(900);
+  await page.evaluate(() => localStorage.setItem('lifezone.dayview', 'list')); await page.goto('http://app.test/'); await page.waitForTimeout(900);
+  const feed = await page.textContent('body');
+  ok(/Halı Saha Maçı 7-4 \(Galibiyet\)/.test(feed) && !/Futbol oynama: Nike/.test(feed), 'akışta: Halı Saha Maçı 7-4 (Galibiyet), krampon yok');
+  await page.screenshot({ path: S + 'm2-feed.png' });
   // v0.38.2: krampon sayfasında skor/gol toplamı ve maç puanı yok, başıboş "0" yok.
   await page.click('.tab:has-text("Arşiv")'); await page.click('.chips.sections .chip:has-text("Futbol")'); await page.waitForTimeout(300);
   await page.evaluate(() => { const s = [...document.querySelectorAll('.section-h')].find((x) => /Kramponlarım/.test(x.textContent)); s.scrollIntoView(); });
