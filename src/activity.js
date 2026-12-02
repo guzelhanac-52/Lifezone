@@ -271,7 +271,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
 
     ${shownFields.length > 0 && html`
       <div class="section-h">Bilgiler</div>
-      <div class="group">${shownFields.map((f) => html`<${FieldInput} f=${f} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
+      <div class="group">${shownFields.map((f) => html`<${FieldInput} f=${f} typeId=${typeId} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
     ${typeId === 'intimacy' && html`<div class="group" id="risk-row" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Gebelik riski</span><div class="ctl"><b id="risk-val">${Cycle.riskAt(s.start) || '–'}</b></div></div></div>
       <p class="note">${Cycle.has() ? '🌸 Eşinin adet takviminden kendiliğinden hesaplanır (Arşiv › Cinsel aktivite).' : html`Eşinin adet takvimi girilince kendiliğinden hesaplanır. <button class="linkbtn" id="risk-cycle" onClick=${() => Nav.push(CycleScreen)}>Adet takvimini aç</button>`}</p>`}
     ${type.transport && html`<${RouteSection} values=${s.values} route=${s.route}
@@ -342,7 +342,8 @@ function FieldInput({ f, value, onChange, typeId }) {
   const id = 'f-' + f.id;
   const [open, setOpen] = useState(false);
   if (f.suggest && (!f.kind || f.kind === 'text')) {
-    const seen = typeId ? Store.list('items').filter((i) => i.typeId === typeId).map((i) => (i.values || {})[f.id]) : [];
+    // Daha önce elle yazılanlar da öneride çıkar (arşiv öğeleri ve aktivite kayıtları; ör. yemekte "Nereden").
+    const seen = typeId ? [...Store.list('items'), ...Store.list('activities')].filter((i) => i.typeId === typeId).map((i) => (i.values || {})[f.id]) : [];
     const all = [];
     for (const o of [...f.suggest, ...seen]) if (o && String(o).trim() && !all.some((x) => suggestNorm(x) === suggestNorm(o))) all.push(String(o).trim());
     const q = suggestNorm(value);

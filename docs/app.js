@@ -214,11 +214,14 @@ const bmiLabel = (b) => (b < 18.5 ? 'Zayıf' : b < 25 ? 'Normal' : b < 30 ? 'Faz
 // Yemek: öğün seçimli (kahvaltı, öğle, akşam); + ekranında üç ayrı düğme aynı türü açar.
 // v0.37 (Ahmet): yer varsayılan Ev; Ev'deyken "Ev yapımı / Dışarıdan alındı / Sipariş edildi" sorulur, ücret yalnız
 // dışarıdan/siparişte; başka her yerde ücret açık. Gider Yeme-İçme › öğün. "Ne yedim" İSTEMEDİ.
+// v0.371: dışarıdan/siparişte "Nereden" (öneri listesi + elle yazılan; yazılanlar sonra öneride çıkar).
+const FOOD_APPS = ['Getir by Uber Eats', 'Trendyol Go by Uber Eats', 'Yemeksepeti', 'Migros Yemek'];
 const FOOD_SRC = ['Ev yapımı', 'Dışarıdan alındı', 'Sipariş edildi'];
 const FOOD_COST = { homeSrc: ['source', 'Ev yapımı'], defaultVals: { source: 'Ev yapımı' },
   catBy: ['meal', { 'Kahvaltı': ['Yeme-İçme', 'Kahvaltı'], 'Öğle yemeği': ['Yeme-İçme', 'Öğle Yemeği'], 'Akşam yemeği': ['Yeme-İçme', 'Akşam Yemeği'], 'Ara öğün': ['Yeme-İçme', 'Atıştırmalıklar'] }, ['Yeme-İçme']] };
 const FOOD = { name: 'Yemek', emoji: '🍽️', color: '#b45309', usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60, 90], usesCost: true, usesPlace: true, atHome: true, category: 'Yemek', titleBy: 'meal', ...FOOD_COST,
-  fields: [fld('meal', 'Öğün', 'choice', { options: ['Kahvaltı', 'Öğle yemeği', 'Akşam yemeği', 'Ara öğün'], seg: true }), fld('source', 'Nasıl', 'choice', { options: FOOD_SRC, seg: true, atHomeOnly: true }), fld('rating', 'Puan', 'rating')] };
+  fields: [fld('meal', 'Öğün', 'choice', { options: ['Kahvaltı', 'Öğle yemeği', 'Akşam yemeği', 'Ara öğün'], seg: true }), fld('source', 'Nasıl', 'choice', { options: FOOD_SRC, seg: true, atHomeOnly: true }),
+    fld('from', 'Nereden', 'text', { suggest: FOOD_APPS, atHomeOnly: true, hideIf: ['source', 'Ev yapımı'] }), fld('rating', 'Puan', 'rating')] };
 // + ekranındaki sıra (Ahmet'in listesi). [tür, {ad, emoji, hazır değerler, süre}] — aynı tür birden çok düğme olabilir.
 const ADD_ORDER = [['sleep'], ['brush'], ['shower'],
   ['haircut', { label: 'Sakal tıraşı', emoji: '🪒', init: { what: 'Sakal', where: 'Evde' }, dur: 5 }], ['haircut', { label: 'Saç tıraşı', emoji: '💈', init: { what: 'Saç' }, dur: 30 }],
@@ -304,8 +307,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.37';
-const SEED_VERSION = 40;
+const APP_VERSION = 'v0.371';
+const SEED_VERSION = 41;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -729,6 +732,11 @@ const Store = {
           if (n !== a) this.save('activities', n);
         }
       }
+    }
+    if (v < 41 && v > 0) {
+      // Yemek (v0.371): dışarıdan/siparişte "Nereden" alanı.
+      const fd = this.get('types', 'food');
+      if (fd && !(fd.fields || []).some((f) => f.id === 'from')) { const i = (fd.fields || []).findIndex((f) => f.id === 'source'); const fs = [...(fd.fields || [])]; fs.splice(i >= 0 ? i + 1 : fs.length, 0, FOOD.fields.find((f) => f.id === 'from')); this.save('types', { ...fd, fields: fs }); }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -1770,7 +1778,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
 
     ${shownFields.length > 0 && html`
       <div class="section-h">Bilgiler</div>
-      <div class="group">${shownFields.map((f) => html`<${FieldInput} f=${f} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
+      <div class="group">${shownFields.map((f) => html`<${FieldInput} f=${f} typeId=${typeId} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
     ${typeId === 'intimacy' && html`<div class="group" id="risk-row" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Gebelik riski</span><div class="ctl"><b id="risk-val">${Cycle.riskAt(s.start) || '–'}</b></div></div></div>
       <p class="note">${Cycle.has() ? '🌸 Eşinin adet takviminden kendiliğinden hesaplanır (Arşiv › Cinsel aktivite).' : html`Eşinin adet takvimi girilince kendiliğinden hesaplanır. <button class="linkbtn" id="risk-cycle" onClick=${() => Nav.push(CycleScreen)}>Adet takvimini aç</button>`}</p>`}
     ${type.transport && html`<${RouteSection} values=${s.values} route=${s.route}
@@ -1841,7 +1849,8 @@ function FieldInput({ f, value, onChange, typeId }) {
   const id = 'f-' + f.id;
   const [open, setOpen] = useState(false);
   if (f.suggest && (!f.kind || f.kind === 'text')) {
-    const seen = typeId ? Store.list('items').filter((i) => i.typeId === typeId).map((i) => (i.values || {})[f.id]) : [];
+    // Daha önce elle yazılanlar da öneride çıkar (arşiv öğeleri ve aktivite kayıtları; ör. yemekte "Nereden").
+    const seen = typeId ? [...Store.list('items'), ...Store.list('activities')].filter((i) => i.typeId === typeId).map((i) => (i.values || {})[f.id]) : [];
     const all = [];
     for (const o of [...f.suggest, ...seen]) if (o && String(o).trim() && !all.some((x) => suggestNorm(x) === suggestNorm(o))) all.push(String(o).trim());
     const q = suggestNorm(value);

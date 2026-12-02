@@ -1,5 +1,5 @@
 // v0.37: Yemek: Kahvaltı/Öğle/Akşam ayrı düğmeler; yer Ev iken "Nasıl" (Ev yapımı/Dışarıdan alındı/Sipariş edildi), ücret yalnız dışarıdan/siparişte;
-// başka yerde ücret hep açık. Gider Yeme-İçme › öğün. "Ne yedim" alanı yok (eski yazılanlar nota taşınır, seed 40).
+// başka yerde ücret hep açık. v0.371: dışarıdan/siparişte "Nereden" (öneri + elle). Gider Yeme-İçme › öğün. "Ne yedim" alanı yok (eski yazılanlar nota taşınır, seed 40).
 const { chromium } = require('playwright'); const fs = require('fs');
 (async () => {
   const W = __dirname + '/', S = (process.env.SHOTS || '/tmp/shots/');
@@ -43,6 +43,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   const on = await page.$$eval('.sheet:last-child .seg button.on', (x) => x.map((e) => e.textContent).join(','));
   ok(on.includes('Kahvaltı') && on.includes('Ev yapımı'), 'Kahvaltı + Ev yapımı seçili: ' + on);
   ok(!(await page.$('#act-amount')), 'Ev yapımı: ücret yok');
+  ok(!(await page.$('#f-from')), 'Ev yapımı: Nereden yok');
   ok(!(await page.evaluate(() => document.querySelector('.sheet:last-child').innerText.includes('Ne yedim'))), '"Ne yedim" alanı yok');
   await page.screenshot({ path: S + 'food-evyapimi.png', fullPage: true });
   await save(page);
@@ -52,19 +53,26 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await add(page, 'Akşam yemeği');
   await page.click('.sheet:last-child .seg button:has-text("Sipariş edildi")'); await page.waitForTimeout(100);
   ok(!!(await page.$('#act-amount')), 'Sipariş edildi: ücret alanı var');
+  ok(!!(await page.$('#f-from')), 'Sipariş: Nereden var');
+  await page.click('#f-from'); await page.waitForTimeout(100);
+  const sug = await page.locator('#f-from-list .main').allTextContents();
+  ok(['Getir by Uber Eats', 'Trendyol Go by Uber Eats', 'Yemeksepeti', 'Migros Yemek'].every((x) => sug.includes(x)), 'öneriler: ' + sug.join(', '));
+  await page.click('#f-from-list .row:has-text("Yemeksepeti")'); await page.waitForTimeout(100);
   await page.fill('#act-amount', '450'); await page.screenshot({ path: S + 'food-siparis.png', fullPage: true });
   await save(page);
   f = await lastFood(page);
-  ok(f && f.values.source === 'Sipariş edildi' && f.cost && f.cost.amount === 450 && f.cost.category === 'Yeme-İçme › Akşam Yemeği', 'sipariş: 450 ₺, ' + (f && f.cost && f.cost.category));
+  ok(f && f.values.source === 'Sipariş edildi' && f.cost && f.cost.amount === 450 && f.cost.category === 'Yeme-İçme › Akşam Yemeği' && f.values.from === 'Yemeksepeti', 'sipariş Yemeksepeti: 450 ₺, ' + (f && f.cost && f.cost.category));
   // Dışarıdan alındı da ücret açar
   await add(page, 'Öğle yemeği');
   await page.click('.sheet:last-child .seg button:has-text("Dışarıdan alındı")'); await page.waitForTimeout(100);
   ok(!!(await page.$('#act-amount')), 'Dışarıdan alındı: ücret alanı var');
+  await page.fill('#f-from', 'Köşedeki Dönerci'); await page.waitForTimeout(100);
+  ok((await page.inputValue('#f-from')) === 'Köşedeki Dönerci', 'Nereden elle yazılabiliyor');
   // Başka yer: Nasıl sorulmaz, ücret açık
   await page.click('#act-place'); await page.waitForTimeout(200);
   await page.click('.sheet >> nth=-1 >> text=Köfteci Lokantası'); await page.waitForTimeout(200);
   ok((await page.locator('#act-place').textContent()).includes('Köfteci'), 'yer Lokanta seçildi');
-  ok(!(await page.isVisible('.sheet:last-child .seg button:has-text("Ev yapımı")')), 'Ev dışında "Nasıl" yok');
+  ok(!(await page.isVisible('.sheet:last-child .seg button:has-text("Ev yapımı")')) && !(await page.$('#f-from')), 'Ev dışında "Nasıl" ve "Nereden" yok');
   ok(!!(await page.$('#act-amount')), 'Ev dışında ücret alanı var');
   // Aynı saatte iki yerde olunamaz: lokanta yemeği dün öğlen.
   const y = new Date(Date.now() - 86400e3), pd = (n) => String(n).padStart(2, '0');
@@ -72,6 +80,12 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.fill('#act-amount', '320'); await page.screenshot({ path: S + 'food-lokanta.png', fullPage: true });
   await save(page);
   f = await lastFood(page);
-  ok(f && f.placeId === 'pr' && !f.values.source && f.cost && f.cost.category === 'Yeme-İçme › Öğle Yemeği', 'lokanta: Nasıl kaydedilmedi, gider ' + (f && f.cost && f.cost.category));
+  ok(f && f.placeId === 'pr' && !f.values.source && !f.values.from && f.cost && f.cost.category === 'Yeme-İçme › Öğle Yemeği', 'lokanta: Nasıl kaydedilmedi, gider ' + (f && f.cost && f.cost.category));
+  // Elle yazılan dükkân sonraki siparişte öneride (kaydedilmiş bir kayıttan).
+  await page.evaluate(() => { const a = Store.list('activities').find((x) => x.typeId === 'food' && x.values.from === 'Yemeksepeti'); Store.save('activities', { ...a, values: { ...a.values, from: 'Köşedeki Dönerci' } }); });
+  await add(page, 'Akşam yemeği'); await page.click('.sheet:last-child .seg button:has-text("Sipariş edildi")'); await page.waitForTimeout(100);
+  await page.click('#f-from'); await page.waitForTimeout(100);
+  ok((await page.locator('#f-from-list .main').allTextContents()).includes('Köşedeki Dönerci'), 'elle yazılan sonra öneride');
+  await page.screenshot({ path: S + 'food-nereden.png', fullPage: true });
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); console.log(fails ? fails + ' FAIL' : 'ALL OK'); await b.close();
 })();
