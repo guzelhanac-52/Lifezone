@@ -138,12 +138,12 @@ const BOOK_READ = { name: 'Kitap okuma', emoji: '📖', color: '#d97706', usesDu
 // Futbol: sonuç düğmeli; yer ve ücret son maçtan gelir.
 // v0.38.1: skor iki ayrı kutu (bizim takım / rakip takım; ikisi girilince sonuç kendiliğinden seçilir), halısaha puanı (rateBy: mekânın ortalaması gösterilir).
 const FOOTBALL_SCORE = [fld('scoreUs', 'Skor · bizim takım', 'number', { unit: 'gol' }), fld('scoreThem', 'Skor · rakip takım', 'number', { unit: 'gol' })];
-const FOOTBALL_RATE = fld('placeRate', 'Halısaha puanı', 'rating');
+const FOOTBALL_RATE = fld('placeRate', 'Mekân puanı', 'rating'); // v0.39.2: her aktivitede ortak ad
 // v0.39: Basketbol oynama, futbolun aynısı (krampon yok, beraberlik yok, gol yerine sayı); akışta "Basketbol Maçı 78-70 (Galibiyet)".
 // v0.39.1 (Ahmet: genelde serbest sokak basketbolu): skor, attığım sayı ve performans yok. Mesafe isteğe bağlı (akıllı saat varsa).
 const SPORT_DIST = fld('dist', 'Mesafe', 'number', { unit: 'km' });
 const BASKETBALL = { name: 'Basketbol oynama', emoji: '🏀', color: '#ea580c', usesDuration: true, durationInput: true, defaultDur: 60, quick: [45, 60, 90, 120], usesCost: true, usesPlace: true, repeatLast: true, rateBy: 'placeRate', matchTitle: 'Basketbol Maçı', category: 'Spor',
-  fields: [fld('result', 'Sonuç', 'choice', { options: ['Galibiyet', 'Mağlubiyet'], seg: true }), SPORT_DIST, fld('placeRate', 'Saha puanı', 'rating')] };
+  fields: [SPORT_DIST, fld('placeRate', 'Mekân puanı', 'rating')] }; // v0.39.2: sonuç da yok
 const FOOTBALL = { name: 'Futbol oynama', emoji: '⚽', color: '#16a34a', usesDuration: true, durationInput: true, defaultDur: 60, quick: [60, 90, 120], usesCost: true, usesPlace: true, repeatLast: true, rateBy: 'placeRate', scorePair: ['scoreUs', 'scoreThem'],
   fields: [fld('result', 'Sonuç', 'choice', { options: ['Galibiyet', 'Beraberlik', 'Mağlubiyet'], seg: true }), fld('boots', 'Krampon', 'item', { itemTypes: ['i_cleats'] }), ...FOOTBALL_SCORE, fld('goals', 'Attığım gol', 'number', { unit: 'gol' }), SPORT_DIST, fld('perf', 'Performans', 'rating'), FOOTBALL_RATE] };
 // Dizi: bölümler ya sezon/bölüm diye ya da 1'den sırayla numaralanır. Sezonların bölüm sayıları item.seasons dizisinde.
@@ -321,8 +321,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.39.1';
-const SEED_VERSION = 46;
+const APP_VERSION = 'v0.39.2';
+const SEED_VERSION = 47;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -808,6 +808,11 @@ const Store = {
       if (bb) { const { scorePair, ...rest } = bb; const fl = (bb.fields || []).filter((f) => !['scoreUs', 'scoreThem', 'goals', 'perf'].includes(f.id)); if (!fl.some((f) => f.id === 'dist')) { const i = fl.findIndex((f) => f.id === 'result'); fl.splice(i + 1, 0, SPORT_DIST); } this.save('types', { ...rest, fields: fl }); }
       const fb = this.get('types', 'football');
       if (fb && !(fb.fields || []).some((f) => f.id === 'dist')) { const fl = [...fb.fields], i = fl.findIndex((f) => f.id === 'goals'); fl.splice(i >= 0 ? i + 1 : fl.length, 0, SPORT_DIST); this.save('types', { ...fb, fields: fl }); }
+    }
+    if (v < 47 && v > 0) {
+      // v0.39.2: "Halısaha puanı" / "Saha puanı" → "Mekân puanı" (ortak ad).
+      const bb = this.get('types', 'basketball'); if (bb) this.save('types', { ...bb, fields: (bb.fields || []).filter((f) => f.id !== 'result') }); // basketbolda sonuç yok
+      for (const id of ['football', 'basketball']) { const t = this.get('types', id); if (t) this.save('types', { ...t, fields: (t.fields || []).map((f) => (f.id === 'placeRate' && /saha puanı/i.test(f.name) ? { ...f, name: 'Mekân puanı' } : f)) }); }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },

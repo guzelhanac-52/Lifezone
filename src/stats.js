@@ -751,7 +751,8 @@ function FootballExtra({ all, y0, y1, ms, me, yr, basket }) {
   const badge = { Galibiyet: ['G', 'income'], Beraberlik: ['B', 'muted'], Mağlubiyet: ['M', 'expense'] };
   const resRows = [{ name: '✅ Galibiyet', value: ty.w }, ...(basket ? [] : [{ name: '🤝 Beraberlik', value: ty.d }]), { name: '❌ Mağlubiyet', value: ty.l }];
   return html`
-    <div class="section-h">Sonuçlar</div>
+    ${!basket && html`<div class="section-h">Sonuçlar</div>`}
+    ${!basket && html`<div>
     <div class="tiles">
       <${Tile} k="Bu ay" v=${tm.w + tm.d + tm.l ? wl(tm) : '–'} />
       <${Tile} k=${String(yr)} v=${played ? wl(ty) : '–'} />
@@ -760,7 +761,7 @@ function FootballExtra({ all, y0, y1, ms, me, yr, basket }) {
     ${form.length > 0 && html`<div class="group" style=${{ marginTop: '8px' }}><div class="field"><span class="lbl">Son ${form.length} maç</span>
       <div class="ctl form-strip">${form.map((a) => html`<b class=${'res ' + badge[res(a)][1]} title=${F.shortDate(a.start)}>${badge[res(a)][0]}</b>`)}</div></div>
       <div class="field"><span class="lbl">Yenilmezlik serisi</span><div class="ctl num">${unbeaten} maç</div></div></div>`}
-    ${played > 0 && html`<${HBars} rows=${resRows} fmt=${(v) => v + ' maç'} />`}
+    ${played > 0 && html`<${HBars} rows=${resRows} fmt=${(v) => v + ' maç'} />`}</div>`}
     <div class="section-h">${basket ? 'Mesafe' : 'Goller'} ve ücret</div>
     <div class="tiles">
       ${!basket && html`<${Tile} k=${G + ' · ' + yr} v=${withGoals.length ? goalsOf(inY) : '–'} />
