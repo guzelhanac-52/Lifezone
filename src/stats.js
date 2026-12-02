@@ -691,11 +691,11 @@ function TravelStats() {
   const count = (f) => { const m = {}; for (const a of all) { const k = (f(a) || '').trim(); if (k) m[k] = (m[k] || 0) + 1; } return Object.entries(m).sort((x, y) => y[1] - x[1]).map(([name, value]) => ({ name, value })); };
   const byVeh = count((a) => v(a).by), byCity = count((a) => v(a).to);
   const years = []; for (const a of all) { const k = a.approx ? 'Tarihi belirsiz' : String(new Date(a.start).getFullYear()); if (!years.length || years[years.length - 1].k !== k) years.push({ k, list: [] }); years[years.length - 1].list.push(a); }
-  const VE = { 'Uçak': '✈️', 'Otobüs': '🚌', 'Tren': '🚆', 'Gemi / Feribot': '⛴️', [OWN_CAR]: '🚗' };
+  const VE = { 'Uçak': '✈️', 'Otobüs': '🚌', 'Hızlı Tren': '🚄', 'Tren': '🚆', 'Deniz Otobüsü': '🛥️', 'Vapur': '⛴️', 'Arabalı Vapur': '🚢', 'Gemi / Feribot': '⛴️', [OWN_CAR]: '🚗' };
   return html`
     <div class="tiles" style=${{ marginTop: '12px' }}>
       <${Tile} k="Yolculuk" v=${all.length} />
-      <${Tile} k="Özel araçla km" v=${km ? F.num(km) + ' km' : '–'} />
+      <${Tile} k="Toplam km" v=${km ? F.num(km) + ' km' : '–'} />
       <${Tile} k="Toplam ücret" v=${cost ? F.money(cost) : '–'} />
     </div>
     ${byVeh.length > 0 && html`<div class="section-h">Araç türü</div><${HBars} rows=${byVeh.map((r) => ({ ...r, name: (VE[r.name] || '🧳') + ' ' + r.name }))} fmt=${(x) => x + ' kez'} />`}

@@ -241,10 +241,12 @@ function itemIfOk(f, values) {
   return !it || ((it.values || {})[f.itemIf[1]] || '') === f.itemIf[2];
 }
 // Seyahat: özel araçta firma ve bilet (koltuk, numara) sorulmaz, mesafe sorulur.
-const OWN_CAR = 'Özel araç';
+const OWN_CAR = 'Özel Araç'; // v0.47.2: eskiden 'Özel araç'
+const TRAVEL_KINDS = [OWN_CAR, 'Uçak', 'Otobüs', 'Hızlı Tren', 'Tren', 'Deniz Otobüsü', 'Vapur', 'Arabalı Vapur'];
 const TRAVEL = { name: 'Seyahat', emoji: '✈️', color: '#0284c7', usesDuration: true, durationInput: true, defaultDur: 60, quick: [30, 60, 90, 120, 180, 240, 360, 480], usesCost: true, usesPlace: false, usesTicket: true, ticketAlways: true, ticketUnless: ['by', OWN_CAR], category: 'Seyahat',
-  fields: [fld('from', 'Nereden', 'text'), fld('to', 'Nereye', 'text'), fld('by', 'Araç türü', 'choice', opts('Uçak', 'Otobüs', 'Tren', 'Gemi / Feribot', OWN_CAR, 'Diğer')),
-    fld('company', 'Firma', 'text', { hideIf: ['by', OWN_CAR] }), fld('km', 'Mesafe', 'number', { unit: 'km', showIf: ['by', OWN_CAR] })] };
+  costHideIf: ['by', [OWN_CAR]], // v0.47.2 (Ahmet): Seyahat türü en üstte; özel araçta ücret ve km sorulmaz (eski km/ücret kayıtta kalır, düzenlerken görünür)
+  fields: [fld('by', 'Seyahat türü', 'choice', { options: TRAVEL_KINDS }), fld('from', 'Nereden', 'text'), fld('to', 'Nereye', 'text'),
+    fld('company', 'Firma', 'text', { hideIf: ['by', OWN_CAR] }), fld('km', 'Mesafe', 'number', { unit: 'km', oldOnly: true })] };
 // Hastane randevusu: tarih + saat (başlangıç), kurum ve türü, branş, doktor, randevu türü, reçete, sonraki kontrol.
 const HOSPITAL = { name: 'Hastane randevusu', emoji: '🏥', color: '#e11d48', usesDuration: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30, 45, 60], usesCost: true, usesPlace: true, category: 'Sağlık',
   fields: [fld('diag', 'Hastalık / tanı', 'text'), fld('inst', 'Kurum', 'text'),
@@ -365,8 +367,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.47.1';
-const SEED_VERSION = 56;
+const APP_VERSION = 'v0.47.2';
+const SEED_VERSION = 57;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -957,6 +959,16 @@ const Store = {
         if (m && m.length === 2 && m[0].trim() && m[1].trim()) this.save('activities', { ...a, values: { ...rest, team1: m[0].trim(), team2: m[1].trim() } });
         else this.save('activities', { ...a, values: rest, note: [name, a.note].filter(Boolean).join(' · ') });
       }
+    }
+    if (v < 57 && v > 0) {
+      // v0.47.2 (Ahmet): Seyahat türü en üstte, yeni liste; özel araçta ücret ve km sorulmaz. Eski "Özel araç" → "Özel Araç", "Gemi / Feribot" → "Vapur" ("Diğer" olduğu gibi kalır).
+      const tv = this.get('types', 'travel');
+      if (tv) {
+        const keep = (tv.fields || []).filter((f) => !TRAVEL.fields.some((x) => x.id === f.id));
+        this.save('types', { ...tv, name: tv.name, ticketUnless: TRAVEL.ticketUnless, costHideIf: TRAVEL.costHideIf, fields: [...TRAVEL.fields, ...keep] });
+      }
+      const RN = { 'Özel araç': OWN_CAR, 'Gemi / Feribot': 'Vapur' };
+      for (const a of this.list('activities')) if (a.typeId === 'travel' && a.values && RN[a.values.by]) this.save('activities', { ...a, values: { ...a.values, by: RN[a.values.by] } });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -1950,7 +1962,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   // Ev yapımı yemekte puan sorulmaz (yalnız yer Ev iken; başka yerde puan açık).
   const homeHidden = (f) => (f.atHomeOnly && !atHomeNow) || (f.notHomeMade && type.homeSrc && atHomeNow && s.values[type.homeSrc[0]] === type.homeSrc[1]);
   // v0.42.1 (Ahmet): "Kaç bölüm" sorulmaz (her kayıt 1 bölüm); eski çok bölümlü kayıt düzenlenirken görünür.
-  const shownFields = (type.fields || []).filter((f) => !(type.episodes && f.id === type.episodes[1] && isFlat(epItem)) && !(type.episodes && f.id === type.episodes[3] && !(existing && existing.values && existing.values[f.id] > 1)) && fieldShown(f, s.values) && !homeHidden(f));
+  const shownFields = (type.fields || []).filter((f) => !(type.episodes && f.id === type.episodes[1] && isFlat(epItem)) && !(type.episodes && f.id === type.episodes[3] && !(existing && existing.values && existing.values[f.id] > 1)) && fieldShown(f, s.values) && !homeHidden(f) && !(f.oldOnly && !(existing && existing.values && existing.values[f.id] != null))); // oldOnly: yalnız eski kayıtta değer varsa görünür
   // v0.42: sezon/bölüm seçim listesi; sayıları bilinmiyorsa eskisi gibi elle yazılır.
   const epField = (f) => {
     if (!type.episodes || !epItem || (f.id !== type.episodes[1] && f.id !== type.episodes[2])) return f;
@@ -1971,7 +1983,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   // Ücret bazı türlerde bir seçime bağlı (ör. tıraşta sadece "Berberde").
   const showCost = type.usesCost && (!type.costIf || s.values[type.costIf[0]] === type.costIf[1])
     && (!type.homeSrc || !atHomeNow || s.values[type.homeSrc[0]] !== type.homeSrc[1]) // Yemek: Ev yapımında ücret yok
-    && (!type.costHideIf || !type.costHideIf[1].includes(s.values[type.costHideIf[0]])) // v0.44.1 Film: TV/YouTube'da ücret yok
+    && (!type.costHideIf || !type.costHideIf[1].includes(s.values[type.costHideIf[0]]) || !!(existing && existing.cost && existing.cost.amount > 0)) // eski ücret kaybolmasın; v0.44.1 Film: TV/YouTube'da ücret yok
     && (!type.costUnless || s.values[type.costUnless[0]] !== type.costUnless[1] || !shownFields.some((f) => f.id === type.costUnless[0])); // v0.44 Film: Abonelikte ücret yok
   // Film: yer ve bilet yalnızca "Sinema" seçilince.
   const showPlace = (type.usesPlace || type.atHome) && (!type.placeIf || s.values[type.placeIf[0]] === type.placeIf[1]);
@@ -2228,7 +2240,7 @@ function FieldInput({ f, value, onChange, typeId, values }) {
       ctl = html`<${Stars} value=${value} onChange=${onChange} />`; break;
     case 'choice': if (f.seg) { ctl = html`<${Seg} value=${value || ''} options=${(f.options || []).map((o) => [o, o])} onChange=${(v) => onChange(v === value ? null : v)} />`; break; }
       ctl = html`<select class="in" id=${id} value=${value || ''} onChange=${(e) => onChange(e.target.value || null)}>
-      <option value="">Seçilmedi</option>${(f.options || []).map((o) => html`<option value=${o}>${o}</option>`)}</select>`; break;
+      <option value="">Seçilmedi</option>${[...(f.options || []), ...(value && !(f.options || []).includes(value) ? [value] : [])].map((o) => html`<option value=${o}>${o}</option>`)}</select>`; break;
     case 'place': {
       const p = Store.get('places', value);
       ctl = html`<button class="linkbtn" id=${id} onClick=${() => Nav.push(PlacePicker, { value, onPick: onChange })}>${p ? p.name : 'Seç'}</button>`; break;
@@ -3882,11 +3894,11 @@ function TravelStats() {
   const count = (f) => { const m = {}; for (const a of all) { const k = (f(a) || '').trim(); if (k) m[k] = (m[k] || 0) + 1; } return Object.entries(m).sort((x, y) => y[1] - x[1]).map(([name, value]) => ({ name, value })); };
   const byVeh = count((a) => v(a).by), byCity = count((a) => v(a).to);
   const years = []; for (const a of all) { const k = a.approx ? 'Tarihi belirsiz' : String(new Date(a.start).getFullYear()); if (!years.length || years[years.length - 1].k !== k) years.push({ k, list: [] }); years[years.length - 1].list.push(a); }
-  const VE = { 'Uçak': '✈️', 'Otobüs': '🚌', 'Tren': '🚆', 'Gemi / Feribot': '⛴️', [OWN_CAR]: '🚗' };
+  const VE = { 'Uçak': '✈️', 'Otobüs': '🚌', 'Hızlı Tren': '🚄', 'Tren': '🚆', 'Deniz Otobüsü': '🛥️', 'Vapur': '⛴️', 'Arabalı Vapur': '🚢', 'Gemi / Feribot': '⛴️', [OWN_CAR]: '🚗' };
   return html`
     <div class="tiles" style=${{ marginTop: '12px' }}>
       <${Tile} k="Yolculuk" v=${all.length} />
-      <${Tile} k="Özel araçla km" v=${km ? F.num(km) + ' km' : '–'} />
+      <${Tile} k="Toplam km" v=${km ? F.num(km) + ' km' : '–'} />
       <${Tile} k="Toplam ücret" v=${cost ? F.money(cost) : '–'} />
     </div>
     ${byVeh.length > 0 && html`<div class="section-h">Araç türü</div><${HBars} rows=${byVeh.map((r) => ({ ...r, name: (VE[r.name] || '🧳') + ' ' + r.name }))} fmt=${(x) => x + ' kez'} />`}

@@ -241,10 +241,12 @@ function itemIfOk(f, values) {
   return !it || ((it.values || {})[f.itemIf[1]] || '') === f.itemIf[2];
 }
 // Seyahat: özel araçta firma ve bilet (koltuk, numara) sorulmaz, mesafe sorulur.
-const OWN_CAR = 'Özel araç';
+const OWN_CAR = 'Özel Araç'; // v0.47.2: eskiden 'Özel araç'
+const TRAVEL_KINDS = [OWN_CAR, 'Uçak', 'Otobüs', 'Hızlı Tren', 'Tren', 'Deniz Otobüsü', 'Vapur', 'Arabalı Vapur'];
 const TRAVEL = { name: 'Seyahat', emoji: '✈️', color: '#0284c7', usesDuration: true, durationInput: true, defaultDur: 60, quick: [30, 60, 90, 120, 180, 240, 360, 480], usesCost: true, usesPlace: false, usesTicket: true, ticketAlways: true, ticketUnless: ['by', OWN_CAR], category: 'Seyahat',
-  fields: [fld('from', 'Nereden', 'text'), fld('to', 'Nereye', 'text'), fld('by', 'Araç türü', 'choice', opts('Uçak', 'Otobüs', 'Tren', 'Gemi / Feribot', OWN_CAR, 'Diğer')),
-    fld('company', 'Firma', 'text', { hideIf: ['by', OWN_CAR] }), fld('km', 'Mesafe', 'number', { unit: 'km', showIf: ['by', OWN_CAR] })] };
+  costHideIf: ['by', [OWN_CAR]], // v0.47.2 (Ahmet): Seyahat türü en üstte; özel araçta ücret ve km sorulmaz (eski km/ücret kayıtta kalır, düzenlerken görünür)
+  fields: [fld('by', 'Seyahat türü', 'choice', { options: TRAVEL_KINDS }), fld('from', 'Nereden', 'text'), fld('to', 'Nereye', 'text'),
+    fld('company', 'Firma', 'text', { hideIf: ['by', OWN_CAR] }), fld('km', 'Mesafe', 'number', { unit: 'km', oldOnly: true })] };
 // Hastane randevusu: tarih + saat (başlangıç), kurum ve türü, branş, doktor, randevu türü, reçete, sonraki kontrol.
 const HOSPITAL = { name: 'Hastane randevusu', emoji: '🏥', color: '#e11d48', usesDuration: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30, 45, 60], usesCost: true, usesPlace: true, category: 'Sağlık',
   fields: [fld('diag', 'Hastalık / tanı', 'text'), fld('inst', 'Kurum', 'text'),
@@ -365,8 +367,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.47.1';
-const SEED_VERSION = 56;
+const APP_VERSION = 'v0.47.2';
+const SEED_VERSION = 57;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -957,6 +959,16 @@ const Store = {
         if (m && m.length === 2 && m[0].trim() && m[1].trim()) this.save('activities', { ...a, values: { ...rest, team1: m[0].trim(), team2: m[1].trim() } });
         else this.save('activities', { ...a, values: rest, note: [name, a.note].filter(Boolean).join(' · ') });
       }
+    }
+    if (v < 57 && v > 0) {
+      // v0.47.2 (Ahmet): Seyahat türü en üstte, yeni liste; özel araçta ücret ve km sorulmaz. Eski "Özel araç" → "Özel Araç", "Gemi / Feribot" → "Vapur" ("Diğer" olduğu gibi kalır).
+      const tv = this.get('types', 'travel');
+      if (tv) {
+        const keep = (tv.fields || []).filter((f) => !TRAVEL.fields.some((x) => x.id === f.id));
+        this.save('types', { ...tv, name: tv.name, ticketUnless: TRAVEL.ticketUnless, costHideIf: TRAVEL.costHideIf, fields: [...TRAVEL.fields, ...keep] });
+      }
+      const RN = { 'Özel araç': OWN_CAR, 'Gemi / Feribot': 'Vapur' };
+      for (const a of this.list('activities')) if (a.typeId === 'travel' && a.values && RN[a.values.by]) this.save('activities', { ...a, values: { ...a.values, by: RN[a.values.by] } });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
