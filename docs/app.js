@@ -299,7 +299,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.35';
+const APP_VERSION = 'v0.36';
 const SEED_VERSION = 39;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -4702,7 +4702,8 @@ function placeBlocks(acts) {
     if (t.transport) { out.push({ kind: 'move', a }); continue; }
     const pid = actPlaceId(a), p = pid && Store.get('places', pid);
     const last = out[out.length - 1];
-    if (p && last && last.kind === 'place' && last.place.id === p.id) { last.acts.push(a); last.end = Math.max(last.end, a.end || a.start); continue; }
+    // Gece yarısını aşan birleşme yalnız Ev'de (dün son kayıt evde, bugün ilk kayıt evde: hiç çıkmamış gibi).
+    if (p && last && last.kind === 'place' && last.place.id === p.id && (p.id === homeId() || dayKey(a.start) <= dayKey(last.end))) { last.acts.push(a); last.end = Math.max(last.end, a.end || a.start); continue; }
     out.push(p ? { kind: 'place', place: p, acts: [a], start: a.start, end: a.end || a.start } : { kind: 'act', a });
   }
   for (let i = 0; i < out.length; i++) {
@@ -4712,6 +4713,19 @@ function placeBlocks(acts) {
     if (nx && nx.kind === 'move' && (nx.a.values || {}).from === b.place.id) b.end = Math.max(b.end, nx.a.start);
   }
   return out;
+}
+
+/** Seçili günün mekân blokları. Komşu günlerin kayıtları da hesaba katılır: dünün son kaydı da bugünün ilki de
+   Ev'deyse Ev kutusu "dünden" başlar (ertesi gün de evdeyse "yarına" uzar). Kutunun içinde yalnız o günün kayıtları görünür. */
+function dayBlocks(acts, day) {
+  const d0 = new Date(day + 'T00:00:00').getTime(), d1 = addDays(new Date(day + 'T00:00:00'), 1).getTime();
+  const w0 = addDays(new Date(d0), -1).getTime(), w1 = addDays(new Date(d1), 1).getTime();
+  const mine = new Set(acts.map((a) => a.id));
+  const ctx = Q.feedActivities().filter((a) => mine.has(a.id) || (a.start < w1 && (a.end || a.start) >= w0));
+  for (const a of acts) if (!ctx.includes(a)) ctx.push(a);
+  ctx.sort((a, b) => a.start - b.start);
+  return placeBlocks(ctx).map((b) => (b.kind === 'place' ? { ...b, acts: b.acts.filter((a) => mine.has(a.id)) } : b))
+    .filter((b) => (b.kind === 'place' ? b.acts.length > 0 : mine.has(b.a.id)));
 }
 
 /** Mekân kutusuna dokununca: o mekâna geliş ve oradan ayrılış saati (evden kaçta çıktım gibi).
@@ -4748,7 +4762,7 @@ function StayEditor({ block }) {
 }
 
 function PlaceDay({ acts, day }) {
-  return html`<div class="tl">${placeBlocks(acts).map((b) => {
+  return html`<div class="tl">${dayBlocks(acts, day).map((b) => {
     if (b.kind === 'act' && !fromToType(b.a)) return html`<div class="tl-place noplace" style=${{ '--c': '#6b7280' }}>
       <button class="tl-phead" onClick=${() => Nav.push(ActivityDetail, { id: b.a.id })}>
         <span class="tl-time num">${tlTime(b.a.start, b.a.end, day)}</span>
@@ -4786,7 +4800,7 @@ function DayGrid({ acts, day }) {
   const d0 = new Date(day + 'T00:00:00').getTime(), d1 = addDays(new Date(day + 'T00:00:00'), 1).getTime();
   const H = (d1 - d0) / 36e5;
   useAutoRoutes();
-  const pb = placeBlocks(acts), seq = [];
+  const pb = dayBlocks(acts, day), seq = [];
   // İki mekân arasında ulaşım kaydı yoksa: kesikli çizgiyle otomatik araba (haritadaki gibi; dokununca Ulaşım kaydı açılır).
   pb.forEach((b, i) => {
     seq.push(b);
