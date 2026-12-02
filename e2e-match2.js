@@ -41,7 +41,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   ok(m2.values.score == null && /Skor: iyi maçtı/.test(m2.note), 'göç: sayı olmayan skor nota taşındı');
   ok(catPath(d, m1.cost.catId) === 'Spor › Halı Saha Ücreti', 'göç: gider ' + catPath(d, m1.cost.catId));
   const ff = d.types.find((t) => t.id === 'football').fields.map((f) => f.id).join(',');
-  ok(/scoreUs,scoreThem/.test(ff) && !/(^|,)score(,|$)/.test(ff) && /perf/.test(ff) && /placeRate/.test(ff), 'göç: alanlar ' + ff);
+  ok(/scoreUs,scoreThem/.test(ff) && !/(^|,)score(,|$)/.test(ff) && /perf/.test(ff) && !/placeRate/.test(ff), 'göç: alanlar (Mekân puanı v0.40 ortak satır) ' + ff);
 
   // Yeni maç.
   await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Futbol")'); await page.waitForTimeout(250);
@@ -76,7 +76,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.screenshot({ path: S + 'm2-cleat-detail.png' });
   // Berber ortalaması da görünür.
   await page.evaluate(() => { const x = JSON.parse(localStorage.getItem('lifezone.local.v1')); x.places.push({ id: 'b1', name: 'Makas Berber', city: 'Ankara', lat: 39.9, lon: 32.8 });
-    x.activities.push({ id: 'h1', typeId: 'haircut', start: Date.now() - 20 * 864e5, end: Date.now() - 20 * 864e5 + 18e5, placeId: 'b1', values: { where: 'Berberde', what: 'Saç', happy: 3 } }); localStorage.setItem('lifezone.local.v1', JSON.stringify(x)); });
+    x.activities.push({ id: 'h1', typeId: 'haircut', start: Date.now() - 20 * 864e5, end: Date.now() - 20 * 864e5 + 18e5, placeId: 'b1', values: { where: 'Berberde', what: 'Saç', placeRate: 3 } }); localStorage.setItem('lifezone.local.v1', JSON.stringify(x)); });
   await page.goto('http://app.test/'); await page.waitForTimeout(900);
   await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Saç Tıraşı")'); await page.waitForTimeout(250);
   const pr = await page.locator('#place-rating').textContent().catch(() => '');

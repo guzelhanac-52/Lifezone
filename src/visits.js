@@ -118,6 +118,7 @@ function VisitEditor({ id, placeId, day, closeAll }) {
     return x;
   });
   const [note, setNote] = useState(existing ? existing.note || '' : '');
+  const [rate, setRate] = useState(existing && existing.values ? existing.values.placeRate || null : null);
   const [added, setAdded] = useState([]);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -155,7 +156,7 @@ function VisitEditor({ id, placeId, day, closeAll }) {
       id: existing ? existing.id : undefined,
       typeId: existing ? existing.typeId : 'visit', title: existing ? existing.title || '' : '',
       start: r.start, end: existing && !r.approx && existing.end && existing.end > r.start ? existing.end : null,
-      values: existing ? existing.values || {} : {}, note: (note || '').trim(), placeId: pid,
+      values: (() => { const v = { ...((existing && existing.values) || {}) }; if (rate > 0 && placeRatable(place)) v.placeRate = rate; else delete v.placeRate; return v; })(), note: (note || '').trim(), placeId: pid,
       cost: existing ? existing.cost || null : null, ticket: existing ? existing.ticket || null : null,
       approx: r.approx, createdAt: existing ? existing.createdAt || Date.now() : Date.now(),
     };
@@ -164,7 +165,7 @@ function VisitEditor({ id, placeId, day, closeAll }) {
     Store.save('places', { ...place, lastUsed: Date.now() });
     try { const { p, y, m, y2, label, day: d, time } = w; localStorage.setItem('lifezone.visitWhen', JSON.stringify({ p, y, m, y2, label, day: d, time })); } catch (e) { /* yok say */ }
     if (again) {
-      setAdded((l) => [nid, ...l]); setPid(null); setNote('');
+      setAdded((l) => [nid, ...l]); setPid(null); setNote(''); setRate(null);
       toast('Eklendi: ' + place.name);
       return;
     }
@@ -197,6 +198,7 @@ function VisitEditor({ id, placeId, day, closeAll }) {
     <div class="section-h">Ne zaman</div>
     <${WhenInput} w=${w} onChange=${setW} />
 
+    ${placeRatable(place) && html`<div class="group" style=${{ marginTop: '12px' }}><${PlaceRateRow} value=${rate} onChange=${setRate} /></div><${PlaceRating} place=${place} exceptId=${existing && existing.id} />`}
     <div class="section-h">Not <span class="right muted">isteğe bağlı</span></div>
     <div class="group"><div class="field stack"><textarea class="in" id="v-note" placeholder="ör. Kiminle, ne için" value=${note} onInput=${(e) => setNote(e.target.value)}></textarea></div></div>
 

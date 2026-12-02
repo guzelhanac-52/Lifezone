@@ -208,6 +208,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   function save() {
     const values = {};
     for (const [k, v] of Object.entries(s.values)) if (v !== null && v !== undefined && v !== '' && !((type.fields || []).some((f) => f.id === k && (!fieldShown(f, s.values) || homeHidden(f))))) values[k] = v;
+    // Mekân puanı yalnız Ev dışındaki bir mekân seçiliyken saklanır.
+    if (!(showPlace && placeRatable(place))) delete values.placeRate;
     const rec = {
       id: existing ? existing.id : undefined,
       typeId, title: (s.title || '').trim(), start: s.start,
@@ -285,7 +287,6 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     ${shownFields.length > 0 && html`
       <div class="section-h">Bilgiler</div>
       <div class="group">${shownFields.map((f) => html`<${FieldInput} f=${f} typeId=${typeId} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
-    ${type.rateBy && place && place.id !== homeId() && shownFields.some((f) => f.id === type.rateBy) && html`<${PlaceRating} place=${place} field=${type.rateBy} exceptId=${existing && existing.id} />`}
     ${typeId === 'intimacy' && html`<div class="group" id="risk-row" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Gebelik riski</span><div class="ctl"><b id="risk-val">${Cycle.riskAt(s.start) || '–'}</b></div></div></div>
       <p class="note">${Cycle.has() ? '🌸 Eşinin adet takviminden kendiliğinden hesaplanır (Arşiv › Cinsel aktivite).' : html`Eşinin adet takvimi girilince kendiliğinden hesaplanır. <button class="linkbtn" id="risk-cycle" onClick=${() => Nav.push(CycleScreen)}>Adet takvimini aç</button>`}</p>`}
     ${type.transport && html`<${RouteSection} values=${s.values} route=${s.route}
@@ -330,8 +331,10 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
           <div class="main" id="act-place">${place ? html`<div class="title">${place.name}</div><div class="sub">${[place.id === homeId() ? 'Ev' : null, place.city].filter(Boolean).join(' · ')}</div>` : html`<div class="title">Yer seç</div><div class="sub">${type.atHome && !homeId() ? 'Ayarlar › Ev\'de evini seçersen kendiliğinden gelir' : 'Kayıtlı yerlerden seç veya yenisini yaz'}</div>`}</div>
           <span class="chev"><${Icon} name="right" size=${18} /></span>
         </button>
+        ${placeRatable(place) && html`<${PlaceRateRow} value=${s.values.placeRate} onChange=${(v) => setVal('placeRate', v)} />`}
         ${place && html`<button class="row tap" onClick=${() => up({ placeId: null })}><span class="expense small" style=${{ fontWeight: 600 }}>Mekânı kaldır</span></button>`}
-      </div>`}
+      </div>
+      ${placeRatable(place) && html`<${PlaceRating} place=${place} exceptId=${existing && existing.id} />`}`}
 
     <div class="section-h">Not</div>
     <div class="group"><div class="field stack"><textarea class="in" id="act-note" placeholder="Not ekle" value=${s.note} onInput=${(e) => up({ note: e.target.value })}></textarea></div></div>
@@ -343,11 +346,16 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
 /** Mekânın ortalama puanı: o mekânda daha önce verilen puanlar (halısaha, berber, restoran). Ör. 4.5/5 ⭐ (2). */
 function placeRatingOf(placeId, exceptId) {
   const rs = Store.list('activities').filter((a) => a.placeId === placeId && a.id !== exceptId && !Q.planned(a)).map((a) => {
-    const t = Store.get('types', a.typeId), r = t && t.rateBy && a.values && a.values[t.rateBy];
+    const r = a.values && a.values.placeRate; // v0.40: tek ortak alan, her türde
     return r > 0 ? { r, at: a.start } : null;
   }).filter(Boolean).sort((a, b) => b.at - a.at);
   return rs.length ? { avg: Math.round((rs.reduce((x, y) => x + y.r, 0) / rs.length) * 10) / 10, n: rs.length, last: rs[0].r } : null;
 }
+/** v0.40: Ev dışındaki her mekân için ortak "Mekân puanı" satırı (aktivite, ziyaret, kalış). */
+function PlaceRateRow({ value, onChange }) {
+  return html`<div class="field"><label>Mekân puanı</label><div class="ctl" id="place-rate"><${Stars} value=${value} onChange=${onChange} /></div></div>`;
+}
+const placeRatable = (p) => !!(p && p.id !== homeId());
 function PlaceRating({ place, exceptId }) {
   const pr = placeRatingOf(place.id, exceptId);
   return html`<p class="note" id="place-rating">📍 ${place.name}: ${pr ? html`<b>${F.num(pr.avg)}/5 ⭐</b> (${pr.n})${pr.n > 1 ? ' · son puanın ' + pr.last : ''}. Yeni puanın ortalamaya eklenir.` : 'henüz puan yok; verdiğin puan bu mekânın ortalaması olur.'}</p>`;
@@ -431,6 +439,7 @@ function ActivityDetail({ id }) {
       ${a.end && html`<div class="field"><span class="lbl">Bitiş</span><div class="ctl">${F.dateTime(a.end)}</div></div>`}
       ${d && html`<div class="field"><span class="lbl">Süre</span><div class="ctl num">${F.dur(d)}</div></div>`}
     </div>`}
+    ${a.values && a.values.placeRate > 0 && html`<div class="group" id="det-placerate" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Mekân puanı</span><div class="ctl">${'★'.repeat(a.values.placeRate) + '☆'.repeat(Math.max(0, 5 - a.values.placeRate))}</div></div></div>`}
     ${fields.length > 0 && html`<div class="section-h">Bilgiler</div><div class="group">${fields.map(([k, v, f]) => f.kind === 'item'
       ? html`<button class="row tap" onClick=${() => Nav.push(ItemDetail, { id: a.values[f.id] })}><div class="main"><div class="sub">${k}</div><div class="title">${v}</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`
       : html`<div class="field"><span class="lbl">${k}</span><div class="ctl" style=${{ textAlign: 'right' }}>${v}</div></div>`)}</div>`}

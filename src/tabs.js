@@ -102,11 +102,13 @@ function StayEditor({ block }) {
   const stay = block.acts.find((a) => (Store.get('types', a.typeId) || {}).visit && !a.approx);
   const [s, setS] = useState(block.start), [e, setE] = useState(block.end > block.start ? block.end : null);
   const [err, setErr] = useState('');
+  const [rate, setRate] = useState(stay && stay.values ? stay.values.placeRate || null : null);
   const others = block.acts.filter((a) => a !== stay);
   function save() {
     if (!e || e <= s) { setErr('Ayrılış saati, geliş saatinden sonra olmalı.'); return; }
     setErr('');
-    const rec = stay ? { ...stay, start: s, end: e } : { typeId: 'visit', title: '', start: s, end: e, values: {}, note: '', placeId: p.id, cost: null, ticket: null, approx: null, createdAt: Date.now() };
+    const rec = stay ? { ...stay, start: s, end: e, values: { ...(stay.values || {}) } } : { typeId: 'visit', title: '', start: s, end: e, values: {}, note: '', placeId: p.id, cost: null, ticket: null, approx: null, createdAt: Date.now() };
+    if (rate > 0 && placeRatable(p)) rec.values.placeRate = rate; else delete rec.values.placeRate;
     if (clashBlock(rec)) return;
     Store.save('activities', rec);
     toast('Kaydedildi'); Nav.pop();
@@ -117,6 +119,7 @@ function StayEditor({ block }) {
       <div class="field"><label for="stay-start-d">Geliş</label><div class="ctl"><${DateTimeInput} id="stay-start" value=${s} onChange=${(t) => setS(t)} /></div></div>
       <div class="field"><label for="stay-end-d">Ayrılış</label><div class="ctl"><${DateTimeInput} id="stay-end" value=${e} onChange=${(t) => setE(t)} /></div></div>
     </div>
+    ${placeRatable(p) && html`<div class="group" style=${{ marginTop: '10px' }}><${PlaceRateRow} value=${rate} onChange=${setRate} /></div><${PlaceRating} place=${p} exceptId=${stay && stay.id} />`}
     ${err && html`<p class="note expense" id="stay-err">${err}</p>`}
     <p class="note">Örneğin evden kaçta çıktığını yaz. Bir sonraki mekâna kadar kalan süre yol olarak gösterilir (otomatik km + süre).</p>
     ${others.length > 0 && html`<div class="section-h">Burada yapılanlar</div>

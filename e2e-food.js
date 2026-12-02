@@ -32,7 +32,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   const page = await open({ ...fresh, ...pre, meta: pre.meta, types: fresh.types.map((t) => { if (t.id !== 'food') return t; const { catBy, homeSrc, defaultVals, ...r } = t; return { ...r, atHome: false, fields: [r.fields[0], { id: 'ate', name: 'Ne yedim', kind: 'text' }, r.fields[2]] }; }) });
   // Göç: eski "Ne yedim" nota taşındı, gider alt kategoriye.
   const o = (await state(page)).activities.find((a) => a.id === 'old1');
-  ok(o && o.note === 'Köfte' && !o.values.ate && o.values.rating === 4, 'göç: Ne yedim nota taşındı, puan duruyor: ' + (o && o.note));
+  ok(o && o.note === 'Köfte' && !o.values.ate && o.values.placeRate === 4 && o.values.rating == null, 'göç: Ne yedim nota taşındı, Ev dışı puan Mekân puanına taşındı (v0.40): ' + (o && o.note));
   ok(o && o.cost.category === 'Yeme-İçme › Öğle Yemeği', 'göç: eski gider Yeme-İçme › Öğle Yemeği: ' + (o && o.cost.category));
   // + ekranında üç ayrı düğme
   await page.click('button[aria-label="Aktivite ekle"]'); await page.waitForTimeout(150);
@@ -76,7 +76,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   ok((await page.locator('#act-place').textContent()).includes('Köfteci'), 'yer Lokanta seçildi');
   ok(!(await page.isVisible('.sheet:last-child .seg button:has-text("Ev yapımı")')) && !(await page.$('#f-from')), 'Ev dışında "Nasıl" ve "Nereden" yok');
   ok(!!(await page.$('#act-amount')), 'Ev dışında ücret alanı var');
-  ok(await page.evaluate(() => document.querySelector('.sheet:last-child').innerText.includes('Puan')), 'Ev dışında puan var');
+  ok(await page.evaluate(() => document.querySelector('.sheet:last-child').innerText.includes('Mekân puanı')), 'Ev dışında Mekân puanı var (v0.40)');
   // Aynı saatte iki yerde olunamaz: lokanta yemeği dün öğlen.
   const y = new Date(Date.now() - 86400e3), pd = (n) => String(n).padStart(2, '0');
   await page.fill('#act-start-d', `${y.getFullYear()}-${pd(y.getMonth() + 1)}-${pd(y.getDate())}`); await page.fill('#act-start-t', '12:30'); await page.waitForTimeout(100);

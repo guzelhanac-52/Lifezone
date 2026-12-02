@@ -117,8 +117,8 @@ const itm = (o) => ({ mode: 'item', usesCost: true, usesDuration: false, usesPla
 // Ücret yalnız berberde; gider Kişisel Bakım, sakalda alt kategori Sakal Tıraşı.
 const HAIRCUT_COST = { costIf: ['where', 'Berberde'], catBy: ['what', { Sakal: ['Kişisel Bakım', 'Sakal Tıraşı'] }, ['Kişisel Bakım']] };
 const HAIRCUT = { name: 'Saç / sakal tıraşı', emoji: '💈', color: '#0d9488', usesDuration: true, durationInput: true, defaultDur: 20, quick: [5, 10, 15, 20, 30, 45, 60],
-  usesCost: true, usesPlace: true, placeBy: 'where', titleBy: 'what', titleSuffix: ' tıraşı', rateBy: 'happy', ...HAIRCUT_COST,
-  fields: [fld('where', 'Nerede', 'choice', { options: ['Evde', 'Berberde'], seg: true }), fld('what', 'Ne yapıldı', 'choice', { options: ['Saç', 'Sakal', 'Saç + sakal'], seg: true }), fld('happy', 'Memnuniyet', 'rating')] };
+  usesCost: true, usesPlace: true, placeBy: 'where', titleBy: 'what', titleSuffix: ' tıraşı', ...HAIRCUT_COST,
+  fields: [fld('where', 'Nerede', 'choice', { options: ['Evde', 'Berberde'], seg: true }), fld('what', 'Ne yapıldı', 'choice', { options: ['Saç', 'Sakal', 'Saç + sakal'], seg: true })] }; // v0.40: Memnuniyet → ortak Mekân puanı
 // Gazete: ad = başlık; tarih gazetenin günü; ücret ve satın alma yeri "Satın alma" bölümünde.
 const NEWSPAPER = { name: 'Gazete', emoji: '🗞️', color: '#475569', instant: true, defaultStatus: 'done', fields: [fld('pubDate', 'Tarih', 'date'), fld('genre', 'Tür', 'choice', opts('Günlük', 'Haftalık', 'Spor', 'Ekonomi', 'Diğer'))] };
 // Krampon: aynı anda bir tane kullanılır; futbol kaydında seçilir, sonraki maçta kendiliğinden gelir.
@@ -138,14 +138,14 @@ const BOOK_READ = { name: 'Kitap okuma', emoji: '📖', color: '#d97706', usesDu
 // Futbol: sonuç düğmeli; yer ve ücret son maçtan gelir.
 // v0.38.1: skor iki ayrı kutu (bizim takım / rakip takım; ikisi girilince sonuç kendiliğinden seçilir), halısaha puanı (rateBy: mekânın ortalaması gösterilir).
 const FOOTBALL_SCORE = [fld('scoreUs', 'Skor · bizim takım', 'number', { unit: 'gol' }), fld('scoreThem', 'Skor · rakip takım', 'number', { unit: 'gol' })];
-const FOOTBALL_RATE = fld('placeRate', 'Mekân puanı', 'rating'); // v0.39.2: her aktivitede ortak ad
+const FOOTBALL_RATE = fld('placeRate', 'Mekân puanı', 'rating'); // v0.39.2: her aktivitede ortak ad (v0.40'tan beri tür alanı değil, Yer bölümünde ortak satır; yalnız eski göçler için)
 // v0.39: Basketbol oynama, futbolun aynısı (krampon yok, beraberlik yok, gol yerine sayı); akışta "Basketbol Maçı 78-70 (Galibiyet)".
 // v0.39.1 (Ahmet: genelde serbest sokak basketbolu): skor, attığım sayı ve performans yok. Mesafe isteğe bağlı (akıllı saat varsa).
 const SPORT_DIST = fld('dist', 'Mesafe', 'number', { unit: 'km' });
-const BASKETBALL = { name: 'Basketbol oynama', emoji: '🏀', color: '#ea580c', usesDuration: true, durationInput: true, defaultDur: 60, quick: [45, 60, 90, 120], usesCost: true, usesPlace: true, repeatLast: true, rateBy: 'placeRate', matchTitle: 'Basketbol Maçı', category: 'Spor',
-  fields: [SPORT_DIST, fld('placeRate', 'Mekân puanı', 'rating')] }; // v0.39.2: sonuç da yok
-const FOOTBALL = { name: 'Futbol oynama', emoji: '⚽', color: '#16a34a', usesDuration: true, durationInput: true, defaultDur: 60, quick: [60, 90, 120], usesCost: true, usesPlace: true, repeatLast: true, rateBy: 'placeRate', scorePair: ['scoreUs', 'scoreThem'],
-  fields: [fld('result', 'Sonuç', 'choice', { options: ['Galibiyet', 'Beraberlik', 'Mağlubiyet'], seg: true }), fld('boots', 'Krampon', 'item', { itemTypes: ['i_cleats'] }), ...FOOTBALL_SCORE, fld('goals', 'Attığım gol', 'number', { unit: 'gol' }), SPORT_DIST, fld('perf', 'Performans', 'rating'), FOOTBALL_RATE] };
+const BASKETBALL = { name: 'Basketbol oynama', emoji: '🏀', color: '#ea580c', usesDuration: true, durationInput: true, defaultDur: 60, quick: [45, 60, 90, 120], usesCost: true, usesPlace: true, repeatLast: true, matchTitle: 'Basketbol Maçı', category: 'Spor',
+  fields: [SPORT_DIST] }; // v0.39.2: sonuç da yok; Mekân puanı ortak satırda (v0.40)
+const FOOTBALL = { name: 'Futbol oynama', emoji: '⚽', color: '#16a34a', usesDuration: true, durationInput: true, defaultDur: 60, quick: [60, 90, 120], usesCost: true, usesPlace: true, repeatLast: true, scorePair: ['scoreUs', 'scoreThem'],
+  fields: [fld('result', 'Sonuç', 'choice', { options: ['Galibiyet', 'Beraberlik', 'Mağlubiyet'], seg: true }), fld('boots', 'Krampon', 'item', { itemTypes: ['i_cleats'] }), ...FOOTBALL_SCORE, fld('goals', 'Attığım gol', 'number', { unit: 'gol' }), SPORT_DIST, fld('perf', 'Performans', 'rating')] };
 // Dizi: bölümler ya sezon/bölüm diye ya da 1'den sırayla numaralanır. Sezonların bölüm sayıları item.seasons dizisinde.
 const SERIES_PLATFORMS = ['TV', 'Netflix', 'Amazon Prime Video', 'Disney+', 'Exxen', 'HBO Max', 'Tabii', 'YouTube', 'IP TV', 'Diğer'];
 const FLAT = 'Sıralı bölüm';
@@ -230,9 +230,9 @@ const FOOD_APPS = ['Getir by Uber Eats', 'Trendyol Go by Uber Eats', 'Yemeksepet
 const FOOD_SRC = ['Ev yapımı', 'Dışarıdan alındı', 'Sipariş edildi'];
 const FOOD_COST = { homeSrc: ['source', 'Ev yapımı'], defaultVals: { source: 'Ev yapımı' },
   catBy: ['meal', { 'Kahvaltı': ['Yeme-İçme', 'Kahvaltı'], 'Öğle yemeği': ['Yeme-İçme', 'Öğle Yemeği'], 'Akşam yemeği': ['Yeme-İçme', 'Akşam Yemeği'], 'Ara öğün': ['Yeme-İçme', 'Atıştırmalıklar'] }, ['Yeme-İçme']] };
-const FOOD = { name: 'Yemek', emoji: '🍽️', color: '#b45309', usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60, 90], usesCost: true, usesPlace: true, atHome: true, category: 'Yemek', titleBy: 'meal', rateBy: 'rating', ...FOOD_COST,
+const FOOD = { name: 'Yemek', emoji: '🍽️', color: '#b45309', usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60, 90], usesCost: true, usesPlace: true, atHome: true, category: 'Yemek', titleBy: 'meal', ...FOOD_COST,
   fields: [fld('meal', 'Öğün', 'choice', { options: ['Kahvaltı', 'Öğle yemeği', 'Akşam yemeği', 'Ara öğün'], seg: true }), fld('source', 'Nasıl', 'choice', { options: FOOD_SRC, seg: true, atHomeOnly: true }),
-    fld('from', 'Nereden', 'text', { suggest: FOOD_APPS, atHomeOnly: true, hideIf: ['source', 'Ev yapımı'] }), fld('rating', 'Puan', 'rating', { notHomeMade: true })] }; // v0.37.3: Ev yapımında puan yok
+    fld('from', 'Nereden', 'text', { suggest: FOOD_APPS, atHomeOnly: true, hideIf: ['source', 'Ev yapımı'] }), fld('rating', 'Puan', 'rating', { notHomeMade: true, atHomeOnly: true })] }; // v0.40: Ev dışında Puan yerine ortak Mekân puanı // v0.37.3: Ev yapımında puan yok
 // + ekranındaki sıra (Ahmet'in listesi). [tür, {ad, emoji, hazır değerler, süre}] — aynı tür birden çok düğme olabilir.
 const ADD_ORDER = [['sleep'], ['brush'], ['shower'],
   ['haircut', { label: 'Sakal tıraşı', emoji: '🪒', init: { what: 'Sakal', where: 'Evde' }, dur: 5 }], ['haircut', { label: 'Saç tıraşı', emoji: '💈', init: { what: 'Saç' }, dur: 30 }],
@@ -321,8 +321,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.39.2';
-const SEED_VERSION = 47;
+const APP_VERSION = 'v0.40';
+const SEED_VERSION = 48;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -813,6 +813,26 @@ const Store = {
       // v0.39.2: "Halısaha puanı" / "Saha puanı" → "Mekân puanı" (ortak ad).
       const bb = this.get('types', 'basketball'); if (bb) this.save('types', { ...bb, fields: (bb.fields || []).filter((f) => f.id !== 'result') }); // basketbolda sonuç yok
       for (const id of ['football', 'basketball']) { const t = this.get('types', id); if (t) this.save('types', { ...t, fields: (t.fields || []).map((f) => (f.id === 'placeRate' && /saha puanı/i.test(f.name) ? { ...f, name: 'Mekân puanı' } : f)) }); }
+    }
+    if (v < 48 && v > 0) {
+      // v0.40: Mekân puanı her türde ortak (values.placeRate, Yer bölümünde, Ev dışında). Tür alanı olarak placeRate/happy kalkar;
+      // tıraştaki Memnuniyet ve Ev dışındaki yemek Puanı mekân puanına taşınır. Evde verilmiş memnuniyet nota yazılır (kaybolmaz).
+      const home = homeId();
+      for (const id of ['football', 'basketball', 'haircut', 'food']) {
+        const t = this.get('types', id); if (!t) continue;
+        const { rateBy, ...rest } = t;
+        this.save('types', { ...rest, fields: (t.fields || []).filter((f) => f.id !== 'placeRate' && !(id === 'haircut' && f.id === 'happy')).map((f) => (id === 'food' && f.id === 'rating' ? { ...f, atHomeOnly: true } : f)) });
+      }
+      for (const a of this.list('activities')) {
+        const vals = a.values || {}, away = a.placeId && a.placeId !== home;
+        if (a.typeId === 'haircut' && vals.happy != null) {
+          const { happy, ...rest } = vals;
+          if (away && happy > 0) this.save('activities', { ...a, values: { ...rest, placeRate: rest.placeRate || happy } });
+          else this.save('activities', { ...a, values: rest, note: happy > 0 ? ['Memnuniyet: ' + happy + '/5', a.note].filter(Boolean).join(' · ') : a.note });
+        } else if (a.typeId === 'food' && away && vals.rating > 0) {
+          const { rating, ...rest } = vals; this.save('activities', { ...a, values: { ...rest, placeRate: rest.placeRate || rating } });
+        }
+      }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -1796,6 +1816,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   function save() {
     const values = {};
     for (const [k, v] of Object.entries(s.values)) if (v !== null && v !== undefined && v !== '' && !((type.fields || []).some((f) => f.id === k && (!fieldShown(f, s.values) || homeHidden(f))))) values[k] = v;
+    // Mekân puanı yalnız Ev dışındaki bir mekân seçiliyken saklanır.
+    if (!(showPlace && placeRatable(place))) delete values.placeRate;
     const rec = {
       id: existing ? existing.id : undefined,
       typeId, title: (s.title || '').trim(), start: s.start,
@@ -1873,7 +1895,6 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     ${shownFields.length > 0 && html`
       <div class="section-h">Bilgiler</div>
       <div class="group">${shownFields.map((f) => html`<${FieldInput} f=${f} typeId=${typeId} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
-    ${type.rateBy && place && place.id !== homeId() && shownFields.some((f) => f.id === type.rateBy) && html`<${PlaceRating} place=${place} field=${type.rateBy} exceptId=${existing && existing.id} />`}
     ${typeId === 'intimacy' && html`<div class="group" id="risk-row" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Gebelik riski</span><div class="ctl"><b id="risk-val">${Cycle.riskAt(s.start) || '–'}</b></div></div></div>
       <p class="note">${Cycle.has() ? '🌸 Eşinin adet takviminden kendiliğinden hesaplanır (Arşiv › Cinsel aktivite).' : html`Eşinin adet takvimi girilince kendiliğinden hesaplanır. <button class="linkbtn" id="risk-cycle" onClick=${() => Nav.push(CycleScreen)}>Adet takvimini aç</button>`}</p>`}
     ${type.transport && html`<${RouteSection} values=${s.values} route=${s.route}
@@ -1918,8 +1939,10 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
           <div class="main" id="act-place">${place ? html`<div class="title">${place.name}</div><div class="sub">${[place.id === homeId() ? 'Ev' : null, place.city].filter(Boolean).join(' · ')}</div>` : html`<div class="title">Yer seç</div><div class="sub">${type.atHome && !homeId() ? 'Ayarlar › Ev\'de evini seçersen kendiliğinden gelir' : 'Kayıtlı yerlerden seç veya yenisini yaz'}</div>`}</div>
           <span class="chev"><${Icon} name="right" size=${18} /></span>
         </button>
+        ${placeRatable(place) && html`<${PlaceRateRow} value=${s.values.placeRate} onChange=${(v) => setVal('placeRate', v)} />`}
         ${place && html`<button class="row tap" onClick=${() => up({ placeId: null })}><span class="expense small" style=${{ fontWeight: 600 }}>Mekânı kaldır</span></button>`}
-      </div>`}
+      </div>
+      ${placeRatable(place) && html`<${PlaceRating} place=${place} exceptId=${existing && existing.id} />`}`}
 
     <div class="section-h">Not</div>
     <div class="group"><div class="field stack"><textarea class="in" id="act-note" placeholder="Not ekle" value=${s.note} onInput=${(e) => up({ note: e.target.value })}></textarea></div></div>
@@ -1931,11 +1954,16 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
 /** Mekânın ortalama puanı: o mekânda daha önce verilen puanlar (halısaha, berber, restoran). Ör. 4.5/5 ⭐ (2). */
 function placeRatingOf(placeId, exceptId) {
   const rs = Store.list('activities').filter((a) => a.placeId === placeId && a.id !== exceptId && !Q.planned(a)).map((a) => {
-    const t = Store.get('types', a.typeId), r = t && t.rateBy && a.values && a.values[t.rateBy];
+    const r = a.values && a.values.placeRate; // v0.40: tek ortak alan, her türde
     return r > 0 ? { r, at: a.start } : null;
   }).filter(Boolean).sort((a, b) => b.at - a.at);
   return rs.length ? { avg: Math.round((rs.reduce((x, y) => x + y.r, 0) / rs.length) * 10) / 10, n: rs.length, last: rs[0].r } : null;
 }
+/** v0.40: Ev dışındaki her mekân için ortak "Mekân puanı" satırı (aktivite, ziyaret, kalış). */
+function PlaceRateRow({ value, onChange }) {
+  return html`<div class="field"><label>Mekân puanı</label><div class="ctl" id="place-rate"><${Stars} value=${value} onChange=${onChange} /></div></div>`;
+}
+const placeRatable = (p) => !!(p && p.id !== homeId());
 function PlaceRating({ place, exceptId }) {
   const pr = placeRatingOf(place.id, exceptId);
   return html`<p class="note" id="place-rating">📍 ${place.name}: ${pr ? html`<b>${F.num(pr.avg)}/5 ⭐</b> (${pr.n})${pr.n > 1 ? ' · son puanın ' + pr.last : ''}. Yeni puanın ortalamaya eklenir.` : 'henüz puan yok; verdiğin puan bu mekânın ortalaması olur.'}</p>`;
@@ -2019,6 +2047,7 @@ function ActivityDetail({ id }) {
       ${a.end && html`<div class="field"><span class="lbl">Bitiş</span><div class="ctl">${F.dateTime(a.end)}</div></div>`}
       ${d && html`<div class="field"><span class="lbl">Süre</span><div class="ctl num">${F.dur(d)}</div></div>`}
     </div>`}
+    ${a.values && a.values.placeRate > 0 && html`<div class="group" id="det-placerate" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Mekân puanı</span><div class="ctl">${'★'.repeat(a.values.placeRate) + '☆'.repeat(Math.max(0, 5 - a.values.placeRate))}</div></div></div>`}
     ${fields.length > 0 && html`<div class="section-h">Bilgiler</div><div class="group">${fields.map(([k, v, f]) => f.kind === 'item'
       ? html`<button class="row tap" onClick=${() => Nav.push(ItemDetail, { id: a.values[f.id] })}><div class="main"><div class="sub">${k}</div><div class="title">${v}</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`
       : html`<div class="field"><span class="lbl">${k}</span><div class="ctl" style=${{ textAlign: 'right' }}>${v}</div></div>`)}</div>`}
@@ -4903,11 +4932,13 @@ function StayEditor({ block }) {
   const stay = block.acts.find((a) => (Store.get('types', a.typeId) || {}).visit && !a.approx);
   const [s, setS] = useState(block.start), [e, setE] = useState(block.end > block.start ? block.end : null);
   const [err, setErr] = useState('');
+  const [rate, setRate] = useState(stay && stay.values ? stay.values.placeRate || null : null);
   const others = block.acts.filter((a) => a !== stay);
   function save() {
     if (!e || e <= s) { setErr('Ayrılış saati, geliş saatinden sonra olmalı.'); return; }
     setErr('');
-    const rec = stay ? { ...stay, start: s, end: e } : { typeId: 'visit', title: '', start: s, end: e, values: {}, note: '', placeId: p.id, cost: null, ticket: null, approx: null, createdAt: Date.now() };
+    const rec = stay ? { ...stay, start: s, end: e, values: { ...(stay.values || {}) } } : { typeId: 'visit', title: '', start: s, end: e, values: {}, note: '', placeId: p.id, cost: null, ticket: null, approx: null, createdAt: Date.now() };
+    if (rate > 0 && placeRatable(p)) rec.values.placeRate = rate; else delete rec.values.placeRate;
     if (clashBlock(rec)) return;
     Store.save('activities', rec);
     toast('Kaydedildi'); Nav.pop();
@@ -4918,6 +4949,7 @@ function StayEditor({ block }) {
       <div class="field"><label for="stay-start-d">Geliş</label><div class="ctl"><${DateTimeInput} id="stay-start" value=${s} onChange=${(t) => setS(t)} /></div></div>
       <div class="field"><label for="stay-end-d">Ayrılış</label><div class="ctl"><${DateTimeInput} id="stay-end" value=${e} onChange=${(t) => setE(t)} /></div></div>
     </div>
+    ${placeRatable(p) && html`<div class="group" style=${{ marginTop: '10px' }}><${PlaceRateRow} value=${rate} onChange=${setRate} /></div><${PlaceRating} place=${p} exceptId=${stay && stay.id} />`}
     ${err && html`<p class="note expense" id="stay-err">${err}</p>`}
     <p class="note">Örneğin evden kaçta çıktığını yaz. Bir sonraki mekâna kadar kalan süre yol olarak gösterilir (otomatik km + süre).</p>
     ${others.length > 0 && html`<div class="section-h">Burada yapılanlar</div>
@@ -5849,6 +5881,7 @@ function VisitEditor({ id, placeId, day, closeAll }) {
     return x;
   });
   const [note, setNote] = useState(existing ? existing.note || '' : '');
+  const [rate, setRate] = useState(existing && existing.values ? existing.values.placeRate || null : null);
   const [added, setAdded] = useState([]);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -5886,7 +5919,7 @@ function VisitEditor({ id, placeId, day, closeAll }) {
       id: existing ? existing.id : undefined,
       typeId: existing ? existing.typeId : 'visit', title: existing ? existing.title || '' : '',
       start: r.start, end: existing && !r.approx && existing.end && existing.end > r.start ? existing.end : null,
-      values: existing ? existing.values || {} : {}, note: (note || '').trim(), placeId: pid,
+      values: (() => { const v = { ...((existing && existing.values) || {}) }; if (rate > 0 && placeRatable(place)) v.placeRate = rate; else delete v.placeRate; return v; })(), note: (note || '').trim(), placeId: pid,
       cost: existing ? existing.cost || null : null, ticket: existing ? existing.ticket || null : null,
       approx: r.approx, createdAt: existing ? existing.createdAt || Date.now() : Date.now(),
     };
@@ -5895,7 +5928,7 @@ function VisitEditor({ id, placeId, day, closeAll }) {
     Store.save('places', { ...place, lastUsed: Date.now() });
     try { const { p, y, m, y2, label, day: d, time } = w; localStorage.setItem('lifezone.visitWhen', JSON.stringify({ p, y, m, y2, label, day: d, time })); } catch (e) { /* yok say */ }
     if (again) {
-      setAdded((l) => [nid, ...l]); setPid(null); setNote('');
+      setAdded((l) => [nid, ...l]); setPid(null); setNote(''); setRate(null);
       toast('Eklendi: ' + place.name);
       return;
     }
@@ -5928,6 +5961,7 @@ function VisitEditor({ id, placeId, day, closeAll }) {
     <div class="section-h">Ne zaman</div>
     <${WhenInput} w=${w} onChange=${setW} />
 
+    ${placeRatable(place) && html`<div class="group" style=${{ marginTop: '12px' }}><${PlaceRateRow} value=${rate} onChange=${setRate} /></div><${PlaceRating} place=${place} exceptId=${existing && existing.id} />`}
     <div class="section-h">Not <span class="right muted">isteğe bağlı</span></div>
     <div class="group"><div class="field stack"><textarea class="in" id="v-note" placeholder="ör. Kiminle, ne için" value=${note} onInput=${(e) => setNote(e.target.value)}></textarea></div></div>
 

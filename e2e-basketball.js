@@ -29,8 +29,8 @@ const { chromium } = require('playwright'); const fs = require('fs');
   ok(d.types.some((t) => t.id === 'basketball'), 'göç: basketbol türü eklendi');
   ok(d.cats.some((c) => c.name === 'Basketbol Sahası Ücreti'), 'göç: Spor › Basketbol Sahası Ücreti');
   const bbf = d.types.find((t) => t.id === 'basketball').fields.map((f) => f.id).join(','), fbf = d.types.find((t) => t.id === 'football').fields.map((f) => f.id).join(',');
-  ok(bbf === 'dist,placeRate', 'basketbol alanları: ' + bbf);
-  ok(/goals,dist,perf/.test(fbf) && /scoreUs/.test(fbf), 'futbola mesafe eklendi, eskiler duruyor: ' + fbf);
+  ok(bbf === 'dist', 'basketbol alanları: ' + bbf);
+  ok(/goals,dist,perf$/.test(fbf) && /scoreUs/.test(fbf), 'futbola mesafe eklendi, eskiler duruyor: ' + fbf);
   await page.click('button[aria-label="Aktivite ekle"]'); await page.waitForTimeout(150);
   const cells = await page.locator('.tcell').allTextContents();
   const fi = cells.findIndex((c) => /Futbol/.test(c)), bi = cells.findIndex((c) => /Basketbol oynama/.test(c));
@@ -64,21 +64,39 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.screenshot({ path: S + 'bb2-stats.png', fullPage: true });
   // v0.39 kurulumu (skorlu basketbol türü, seed 45) → v0.39.1 göçü.
   await page.evaluate(() => { const x = JSON.parse(localStorage.getItem('lifezone.local.v1')); const t = x.types.find((t) => t.id === 'basketball');
-    t.scorePair = ['scoreUs', 'scoreThem']; t.fields = [{ id: 'result', name: 'Sonuç', kind: 'choice', options: ['Galibiyet', 'Mağlubiyet'], seg: true }, { id: 'scoreUs', name: 'Skor · bizim takım', kind: 'number' }, { id: 'scoreThem', name: 'Skor · rakip takım', kind: 'number' }, { id: 'goals', name: 'Attığım sayı', kind: 'number' }, { id: 'perf', name: 'Performans', kind: 'rating' }, t.fields[1]];
+    t.scorePair = ['scoreUs', 'scoreThem']; t.fields = [{ id: 'result', name: 'Sonuç', kind: 'choice', options: ['Galibiyet', 'Mağlubiyet'], seg: true }, { id: 'scoreUs', name: 'Skor · bizim takım', kind: 'number' }, { id: 'scoreThem', name: 'Skor · rakip takım', kind: 'number' }, { id: 'goals', name: 'Attığım sayı', kind: 'number' }, { id: 'perf', name: 'Performans', kind: 'rating' }, { id: 'placeRate', name: 'Saha puanı', kind: 'rating' }];
     const f = x.types.find((t) => t.id === 'football'); f.fields = f.fields.filter((q) => q.id !== 'dist');
     x.meta = x.meta.map((m) => (m.id === 'seed' ? { ...m, v: 45 } : m)); localStorage.setItem('lifezone.local.v1', JSON.stringify(x)); });
   await page.goto('http://app.test/'); await page.waitForTimeout(900);
   d = await db(); const t2 = d.types.find((t) => t.id === 'basketball');
-  ok(t2.fields.map((f) => f.id).join(',') === 'dist,placeRate' && !t2.scorePair, 'göç 45→46: ' + t2.fields.map((f) => f.id).join(','));
+  ok(t2.fields.map((f) => f.id).join(',') === 'dist' && !t2.scorePair, 'göç 45→46: ' + t2.fields.map((f) => f.id).join(','));
   ok(d.types.find((t) => t.id === 'football').fields.some((f) => f.id === 'dist'), 'göç 45→46: futbolda mesafe');
-  // v0.39.2: Halısaha puanı / Saha puanı → Mekân puanı.
+  // v0.40: Mekân puanı ortak satır; eski tür alanları (placeRate, Memnuniyet) göçle kalkar, Memnuniyet berberde Mekân puanına, evde nota.
   await page.evaluate(() => { const x = JSON.parse(localStorage.getItem('lifezone.local.v1'));
-    x.types.find((t) => t.id === 'football').fields.find((f) => f.id === 'placeRate').name = 'Halısaha puanı'; x.types.find((t) => t.id === 'basketball').fields.find((f) => f.id === 'placeRate').name = 'Saha puanı';
-    x.meta = x.meta.map((m) => (m.id === 'seed' ? { ...m, v: 46 } : m)); localStorage.setItem('lifezone.local.v1', JSON.stringify(x)); });
+    x.types.find((t) => t.id === 'football').fields.push({ id: 'placeRate', name: 'Mekân puanı', kind: 'rating' }); x.types.find((t) => t.id === 'football').rateBy = 'placeRate';
+    x.types.find((t) => t.id === 'haircut').fields.push({ id: 'happy', name: 'Memnuniyet', kind: 'rating' });
+    x.activities = x.activities.filter((a) => a.typeId !== 'basketball' && a.typeId !== 'football');
+    x.places.push({ id: 'hb', name: 'Makas Berber', city: 'Ankara', lat: 39.9, lon: 32.8 });
+    x.activities.push({ id: 'hc1', typeId: 'haircut', start: Date.now() - 30 * 864e5, end: Date.now() - 30 * 864e5 + 18e5, placeId: 'hb', values: { where: 'Berberde', what: 'Saç', happy: 5 } });
+    x.activities.push({ id: 'hc2', typeId: 'haircut', start: Date.now() - 40 * 864e5, end: Date.now() - 40 * 864e5 + 3e5, values: { where: 'Evde', what: 'Sakal', happy: 2 } });
+    x.meta = x.meta.map((m) => (m.id === 'seed' ? { ...m, v: 47 } : m)); localStorage.setItem('lifezone.local.v1', JSON.stringify(x)); });
   await page.goto('http://app.test/'); await page.waitForTimeout(900);
   d = await db();
-  ok(['football', 'basketball'].every((id) => d.types.find((t) => t.id === id).fields.find((f) => f.id === 'placeRate').name === 'Mekân puanı'), 'göç 46→47: Mekân puanı');
-  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Futbol")'); await page.waitForTimeout(250);
-  ok(await page.locator('label:has-text("Mekân puanı")').count() === 1 && await page.locator('label:has-text("Halısaha puanı")').count() === 0, 'futbol formunda Mekân puanı');
+  ok(!d.types.find((t) => t.id === 'football').fields.some((f) => f.id === 'placeRate') && !d.types.find((t) => t.id === 'haircut').fields.some((f) => f.id === 'happy'), 'göç 47→48: tür alanları kalktı');
+  const h1 = d.activities.find((a) => a.id === 'hc1'), h2 = d.activities.find((a) => a.id === 'hc2');
+  ok(h1.values.placeRate === 5 && h1.values.happy == null, 'göç: berberde Memnuniyet → Mekân puanı');
+  ok(h2.values.happy == null && /Memnuniyet: 2\/5/.test(h2.note), 'göç: evde Memnuniyet nota yazıldı');
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Saç tıraşı")'); await page.waitForTimeout(250);
+  if (!(await page.locator('.sheet >> nth=-1 >> .seg button.on:has-text("Berberde")').count())) { /* son tıraş Berberde: kendiliğinden seçili */ }
+  if (!/Makas Berber/.test(await page.textContent('#act-place'))) { await page.click('#act-place'); await page.waitForTimeout(200); await page.click('.sheet >> nth=-1 >> .row.tap:has-text("Makas Berber")'); await page.waitForTimeout(200); }
+  ok(await page.locator('label:has-text("Mekân puanı")').count() === 1 && await page.locator('label:has-text("Memnuniyet")').count() === 0, 'tıraşta Memnuniyet yerine Mekân puanı');
+  ok(/Makas Berber: 5\/5 ⭐ \(1\)/.test(await page.textContent('#place-rating')), 'berber ortalaması: ' + await page.textContent('#place-rating'));
+  await page.click('#place-rate button >> nth=2'); await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(250);
+  await page.screenshot({ path: S + 'bb3-haircut.png' });
+  d = await db(); const h3 = d.activities.filter((a) => a.typeId === 'haircut' && a.createdAt).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
+  ok(h3.values.placeRate === 3, 'yeni tıraşta mekân puanı kaydedildi: ' + JSON.stringify(h3.values));
+  // Evde iken Mekân puanı yok.
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Sakal tıraşı")'); await page.waitForTimeout(250);
+  ok(await page.locator('label:has-text("Mekân puanı")').count() === 0, 'evde Mekân puanı sorulmaz');
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); console.log(fail ? fail + ' FAIL' : 'ALL OK'); await b.close();
 })();
