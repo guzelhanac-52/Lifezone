@@ -140,11 +140,12 @@ const BOOK_READ = { name: 'Kitap okuma', emoji: '📖', color: '#d97706', usesDu
 const FOOTBALL_SCORE = [fld('scoreUs', 'Skor · bizim takım', 'number', { unit: 'gol' }), fld('scoreThem', 'Skor · rakip takım', 'number', { unit: 'gol' })];
 const FOOTBALL_RATE = fld('placeRate', 'Halısaha puanı', 'rating');
 // v0.39: Basketbol oynama, futbolun aynısı (krampon yok, beraberlik yok, gol yerine sayı); akışta "Basketbol Maçı 78-70 (Galibiyet)".
-const BASKETBALL = { name: 'Basketbol oynama', emoji: '🏀', color: '#ea580c', usesDuration: true, durationInput: true, defaultDur: 60, quick: [45, 60, 90, 120], usesCost: true, usesPlace: true, repeatLast: true, rateBy: 'placeRate', scorePair: ['scoreUs', 'scoreThem'], matchTitle: 'Basketbol Maçı', category: 'Spor',
-  fields: [fld('result', 'Sonuç', 'choice', { options: ['Galibiyet', 'Mağlubiyet'], seg: true }), fld('scoreUs', 'Skor · bizim takım', 'number', { unit: 'sayı' }), fld('scoreThem', 'Skor · rakip takım', 'number', { unit: 'sayı' }),
-    fld('goals', 'Attığım sayı', 'number', { unit: 'sayı' }), fld('perf', 'Performans', 'rating'), fld('placeRate', 'Saha puanı', 'rating')] };
+// v0.39.1 (Ahmet: genelde serbest sokak basketbolu): skor, attığım sayı ve performans yok. Mesafe isteğe bağlı (akıllı saat varsa).
+const SPORT_DIST = fld('dist', 'Mesafe', 'number', { unit: 'km' });
+const BASKETBALL = { name: 'Basketbol oynama', emoji: '🏀', color: '#ea580c', usesDuration: true, durationInput: true, defaultDur: 60, quick: [45, 60, 90, 120], usesCost: true, usesPlace: true, repeatLast: true, rateBy: 'placeRate', matchTitle: 'Basketbol Maçı', category: 'Spor',
+  fields: [fld('result', 'Sonuç', 'choice', { options: ['Galibiyet', 'Mağlubiyet'], seg: true }), SPORT_DIST, fld('placeRate', 'Saha puanı', 'rating')] };
 const FOOTBALL = { name: 'Futbol oynama', emoji: '⚽', color: '#16a34a', usesDuration: true, durationInput: true, defaultDur: 60, quick: [60, 90, 120], usesCost: true, usesPlace: true, repeatLast: true, rateBy: 'placeRate', scorePair: ['scoreUs', 'scoreThem'],
-  fields: [fld('result', 'Sonuç', 'choice', { options: ['Galibiyet', 'Beraberlik', 'Mağlubiyet'], seg: true }), fld('boots', 'Krampon', 'item', { itemTypes: ['i_cleats'] }), ...FOOTBALL_SCORE, fld('goals', 'Attığım gol', 'number', { unit: 'gol' }), fld('perf', 'Performans', 'rating'), FOOTBALL_RATE] };
+  fields: [fld('result', 'Sonuç', 'choice', { options: ['Galibiyet', 'Beraberlik', 'Mağlubiyet'], seg: true }), fld('boots', 'Krampon', 'item', { itemTypes: ['i_cleats'] }), ...FOOTBALL_SCORE, fld('goals', 'Attığım gol', 'number', { unit: 'gol' }), SPORT_DIST, fld('perf', 'Performans', 'rating'), FOOTBALL_RATE] };
 // Dizi: bölümler ya sezon/bölüm diye ya da 1'den sırayla numaralanır. Sezonların bölüm sayıları item.seasons dizisinde.
 const SERIES_PLATFORMS = ['TV', 'Netflix', 'Amazon Prime Video', 'Disney+', 'Exxen', 'HBO Max', 'Tabii', 'YouTube', 'IP TV', 'Diğer'];
 const FLAT = 'Sıralı bölüm';
@@ -320,8 +321,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.39';
-const SEED_VERSION = 45;
+const APP_VERSION = 'v0.39.1';
+const SEED_VERSION = 46;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -801,6 +802,13 @@ const Store = {
       const sp = M.byPath(false, ['Spor']), bid = catId(false, 'Spor', 'Basketbol Sahası Ücreti');
       if (sp && !this.get('cats', bid)) this.save('cats', { id: bid, name: 'Basketbol Sahası Ücreti', income: false, parentId: sp, order: M.subs(sp).length });
     }
+    if (v < 46 && v > 0) {
+      // v0.39.1: basketbolda skor/sayı/performans yok; futbol ve basketbola isteğe bağlı Mesafe (km).
+      const bb = this.get('types', 'basketball');
+      if (bb) { const { scorePair, ...rest } = bb; const fl = (bb.fields || []).filter((f) => !['scoreUs', 'scoreThem', 'goals', 'perf'].includes(f.id)); if (!fl.some((f) => f.id === 'dist')) { const i = fl.findIndex((f) => f.id === 'result'); fl.splice(i + 1, 0, SPORT_DIST); } this.save('types', { ...rest, fields: fl }); }
+      const fb = this.get('types', 'football');
+      if (fb && !(fb.fields || []).some((f) => f.id === 'dist')) { const fl = [...fb.fields], i = fl.findIndex((f) => f.id === 'goals'); fl.splice(i >= 0 ? i + 1 : fl.length, 0, SPORT_DIST); this.save('types', { ...fb, fields: fl }); }
+    }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
 
@@ -1014,8 +1022,8 @@ const Q = {
     // plainTitle: akışta sadece tür adı (diş fırçalamada marka/model yazmaz).
     if (t && t.plainTitle) return t.name;
     // v0.38.3: halısahada krampon yazmaz; "Halı Saha Maçı 3-2 (Galibiyet)".
-    if (t && t.scorePair) {
-      const v = a.values || {}, us = v[t.scorePair[0]], them = v[t.scorePair[1]];
+    if (t && (t.scorePair || t.matchTitle)) {
+      const v = a.values || {}, us = t.scorePair && v[t.scorePair[0]], them = t.scorePair && v[t.scorePair[1]];
       return (t.matchTitle || 'Halı Saha Maçı') + (typeof us === 'number' && typeof them === 'number' ? ` ${us}-${them}` : '') + (v.result ? ` (${v.result})` : '');
     }
     if (t) {

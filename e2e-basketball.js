@@ -1,4 +1,4 @@
-// v0.39 Basketbol oynama: + ekranında, iki skor, sonuç (beraberlik yok), attığım sayı, performans, saha puanı ortalaması, gider Spor › Basketbol Sahası Ücreti, akış başlığı, Arşiv bölümü, eski kurulum göçü.
+// v0.39/v0.39.1 Basketbol oynama: + ekranında, sonuç (beraberlik yok), skor/sayı/performans YOK, isteğe bağlı mesafe, saha puanı ortalaması, gider Spor › Basketbol Sahası Ücreti, akış başlığı, Arşiv bölümü, eski kurulum göçü.
 const { chromium } = require('playwright'); const fs = require('fs');
 (async () => {
   const W = __dirname + '/', S = (process.env.SHOTS || '/tmp/shots/');
@@ -28,6 +28,9 @@ const { chromium } = require('playwright'); const fs = require('fs');
   let d = await db();
   ok(d.types.some((t) => t.id === 'basketball'), 'göç: basketbol türü eklendi');
   ok(d.cats.some((c) => c.name === 'Basketbol Sahası Ücreti'), 'göç: Spor › Basketbol Sahası Ücreti');
+  const bbf = d.types.find((t) => t.id === 'basketball').fields.map((f) => f.id).join(','), fbf = d.types.find((t) => t.id === 'football').fields.map((f) => f.id).join(',');
+  ok(bbf === 'result,dist,placeRate', 'basketbol alanları: ' + bbf);
+  ok(/goals,dist,perf/.test(fbf) && /scoreUs/.test(fbf), 'futbola mesafe eklendi, eskiler duruyor: ' + fbf);
   await page.click('button[aria-label="Aktivite ekle"]'); await page.waitForTimeout(150);
   const cells = await page.locator('.tcell').allTextContents();
   const fi = cells.findIndex((c) => /Futbol/.test(c)), bi = cells.findIndex((c) => /Basketbol oynama/.test(c));
@@ -38,27 +41,35 @@ const { chromium } = require('playwright'); const fs = require('fs');
   ok(await page.locator('#f-boots').count() === 0, 'krampon/ayakkabı alanı yok');
   ok(/Spor › Basketbol Sahası Ücreti/.test(await page.textContent('#act-cat')), 'gider kategorisi');
   await page.click('#act-place'); await page.waitForTimeout(200); await page.click('.row.tap:has-text("Gençlik Parkı Potası")'); await page.waitForTimeout(200);
-  await page.fill('#f-scoreUs', '21'); await page.fill('#f-scoreThem', '17'); await page.fill('#f-goals', '8');
+  ok(await page.locator('#f-scoreUs, #f-goals, label:has-text("Performans")').count() === 0, 'skor, sayı, performans yok');
+  await page.click('.sheet >> nth=-1 >> .seg button:has-text("Galibiyet")'); await page.fill('#f-dist', '3.4');
   await page.click('.field:has(label:has-text("Saha puanı")) button >> nth=3').catch(() => {});
   await page.fill('#act-amount', '100');
   await page.screenshot({ path: S + 'bb1-form.png', fullPage: true });
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(250);
   d = await db(); const a = d.activities.find((x) => x.typeId === 'basketball');
-  ok(a && a.values.scoreUs === 21 && a.values.scoreThem === 17 && a.values.result === 'Galibiyet' && a.values.goals === 8, 'kaydedildi: ' + JSON.stringify(a && a.values));
+  ok(a && a.values.result === 'Galibiyet' && a.values.dist === 3.4 && a.values.scoreUs == null, 'kaydedildi: ' + JSON.stringify(a && a.values));
   ok(a && catPath(d, a.cost.catId) === 'Spor › Basketbol Sahası Ücreti' && a.placeId === 'bp', 'gider + yer');
   // Eşit skorda sonuç Beraberlik olmaz.
   await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Basketbol oynama")'); await page.waitForTimeout(250);
   ok(/Gençlik Parkı Potası/.test(await page.textContent('#act-place')), 'yer son maçtan geldi');
   ok(/Gençlik Parkı Potası: [\d,]+\/5 ⭐ \(1\)/.test(await page.locator('#place-rating').textContent().catch(() => '')), 'saha puanı ortalaması: ' + await page.locator('#place-rating').textContent().catch(() => '-'));
-  await page.fill('#f-scoreUs', '10'); await page.fill('#f-scoreThem', '10');
-  ok((await page.evaluate(() => [...document.querySelectorAll('.sheet')].pop().querySelector('.seg button.on, .seg button.sel, .seg button[aria-pressed="true"]')?.textContent || '')) !== 'Beraberlik', 'eşitlikte Beraberlik seçilmez');
   await page.click('.sheet >> nth=-1 >> .linkbtn:has-text("Geri"), .sheet >> nth=-1 >> .linkbtn:has-text("Kapat")').catch(() => {}); await page.waitForTimeout(150);
   await page.goto('http://app.test/'); await page.waitForTimeout(400);
   await page.evaluate(() => localStorage.setItem('lifezone.dayview', 'list')); await page.goto('http://app.test/'); await page.waitForTimeout(900);
-  ok(/Basketbol Maçı 21-17 \(Galibiyet\)/.test(await page.evaluate(() => document.body.innerText)), 'akışta: Basketbol Maçı 21-17 (Galibiyet)');
+  ok(/Basketbol Maçı \(Galibiyet\)/.test(await page.evaluate(() => document.body.innerText)), 'akışta: Basketbol Maçı (Galibiyet)');
   await page.click('.tab:has-text("Arşiv")'); await page.click('.chips.sections .chip:has-text("Basketbol")'); await page.waitForTimeout(300);
   const st = await page.evaluate(() => document.body.innerText);
-  ok(/SAYILAR VE ÜCRET/i.test(st) && /1G 0M/.test(st) && !/Kramponlarım/.test(st) && !/Beraberlik/.test(st), 'Arşiv › Basketbol istatistiği: ' + ['Sayılar ve ücret', '1G 0M', 'Kramponlarım', 'Beraberlik'].map((x) => x + '=' + st.includes(x)).join(' '));
+  ok(/MESAFE VE ÜCRET/i.test(st) && /3,4 km/.test(st) && /1G 0M/.test(st) && !/Kramponlarım/.test(st) && !/Beraberlik/.test(st), 'Arşiv › Basketbol istatistiği: ' + ['Sayılar ve ücret', '1G 0M', 'Kramponlarım', 'Beraberlik'].map((x) => x + '=' + st.includes(x)).join(' '));
   await page.screenshot({ path: S + 'bb2-stats.png', fullPage: true });
+  // v0.39 kurulumu (skorlu basketbol türü, seed 45) → v0.39.1 göçü.
+  await page.evaluate(() => { const x = JSON.parse(localStorage.getItem('lifezone.local.v1')); const t = x.types.find((t) => t.id === 'basketball');
+    t.scorePair = ['scoreUs', 'scoreThem']; t.fields = [t.fields[0], { id: 'scoreUs', name: 'Skor · bizim takım', kind: 'number' }, { id: 'scoreThem', name: 'Skor · rakip takım', kind: 'number' }, { id: 'goals', name: 'Attığım sayı', kind: 'number' }, { id: 'perf', name: 'Performans', kind: 'rating' }, t.fields[2]];
+    const f = x.types.find((t) => t.id === 'football'); f.fields = f.fields.filter((q) => q.id !== 'dist');
+    x.meta = x.meta.map((m) => (m.id === 'seed' ? { ...m, v: 45 } : m)); localStorage.setItem('lifezone.local.v1', JSON.stringify(x)); });
+  await page.goto('http://app.test/'); await page.waitForTimeout(900);
+  d = await db(); const t2 = d.types.find((t) => t.id === 'basketball');
+  ok(t2.fields.map((f) => f.id).join(',') === 'result,dist,placeRate' && !t2.scorePair, 'göç 45→46: ' + t2.fields.map((f) => f.id).join(','));
+  ok(d.types.find((t) => t.id === 'football').fields.some((f) => f.id === 'dist'), 'göç 45→46: futbolda mesafe');
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); console.log(fail ? fail + ' FAIL' : 'ALL OK'); await b.close();
 })();

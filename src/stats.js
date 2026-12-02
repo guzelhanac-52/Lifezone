@@ -725,7 +725,8 @@ function GroomExtra({ all, y0, y1, ms, me, yr }) {
 
 /** Futbola özel: galibiyet/beraberlik/mağlubiyet, son maçlar, goller, saha ücreti. */
 function FootballExtra({ all, y0, y1, ms, me, yr, basket }) {
-  const G = basket ? 'Sayı' : 'Gol'; // basketbolda gol yerine sayı, krampon yok
+  const G = 'Gol'; // basketbolda skor/sayı yok (v0.39.1), krampon yok
+  const distOf = (l) => Math.round(l.reduce((t, a) => t + (a.values && a.values.dist > 0 ? a.values.dist : 0), 0) * 10) / 10;
   const res = (a) => a.values && a.values.result;
   const inY = all.filter((a) => a.start >= y0 && a.start < y1), inM = all.filter((a) => a.start >= ms.getTime() && a.start < me.getTime());
   const tally = (l) => ({ w: l.filter((a) => res(a) === 'Galibiyet').length, d: l.filter((a) => res(a) === 'Beraberlik').length, l: l.filter((a) => res(a) === 'Mağlubiyet').length });
@@ -760,12 +761,17 @@ function FootballExtra({ all, y0, y1, ms, me, yr, basket }) {
       <div class="ctl form-strip">${form.map((a) => html`<b class=${'res ' + badge[res(a)][1]} title=${F.shortDate(a.start)}>${badge[res(a)][0]}</b>`)}</div></div>
       <div class="field"><span class="lbl">Yenilmezlik serisi</span><div class="ctl num">${unbeaten} maç</div></div></div>`}
     ${played > 0 && html`<${HBars} rows=${resRows} fmt=${(v) => v + ' maç'} />`}
-    <div class="section-h">${basket ? 'Sayılar' : 'Goller'} ve ücret</div>
+    <div class="section-h">${basket ? 'Mesafe' : 'Goller'} ve ücret</div>
     <div class="tiles">
-      <${Tile} k=${G + ' · ' + yr} v=${withGoals.length ? goalsOf(inY) : '–'} />
-      <${Tile} k=${'Maç başı ' + G.toLocaleLowerCase(TR)} v=${withGoals.length ? F.num(Math.round((goalsOf(withGoals) / withGoals.length) * 10) / 10) : '–'} />
+      ${!basket && html`<${Tile} k=${G + ' · ' + yr} v=${withGoals.length ? goalsOf(inY) : '–'} />
+      <${Tile} k=${'Maç başı ' + G.toLocaleLowerCase(TR)} v=${withGoals.length ? F.num(Math.round((goalsOf(withGoals) / withGoals.length) * 10) / 10) : '–'} />`}
+      ${basket && html`<${Tile} k=${'Mesafe · ' + yr} v=${distOf(inY) ? F.num(distOf(inY)) + ' km' : '–'} />`}
       <${Tile} k="Ort. saha ücreti" v=${avgFee ? F.money(avgFee) : '–'} />
     </div>
+    ${!basket && distOf(inY) > 0 && html`<div class="tiles two" style=${{ marginTop: '8px' }}>
+      <${Tile} k=${'Mesafe · ' + yr} v=${F.num(distOf(inY)) + ' km'} />
+      <${Tile} k="Maç başı mesafe" v=${F.num(Math.round((distOf(inY) / inY.filter((a) => a.values && a.values.dist > 0).length) * 10) / 10) + ' km'} />
+    </div>`}
     <div class="tiles two" style=${{ marginTop: '8px' }}>
       <${Tile} k="Bu ay harcanan" v=${mSpend ? F.money(mSpend) : '–'} cls=${mSpend ? 'expense' : ''} />
       <${Tile} k=${yr + ' harcanan'} v=${ySpend ? F.money(ySpend) : '–'} cls=${ySpend ? 'expense' : ''} />
