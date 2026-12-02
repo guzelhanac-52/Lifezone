@@ -47,6 +47,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.screenshot({ path: S + 'sr21-watch.png', fullPage: true });
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(600);
   const nw = (await db()).activities.find((a) => a.typeId === 'series_watch' && a.values.season === 2);
+  console.log('feed title:', await page.evaluate((id) => Q.title(Store.get('activities', id)), (await db()).activities.find((a) => a.typeId === 'series_watch' && a.values.season === 2).id));
   console.log('saved:', JSON.stringify({ s: nw.values.season, e: nw.values.episode, r: nw.values.rating, home: nw.placeId === 'ph' }));
   await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Dizi izleme")'); await page.waitForTimeout(200);
   console.log('next default:', await page.textContent('#f-series'), await page.inputValue('#f-season'), await page.inputValue('#f-episode'), '| count hidden', await page.locator('#f-count').count() === 0,

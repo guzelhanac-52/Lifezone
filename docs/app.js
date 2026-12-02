@@ -336,7 +336,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.43';
+const APP_VERSION = 'v0.43.1';
 const SEED_VERSION = 50;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -1095,7 +1095,7 @@ const Q = {
       const fi = (t.fields || []).find((x) => x.kind === 'item' && a.values && a.values[x.id]);
       const it = fi && Store.get('items', a.values[fi.id]);
       if (t.measure) { const parts = (t.fields || []).filter((x) => !(t.sticky || []).includes(x.id)).map((x) => fieldDisplay(x, a.values && a.values[x.id])).filter(Boolean); if (parts.length) return parts.slice(0, 3).join(' · '); }
-      if (it && t.episodes && typeof a.values.episode === 'number') return `${it.title || 'Adsız'} · ${epLabel(isFlat(it) ? 0 : a.values.season || 1, a.values.episode, a.values.count || 1, true)}`;
+      if (it && t.episodes && typeof a.values.episode === 'number') return `${t.name}: ${it.title || 'Adsız'} ${epLabel(isFlat(it) ? 0 : a.values.season || 1, a.values.episode, a.values.count || 1, true)}`;
       if (it && it.title) return `${t.name}: ${it.title}`;
       return t.name;
     }
