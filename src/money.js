@@ -8,7 +8,7 @@ const DEFAULT_CATS = {
     ['Araba', '🚗', ['Bakım Onarım', 'Benzin', 'LPG', 'Aksesuar', 'Yedek Parça']],
     ['Giyim', '👕', ['Ayakkabı', 'Üst Giyim', 'Alt Giyim', 'İç Giyim', 'Aksesuar']],
     ['Yeme-İçme', '🍽️', ['Kahvaltı', 'Öğle Yemeği', 'Akşam Yemeği', 'Atıştırmalıklar', 'İçecekler', 'Mutfak Alışverişi']],
-    ['Eğlence', '🎟️', ['Sinema Bileti', 'Tiyatro Bileti', 'Konser Bileti', 'Futbol Maç Bileti', 'Basketbol Maç Bileti', 'Müzekart Yıllık Ücreti', 'Gazete', 'Dergi']],
+    ['Eğlence', '🎟️', ['Sinema Bileti', 'Film Ücreti', 'Tiyatro Bileti', 'Konser Bileti', 'Futbol Maç Bileti', 'Basketbol Maç Bileti', 'Müzekart Yıllık Ücreti', 'Gazete', 'Dergi']],
     ['Faturalar', '🧾', ['Elektrik Faturası', 'Su Faturası', 'Doğalgaz Faturası', 'İnternet Faturası', 'Telefon Faturası']],
     ['Ev', '🏠', ['Ev Eşyası', 'Tadilat', 'Usta İşçilik']],
     ['Seyahat', '✈️', ['Uçak Bileti', 'Otobüs Bileti', 'Tren Bileti', 'Taksi Ücreti', 'Ankara Kart Dolum']],

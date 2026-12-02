@@ -157,7 +157,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     // Tiyatro: satın alma yeri ve tarihi her zaman sorulur; tarih, gösteri geçmişteyse gösteri günü.
     if (type && type.ticketAlways && !base.ticket) base.ticket = { boughtAt: Math.min(Date.now(), base.start), seller: '', seat: '', code: '' };
     // Seçime bağlı gider kategorisi (tıraşta Sakal → Sakal Tıraşı) baştan doğru gelir.
-    if (!base.cost && type && type.usesCost) base.cost = { amount: null, income: false, catId: (type.catBy && M.byPath(false, type.catBy[1][base.values[type.catBy[0]]])) || M.typeCat(type), accountId: lastAccount() };
+    if (!base.cost && type && type.usesCost) base.cost = { amount: null, income: false, catId: (type.catBy && M.byPath(false, type.catBy[1][base.values[type.catBy[0]]] || (base.values[type.catBy[0]] && type.costUnless ? type.catBy[2] : null))) || M.typeCat(type), accountId: lastAccount() };
     if (base.cost && !base.cost.catId) base.cost.catId = M.resolve(base.cost, !!base.cost.income);
     return base;
   });
@@ -170,7 +170,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     // Branşa göre gider kategorisi (futbol → Futbol Maç Bileti).
     if (type.catBy && fid === type.catBy[0] && x.cost && !x.cost.income) n.cost = { ...x.cost, catId: M.byPath(false, type.catBy[1][v] || type.catBy[2]) || x.cost.catId };
     // Film: sinemada ücret "Sinema Bileti", evde/platformda "Eğlence".
-    if (type.ticketIf && fid === type.ticketIf[0] && x.cost && !x.cost.income) n.cost = { ...x.cost, catId: v === type.ticketIf[1] ? M.typeCat(type) : M.byPath(false, ['Eğlence']) || x.cost.catId };
+    if (type.ticketIf && !type.catBy && fid === type.ticketIf[0] && x.cost && !x.cost.income) n.cost = { ...x.cost, catId: v === type.ticketIf[1] ? M.typeCat(type) : M.byPath(false, ['Eğlence']) || x.cost.catId };
     // Halısaha: iki skor da girilince sonuç kendiliğinden seçilir (değiştirilebilir).
     if (type.scorePair && type.scorePair.includes(fid)) {
       const us = n.values[type.scorePair[0]], them = n.values[type.scorePair[1]];
@@ -221,7 +221,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   const isPlanned = s.start > Date.now() + 60000;
   // Ücret bazı türlerde bir seçime bağlı (ör. tıraşta sadece "Berberde").
   const showCost = type.usesCost && (!type.costIf || s.values[type.costIf[0]] === type.costIf[1])
-    && (!type.homeSrc || !atHomeNow || s.values[type.homeSrc[0]] !== type.homeSrc[1]); // Yemek: Ev yapımında ücret yok
+    && (!type.homeSrc || !atHomeNow || s.values[type.homeSrc[0]] !== type.homeSrc[1]) // Yemek: Ev yapımında ücret yok
+    && (!type.costUnless || s.values[type.costUnless[0]] !== type.costUnless[1] || !shownFields.some((f) => f.id === type.costUnless[0])); // v0.44 Film: Abonelikte ücret yok
   // Film: yer ve bilet yalnızca "Sinema" seçilince.
   const showPlace = (type.usesPlace || type.atHome) && (!type.placeIf || s.values[type.placeIf[0]] === type.placeIf[1]);
   const showTicket = type.usesTicket && (!type.ticketIf || s.values[type.ticketIf[0]] === type.ticketIf[1]) && (!type.ticketUnless || s.values[type.ticketUnless[0]] !== type.ticketUnless[1]);

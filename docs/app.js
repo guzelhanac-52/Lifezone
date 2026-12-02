@@ -182,11 +182,15 @@ function epLabel(s, e, n = 1, short = false) {
   if (!s) return short ? `B${ep}` : `${ep}. bölüm`;
   return short ? `S${s} B${ep}` : `${s}. sezon ${ep}. bölüm`;
 }
+// v0.44 (Ahmet): sinema dışında Ödeme: Abonelik (ücret sorulmaz) / Ücretli. Gider Eğlence › Sinema Bileti (sinemada) / Film Ücreti (platformdan satın alma).
+const FILM_PAY_FIELD = fld('pay', 'Ödeme', 'choice', { options: ['Abonelik', 'Ücretli'], seg: true, hideIf: ['platform', 'Sinema'] });
+const FILM_PAY = { costUnless: ['pay', 'Abonelik'], defaultVals: { pay: 'Abonelik' }, catBy: ['platform', { Sinema: ['Eğlence', 'Sinema Bileti'] }, ['Eğlence', 'Film Ücreti']] };
 // Film: yer ve bilet yalnızca platform "Sinema" ise; sinema yeri son gidilen sinemadan gelir.
 // Film arşivden seçilir (bir kere eklenir); aynı filmi tekrar izleyince "2. izleyiş" sayılır.
 const FILM = { name: 'Film izleme', emoji: '🎬', color: '#dc2626', usesDuration: true, durationInput: true, defaultDur: 120, quick: [90, 100, 120, 135, 150, 180],
   usesCost: true, usesPlace: true, usesTicket: true, placeBy: 'platform', placeIf: ['platform', 'Sinema'], ticketIf: ['platform', 'Sinema'], category: 'Eğlence',
-  fields: [fld('film', 'Film', 'item', { itemTypes: ['i_film'] }), fld('platform', 'Platform', 'choice', opts('Sinema', ...SERIES_PLATFORMS)), fld('rating', 'Puanım', 'rating')] };
+  ...FILM_PAY,
+  fields: [fld('film', 'Film', 'item', { itemTypes: ['i_film'] }), fld('platform', 'Platform', 'choice', opts('Sinema', ...SERIES_PLATFORMS)), FILM_PAY_FIELD, fld('rating', 'Puanım', 'rating', { max: 10 })] }; // v0.44: 10 üzerinden
 // Arşivdeki film: izlenince arşive girer; durum sorulmaz, kartında izleyişler ve puanlar birikir.
 const FILM_ITEM = { name: 'Film', emoji: '🎬', color: '#dc2626', usesCost: false, noBuy: true, instant: true, noAutoDate: true, defaultStatus: 'done', doneLabel: 'İzlendi', useLabel: 'İzleme', category: 'Eğlence',
   fields: [fld('year', 'Yıl', 'number'), fld('release', 'Vizyon tarihi', 'date')] };
@@ -336,8 +340,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.43.1';
-const SEED_VERSION = 50;
+const APP_VERSION = 'v0.44';
+const SEED_VERSION = 51;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -866,6 +870,25 @@ const Store = {
         for (const a of this.list('activities')) if (a.typeId === 'series_watch' && a.values && a.values.rating > 0 && a.values.rating <= 5) this.save('activities', { ...a, values: { ...a.values, rating: a.values.rating * 2 } });
       const is = this.get('types', 'i_series');
       if (is) this.save('types', { ...is, fields: (is.fields || []).filter((f) => f.id !== 'rating').map((f) => (f.id === 'genre' && !f.suggest ? { ...f, suggest: SERIES_GENRES } : f)) });
+    }
+    if (v < 51 && v > 0) {
+      // v0.44: Film puanı 10 üzerinden (eski 5 yıldız ×2); sinema dışında Ödeme Abonelik/Ücretli; gider Eğlence › Film Ücreti (sinemada Sinema Bileti).
+      const eg = M.byPath(false, ['Eğlence']), fid = catId(false, 'Eğlence', 'Film Ücreti');
+      if (eg && !this.get('cats', fid)) this.save('cats', { id: fid, name: 'Film Ücreti', income: false, parentId: eg, order: M.subs(eg).length });
+      const fm = this.get('types', 'film');
+      if (fm && !fm.costUnless) {
+        const fl = (fm.fields || []).map((f) => (f.id === 'rating' ? { ...f, max: 10 } : f));
+        if (!fl.some((f) => f.id === 'pay')) { const i = fl.findIndex((f) => f.id === 'platform'); fl.splice(i >= 0 ? i + 1 : fl.length, 0, FILM_PAY_FIELD); }
+        this.save('types', { ...fm, ...FILM_PAY, fields: fl });
+        const sb = M.byPath(false, ['Eğlence', 'Sinema Bileti']), fc = M.byPath(false, ['Eğlence', 'Film Ücreti']);
+        for (const a of this.list('activities')) if (a.typeId === 'film' && a.values) {
+          const vals = { ...a.values }; let cost = a.cost;
+          if (vals.rating > 0 && vals.rating <= 5) vals.rating = vals.rating * 2;
+          if (vals.platform !== 'Sinema' && !vals.pay) vals.pay = cost && cost.amount > 0 ? 'Ücretli' : 'Abonelik';
+          if (cost && !cost.income && vals.platform !== 'Sinema' && fc && (!cost.catId || cost.catId === eg || cost.catId === sb)) cost = { ...cost, catId: fc, category: M.path(fc) };
+          this.save('activities', { ...a, values: vals, cost });
+        }
+      }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -1801,7 +1824,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     // Tiyatro: satın alma yeri ve tarihi her zaman sorulur; tarih, gösteri geçmişteyse gösteri günü.
     if (type && type.ticketAlways && !base.ticket) base.ticket = { boughtAt: Math.min(Date.now(), base.start), seller: '', seat: '', code: '' };
     // Seçime bağlı gider kategorisi (tıraşta Sakal → Sakal Tıraşı) baştan doğru gelir.
-    if (!base.cost && type && type.usesCost) base.cost = { amount: null, income: false, catId: (type.catBy && M.byPath(false, type.catBy[1][base.values[type.catBy[0]]])) || M.typeCat(type), accountId: lastAccount() };
+    if (!base.cost && type && type.usesCost) base.cost = { amount: null, income: false, catId: (type.catBy && M.byPath(false, type.catBy[1][base.values[type.catBy[0]]] || (base.values[type.catBy[0]] && type.costUnless ? type.catBy[2] : null))) || M.typeCat(type), accountId: lastAccount() };
     if (base.cost && !base.cost.catId) base.cost.catId = M.resolve(base.cost, !!base.cost.income);
     return base;
   });
@@ -1814,7 +1837,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     // Branşa göre gider kategorisi (futbol → Futbol Maç Bileti).
     if (type.catBy && fid === type.catBy[0] && x.cost && !x.cost.income) n.cost = { ...x.cost, catId: M.byPath(false, type.catBy[1][v] || type.catBy[2]) || x.cost.catId };
     // Film: sinemada ücret "Sinema Bileti", evde/platformda "Eğlence".
-    if (type.ticketIf && fid === type.ticketIf[0] && x.cost && !x.cost.income) n.cost = { ...x.cost, catId: v === type.ticketIf[1] ? M.typeCat(type) : M.byPath(false, ['Eğlence']) || x.cost.catId };
+    if (type.ticketIf && !type.catBy && fid === type.ticketIf[0] && x.cost && !x.cost.income) n.cost = { ...x.cost, catId: v === type.ticketIf[1] ? M.typeCat(type) : M.byPath(false, ['Eğlence']) || x.cost.catId };
     // Halısaha: iki skor da girilince sonuç kendiliğinden seçilir (değiştirilebilir).
     if (type.scorePair && type.scorePair.includes(fid)) {
       const us = n.values[type.scorePair[0]], them = n.values[type.scorePair[1]];
@@ -1865,7 +1888,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   const isPlanned = s.start > Date.now() + 60000;
   // Ücret bazı türlerde bir seçime bağlı (ör. tıraşta sadece "Berberde").
   const showCost = type.usesCost && (!type.costIf || s.values[type.costIf[0]] === type.costIf[1])
-    && (!type.homeSrc || !atHomeNow || s.values[type.homeSrc[0]] !== type.homeSrc[1]); // Yemek: Ev yapımında ücret yok
+    && (!type.homeSrc || !atHomeNow || s.values[type.homeSrc[0]] !== type.homeSrc[1]) // Yemek: Ev yapımında ücret yok
+    && (!type.costUnless || s.values[type.costUnless[0]] !== type.costUnless[1] || !shownFields.some((f) => f.id === type.costUnless[0])); // v0.44 Film: Abonelikte ücret yok
   // Film: yer ve bilet yalnızca "Sinema" seçilince.
   const showPlace = (type.usesPlace || type.atHome) && (!type.placeIf || s.values[type.placeIf[0]] === type.placeIf[1]);
   const showTicket = type.usesTicket && (!type.ticketIf || s.values[type.ticketIf[0]] === type.ticketIf[1]) && (!type.ticketUnless || s.values[type.ticketUnless[0]] !== type.ticketUnless[1]);
@@ -2617,7 +2641,7 @@ const DEFAULT_CATS = {
     ['Araba', '🚗', ['Bakım Onarım', 'Benzin', 'LPG', 'Aksesuar', 'Yedek Parça']],
     ['Giyim', '👕', ['Ayakkabı', 'Üst Giyim', 'Alt Giyim', 'İç Giyim', 'Aksesuar']],
     ['Yeme-İçme', '🍽️', ['Kahvaltı', 'Öğle Yemeği', 'Akşam Yemeği', 'Atıştırmalıklar', 'İçecekler', 'Mutfak Alışverişi']],
-    ['Eğlence', '🎟️', ['Sinema Bileti', 'Tiyatro Bileti', 'Konser Bileti', 'Futbol Maç Bileti', 'Basketbol Maç Bileti', 'Müzekart Yıllık Ücreti', 'Gazete', 'Dergi']],
+    ['Eğlence', '🎟️', ['Sinema Bileti', 'Film Ücreti', 'Tiyatro Bileti', 'Konser Bileti', 'Futbol Maç Bileti', 'Basketbol Maç Bileti', 'Müzekart Yıllık Ücreti', 'Gazete', 'Dergi']],
     ['Faturalar', '🧾', ['Elektrik Faturası', 'Su Faturası', 'Doğalgaz Faturası', 'İnternet Faturası', 'Telefon Faturası']],
     ['Ev', '🏠', ['Ev Eşyası', 'Tadilat', 'Usta İşçilik']],
     ['Seyahat', '✈️', ['Uçak Bileti', 'Otobüs Bileti', 'Tren Bileti', 'Taksi Ücreti', 'Ankara Kart Dolum']],
