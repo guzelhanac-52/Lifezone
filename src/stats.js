@@ -223,6 +223,10 @@ function TypeStats({ typeId }) {
       const c = {}; vals.forEach((v) => { const k = fieldDisplay(f, v); if (k) c[k] = (c[k] || 0) + 1; });
       const top = Object.entries(c).sort((a, b) => b[1] - a[1])[0];
       if (top) rows.push([`En sık ${f.name.toLocaleLowerCase(TR)}`, `${top[0]} (${top[1]})`]);
+    } else if (f.kind === 'names') { // v0.45: tiyatroda en çok izlenen oyuncu
+      const c = {}; vals.forEach((v) => (Array.isArray(v) ? v : [v]).forEach((n) => { c[n] = (c[n] || 0) + 1; }));
+      const top = Object.entries(c).sort((a, b) => b[1] - a[1])[0];
+      if (top) rows.push([`En sık ${f.name.toLocaleLowerCase(TR)}`, `${top[0]} (${top[1]})`]);
     }
   }
   if (all.length) rows.push(['İlk kayıt', F.shortDate(all[all.length - 1].start)], ['Son kayıt', F.shortDate(all[0].start)]);

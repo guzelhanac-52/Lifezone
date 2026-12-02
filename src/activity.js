@@ -410,9 +410,29 @@ function clashBlock(rec) {
   return true;
 }
 
+/** v0.45: birden fazla isim (tiyatroda oyuncular): yaz, Ekle; önceki kayıtlarda yazılanlar öneride çıkar; × ile silinir. */
+function NamesInput({ f, value, onChange, typeId }) {
+  const id = 'f-' + f.id, list = Array.isArray(value) ? value : (value ? [String(value)] : []);
+  const [q, setQ] = useState(''), [open, setOpen] = useState(false);
+  const seen = [];
+  if (typeId) for (const a of Store.list('activities')) if (a.typeId === typeId && a.values && Array.isArray(a.values[f.id])) for (const n of a.values[f.id]) if (n && !seen.some((x) => suggestNorm(x) === suggestNorm(n))) seen.push(n);
+  const nq = suggestNorm(q);
+  const sugg = nq ? seen.filter((o) => suggestNorm(o).includes(nq) && !list.some((x) => suggestNorm(x) === suggestNorm(o))).slice(0, 8) : [];
+  const add = (n) => { n = String(n || '').trim(); if (!n) return; if (!list.some((x) => suggestNorm(x) === suggestNorm(n))) onChange([...list, n]); setQ(''); };
+  const del = (i) => { const n = list.filter((_, k) => k !== i); onChange(n.length ? n : null); };
+  return html`<div class="field"><label for=${id}>${f.name}</label><div class="ctl" style=${{ display: 'flex', gap: '8px' }}>
+      <input class="in" id=${id} value=${q} placeholder=${(f.addLabel || 'İsim') + ' adı yaz'} autocomplete="off" enterkeyhint="done"
+        onFocus=${() => setOpen(true)} onBlur=${() => setTimeout(() => setOpen(false), 150)} onInput=${(e) => { setQ(e.target.value); setOpen(true); }}
+        onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); add(q); } }} />
+      <button type="button" class="btn small" id=${id + '-add'} onClick=${() => add(q)}>Ekle</button></div></div>
+    ${open && sugg.length > 0 && html`<div class="sugg" id=${id + '-list'}>${sugg.map((o) => html`<button class="row tap" onPointerDown=${(e) => e.preventDefault()} onMouseDown=${(e) => e.preventDefault()} onClick=${() => add(o)}><span class="main">${o}</span></button>`)}</div>`}
+    ${list.length > 0 && html`<div class="field names" id=${id + '-names'} style=${{ flexWrap: 'wrap', gap: '6px' }}>${list.map((n, i) => html`<span class="chip on" style=${{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>${n}<button type="button" aria-label=${n + ' sil'} style=${{ background: 'none', border: 0, color: 'inherit', fontSize: '15px', padding: 0 }} onClick=${() => del(i)}>×</button></span>`)}</div>`}`;
+}
+
 function FieldInput({ f, value, onChange, typeId }) {
   const id = 'f-' + f.id;
   const [open, setOpen] = useState(false);
+  if (f.kind === 'names') return html`<${NamesInput} f=${f} value=${value} onChange=${onChange} typeId=${typeId} />`;
   if (f.suggest && (!f.kind || f.kind === 'text')) {
     // Daha önce elle yazılanlar da öneride çıkar (arşiv öğeleri ve aktivite kayıtları; ör. yemekte "Nereden").
     const seen = typeId ? [...Store.list('items'), ...Store.list('activities')].filter((i) => i.typeId === typeId).map((i) => (i.values || {})[f.id]) : [];

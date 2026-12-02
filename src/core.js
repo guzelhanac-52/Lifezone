@@ -88,7 +88,7 @@ const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toStri
 
 // ---------- Alan tipleri ----------
 const KINDS = {
-  text: 'Metin', number: 'Sayı', duration: 'Süre', money: 'Para', rating: 'Puan', choice: 'Seçim listesi', place: 'Konum', item: 'Arşivden seçim', date: 'Tarih',
+  text: 'Metin', number: 'Sayı', duration: 'Süre', money: 'Para', rating: 'Puan', choice: 'Seçim listesi', place: 'Konum', item: 'Arşivden seçim', date: 'Tarih', names: 'Birden fazla isim',
 };
 function fieldDisplay(f, v) {
   if (v === undefined || v === null || v === '') return null;
@@ -100,6 +100,7 @@ function fieldDisplay(f, v) {
     case 'date': return F.shortDate(v);
     case 'place': { const p = Store.get('places', v); return p ? p.name : null; }
     case 'item': { const it = Store.get('items', v); return it ? it.title || 'Adsız' : null; }
+    case 'names': return Array.isArray(v) ? (v.length ? v.join(', ') : null) : String(v);
     default: return String(v);
   }
 }
@@ -196,10 +197,12 @@ const FILM = { name: 'Film izleme', emoji: '🎬', color: '#dc2626', usesDuratio
 // Arşivdeki film: izlenince arşive girer; durum sorulmaz, kartında izleyişler ve puanlar birikir.
 const FILM_ITEM = { name: 'Film', emoji: '🎬', color: '#dc2626', usesCost: false, noBuy: true, instant: true, noAutoDate: true, defaultStatus: 'done', doneLabel: 'İzlendi', useLabel: 'İzleme', category: 'Eğlence',
   fields: [fld('year', 'Yıl', 'number'), fld('release', 'Vizyon tarihi', 'date')] };
+// v0.45 (Ahmet): tiyatroda bir ya da birden fazla oyuncu.
+const THEATRE_CAST = fld('cast', 'Oyuncular', 'names', { addLabel: 'Oyuncu' });
 // Tiyatro: tarih + saat = başlangıç; bilet/satın alma bölümü hep açık.
 const THEATRE = { name: 'Tiyatro', emoji: '🎭', color: '#9333ea', usesDuration: true, durationInput: true, defaultDur: 120, quick: [60, 90, 120, 150, 180],
   usesCost: true, usesPlace: true, usesTicket: true, ticketAlways: true, category: 'Eğlence',
-  fields: [fld('name', 'Ad', 'text'), fld('genre', 'Tür', 'choice', opts('Dram', 'Komedi', 'Müzikal', 'Trajedi', 'Tek kişilik / Stand-up', 'Çocuk', 'Opera / Bale', 'Diğer'))] };
+  fields: [fld('name', 'Ad', 'text'), fld('genre', 'Tür', 'choice', opts('Dram', 'Komedi', 'Müzikal', 'Trajedi', 'Tek kişilik / Stand-up', 'Çocuk', 'Opera / Bale', 'Diğer')), THEATRE_CAST] };
 const CONCERT = { name: 'Konser', emoji: '🎤', color: '#be123c', usesDuration: true, durationInput: true, defaultDur: 120, quick: [60, 90, 120, 150, 180, 240],
   usesCost: true, usesPlace: true, usesTicket: true, ticketAlways: true, category: 'Eğlence', fields: [fld('artist', 'Sanatçı', 'text')] };
 // Spor müsabakası: stadyumda/salonda izlenirse yer, ücret ve bilet; evde TV'den izlenirse sadece maç bilgisi.
@@ -342,8 +345,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.44.1';
-const SEED_VERSION = 52;
+const APP_VERSION = 'v0.45';
+const SEED_VERSION = 53;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -896,6 +899,11 @@ const Store = {
       // v0.44.1: Film: TV/YouTube'da ücret ve Ödeme yok; yer her platformda sorulur, sinema dışında varsayılan Ev.
       const fm = this.get('types', 'film');
       if (fm && !fm.homeUnless) { const { placeIf, ...rest } = fm; this.save('types', { ...rest, ...FILM_HOME, fields: (rest.fields || []).map((f) => (f.id === 'pay' ? { ...f, hideIf: FILM_PAY_FIELD.hideIf } : f)) }); }
+    }
+    if (v < 53 && v > 0) {
+      // v0.45: Tiyatroya Oyuncular alanı (birden fazla isim).
+      const th = this.get('types', 'theatre');
+      if (th && !(th.fields || []).some((f) => f.id === 'cast')) this.save('types', { ...th, fields: [...(th.fields || []), THEATRE_CAST] });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },

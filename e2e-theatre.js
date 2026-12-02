@@ -23,9 +23,18 @@ const fillDT = async (pg, sel, v) => { await pg.fill(sel + '-d', v.slice(0, 10))
   console.log('ticket shown:', await page.locator('#tk-seller').count(), '| checkbox', await page.locator('#act-ticket').count(), '| dur', await page.inputValue('#act-dur-h'));
   await page.fill('#f-name', 'Hamlet'); await page.selectOption('#f-genre', 'Trajedi');
   await fillDT(page, '#act-start', '2026-11-20T20:30'); await page.fill('#act-amount', '450'); await page.fill('#tk-seller', 'Biletix'); await page.fill('#tk-date', '2026-11-01T10:00');
+  await page.fill('#f-cast', 'Haluk Bilginer'); await page.click('#f-cast-add'); await page.fill('#f-cast', 'Zerrin Tekindor'); await page.press('#f-cast', 'Enter'); await page.fill('#f-cast', 'Ali'); await page.click('#f-cast-add');
+  await page.click('button[aria-label="Ali sil"]'); await page.waitForTimeout(100);
+  console.log('cast chips:', await page.locator('#f-cast-names .chip').allTextContents());
   await page.screenshot({ path: S + 'th1.png', fullPage: true });
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(300);
   const a = (await db()).activities.find((x) => x.values && x.values.name === 'Hamlet');
   console.log('saved:', JSON.stringify({ v: a.values, start: new Date(a.start).toISOString(), dur: (a.end - a.start) / 60000, t: a.ticket, cost: a.cost && a.cost.category }));
+  console.log('detail cast:', await page.evaluate(() => fieldDisplay({ kind: 'names' }, ['Haluk Bilginer', 'Zerrin Tekindor'])));
+  await page.goto('http://app.test/'); await page.waitForTimeout(700);
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Tiyatro")'); await page.waitForTimeout(200);
+  await page.fill('#f-cast', 'hal'); await page.waitForTimeout(100);
+  console.log('suggest:', await page.locator('#f-cast-list .row').allTextContents());
+  await page.screenshot({ path: S + 'th2-cast.png', fullPage: true });
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();
 })();

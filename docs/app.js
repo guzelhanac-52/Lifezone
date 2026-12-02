@@ -88,7 +88,7 @@ const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toStri
 
 // ---------- Alan tipleri ----------
 const KINDS = {
-  text: 'Metin', number: 'Sayı', duration: 'Süre', money: 'Para', rating: 'Puan', choice: 'Seçim listesi', place: 'Konum', item: 'Arşivden seçim', date: 'Tarih',
+  text: 'Metin', number: 'Sayı', duration: 'Süre', money: 'Para', rating: 'Puan', choice: 'Seçim listesi', place: 'Konum', item: 'Arşivden seçim', date: 'Tarih', names: 'Birden fazla isim',
 };
 function fieldDisplay(f, v) {
   if (v === undefined || v === null || v === '') return null;
@@ -100,6 +100,7 @@ function fieldDisplay(f, v) {
     case 'date': return F.shortDate(v);
     case 'place': { const p = Store.get('places', v); return p ? p.name : null; }
     case 'item': { const it = Store.get('items', v); return it ? it.title || 'Adsız' : null; }
+    case 'names': return Array.isArray(v) ? (v.length ? v.join(', ') : null) : String(v);
     default: return String(v);
   }
 }
@@ -196,10 +197,12 @@ const FILM = { name: 'Film izleme', emoji: '🎬', color: '#dc2626', usesDuratio
 // Arşivdeki film: izlenince arşive girer; durum sorulmaz, kartında izleyişler ve puanlar birikir.
 const FILM_ITEM = { name: 'Film', emoji: '🎬', color: '#dc2626', usesCost: false, noBuy: true, instant: true, noAutoDate: true, defaultStatus: 'done', doneLabel: 'İzlendi', useLabel: 'İzleme', category: 'Eğlence',
   fields: [fld('year', 'Yıl', 'number'), fld('release', 'Vizyon tarihi', 'date')] };
+// v0.45 (Ahmet): tiyatroda bir ya da birden fazla oyuncu.
+const THEATRE_CAST = fld('cast', 'Oyuncular', 'names', { addLabel: 'Oyuncu' });
 // Tiyatro: tarih + saat = başlangıç; bilet/satın alma bölümü hep açık.
 const THEATRE = { name: 'Tiyatro', emoji: '🎭', color: '#9333ea', usesDuration: true, durationInput: true, defaultDur: 120, quick: [60, 90, 120, 150, 180],
   usesCost: true, usesPlace: true, usesTicket: true, ticketAlways: true, category: 'Eğlence',
-  fields: [fld('name', 'Ad', 'text'), fld('genre', 'Tür', 'choice', opts('Dram', 'Komedi', 'Müzikal', 'Trajedi', 'Tek kişilik / Stand-up', 'Çocuk', 'Opera / Bale', 'Diğer'))] };
+  fields: [fld('name', 'Ad', 'text'), fld('genre', 'Tür', 'choice', opts('Dram', 'Komedi', 'Müzikal', 'Trajedi', 'Tek kişilik / Stand-up', 'Çocuk', 'Opera / Bale', 'Diğer')), THEATRE_CAST] };
 const CONCERT = { name: 'Konser', emoji: '🎤', color: '#be123c', usesDuration: true, durationInput: true, defaultDur: 120, quick: [60, 90, 120, 150, 180, 240],
   usesCost: true, usesPlace: true, usesTicket: true, ticketAlways: true, category: 'Eğlence', fields: [fld('artist', 'Sanatçı', 'text')] };
 // Spor müsabakası: stadyumda/salonda izlenirse yer, ücret ve bilet; evde TV'den izlenirse sadece maç bilgisi.
@@ -342,8 +345,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.44.1';
-const SEED_VERSION = 52;
+const APP_VERSION = 'v0.45';
+const SEED_VERSION = 53;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -896,6 +899,11 @@ const Store = {
       // v0.44.1: Film: TV/YouTube'da ücret ve Ödeme yok; yer her platformda sorulur, sinema dışında varsayılan Ev.
       const fm = this.get('types', 'film');
       if (fm && !fm.homeUnless) { const { placeIf, ...rest } = fm; this.save('types', { ...rest, ...FILM_HOME, fields: (rest.fields || []).map((f) => (f.id === 'pay' ? { ...f, hideIf: FILM_PAY_FIELD.hideIf } : f)) }); }
+    }
+    if (v < 53 && v > 0) {
+      // v0.45: Tiyatroya Oyuncular alanı (birden fazla isim).
+      const th = this.get('types', 'theatre');
+      if (th && !(th.fields || []).some((f) => f.id === 'cast')) this.save('types', { ...th, fields: [...(th.fields || []), THEATRE_CAST] });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -2084,9 +2092,29 @@ function clashBlock(rec) {
   return true;
 }
 
+/** v0.45: birden fazla isim (tiyatroda oyuncular): yaz, Ekle; önceki kayıtlarda yazılanlar öneride çıkar; × ile silinir. */
+function NamesInput({ f, value, onChange, typeId }) {
+  const id = 'f-' + f.id, list = Array.isArray(value) ? value : (value ? [String(value)] : []);
+  const [q, setQ] = useState(''), [open, setOpen] = useState(false);
+  const seen = [];
+  if (typeId) for (const a of Store.list('activities')) if (a.typeId === typeId && a.values && Array.isArray(a.values[f.id])) for (const n of a.values[f.id]) if (n && !seen.some((x) => suggestNorm(x) === suggestNorm(n))) seen.push(n);
+  const nq = suggestNorm(q);
+  const sugg = nq ? seen.filter((o) => suggestNorm(o).includes(nq) && !list.some((x) => suggestNorm(x) === suggestNorm(o))).slice(0, 8) : [];
+  const add = (n) => { n = String(n || '').trim(); if (!n) return; if (!list.some((x) => suggestNorm(x) === suggestNorm(n))) onChange([...list, n]); setQ(''); };
+  const del = (i) => { const n = list.filter((_, k) => k !== i); onChange(n.length ? n : null); };
+  return html`<div class="field"><label for=${id}>${f.name}</label><div class="ctl" style=${{ display: 'flex', gap: '8px' }}>
+      <input class="in" id=${id} value=${q} placeholder=${(f.addLabel || 'İsim') + ' adı yaz'} autocomplete="off" enterkeyhint="done"
+        onFocus=${() => setOpen(true)} onBlur=${() => setTimeout(() => setOpen(false), 150)} onInput=${(e) => { setQ(e.target.value); setOpen(true); }}
+        onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); add(q); } }} />
+      <button type="button" class="btn small" id=${id + '-add'} onClick=${() => add(q)}>Ekle</button></div></div>
+    ${open && sugg.length > 0 && html`<div class="sugg" id=${id + '-list'}>${sugg.map((o) => html`<button class="row tap" onPointerDown=${(e) => e.preventDefault()} onMouseDown=${(e) => e.preventDefault()} onClick=${() => add(o)}><span class="main">${o}</span></button>`)}</div>`}
+    ${list.length > 0 && html`<div class="field names" id=${id + '-names'} style=${{ flexWrap: 'wrap', gap: '6px' }}>${list.map((n, i) => html`<span class="chip on" style=${{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>${n}<button type="button" aria-label=${n + ' sil'} style=${{ background: 'none', border: 0, color: 'inherit', fontSize: '15px', padding: 0 }} onClick=${() => del(i)}>×</button></span>`)}</div>`}`;
+}
+
 function FieldInput({ f, value, onChange, typeId }) {
   const id = 'f-' + f.id;
   const [open, setOpen] = useState(false);
+  if (f.kind === 'names') return html`<${NamesInput} f=${f} value=${value} onChange=${onChange} typeId=${typeId} />`;
   if (f.suggest && (!f.kind || f.kind === 'text')) {
     // Daha önce elle yazılanlar da öneride çıkar (arşiv öğeleri ve aktivite kayıtları; ör. yemekte "Nereden").
     const seen = typeId ? [...Store.list('items'), ...Store.list('activities')].filter((i) => i.typeId === typeId).map((i) => (i.values || {})[f.id]) : [];
@@ -3300,6 +3328,10 @@ function TypeStats({ typeId }) {
     else if (f.kind === 'rating') rows.push([`${f.name} (ortalama)`, F.num(Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10) + ' / ' + (f.max || 5)]);
     else if (f.kind === 'choice' || f.kind === 'item') {
       const c = {}; vals.forEach((v) => { const k = fieldDisplay(f, v); if (k) c[k] = (c[k] || 0) + 1; });
+      const top = Object.entries(c).sort((a, b) => b[1] - a[1])[0];
+      if (top) rows.push([`En sık ${f.name.toLocaleLowerCase(TR)}`, `${top[0]} (${top[1]})`]);
+    } else if (f.kind === 'names') { // v0.45: tiyatroda en çok izlenen oyuncu
+      const c = {}; vals.forEach((v) => (Array.isArray(v) ? v : [v]).forEach((n) => { c[n] = (c[n] || 0) + 1; }));
       const top = Object.entries(c).sort((a, b) => b[1] - a[1])[0];
       if (top) rows.push([`En sık ${f.name.toLocaleLowerCase(TR)}`, `${top[0]} (${top[1]})`]);
     }
