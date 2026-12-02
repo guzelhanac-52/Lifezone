@@ -296,7 +296,7 @@ function ItemDetail({ id }) {
   return html`<${Sheet} title=${t ? t.name : 'Arşiv'} right=${html`<button class="linkbtn" onClick=${() => Nav.push(ItemEditor, { id })}>Düzenle</button>`}>
     <div class="hero"><${Badge} emoji=${t && t.emoji} color=${t && t.color} size="lg" /><div><h2>${it.title || 'Adsız'}</h2><div class="muted">${t ? t.name : ''}</div></div></div>
     ${!(t && t.instant) && html`<div style=${{ marginTop: '12px' }}><${Seg} value=${it.status || 'queue'} options=${statusesOf(t)} onChange=${setStatus} /></div>`}
-    ${worn && html`<div class="banner warn">⚠️ ${F.age(age)} oldu. ${Math.round(repD / 30)} ayı geçti, değiştirme zamanı.</div>`}
+    ${!!worn && html`<div class="banner warn">⚠️ ${F.age(age)} oldu. ${Math.round(repD / 30)} ayı geçti, değiştirme zamanı.</div>`}
     ${t && (t.replaceDays || t.single) && since && it.status !== 'queue' && html`<div class="group" style=${{ marginTop: '12px' }}>
       <div class="field"><span class="lbl">Ne zamandan beri</span><div class="ctl">${F.shortDate(since)}</div></div>
       <div class="field"><span class="lbl">${it.status === 'done' ? 'Kullanım süresi' : 'Kullanılıyor'}</span><div class="ctl num">${F.age(Math.floor((((it.status === 'done' && it.finishedAt) || Date.now()) - since) / 86400000))}</div></div>
@@ -316,11 +316,11 @@ function ItemDetail({ id }) {
     </div>`}
     ${(() => { // İzleyiş/kullanım puanları: son puan ve birden çoksa ortalama.
       const rs = []; for (const a of done) { const at = Store.get('types', a.typeId); const rf = ((at && at.fields) || []).find((f) => f.kind === 'rating'); const r = rf && a.values && a.values[rf.id]; if (r > 0) rs.push(r); }
-      if (!rs.length) return null;
+      if (!rs.length || (t && t.single)) return null; // v0.38.2: krampon sayfasında maç puanı yok (Arşiv › Futbol'da)
       const avg = rs.reduce((x, y) => x + y, 0) / rs.length;
       return html`<div class="group" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Puanım</span><div class="ctl">${'★'.repeat(rs[0]) + '☆'.repeat(Math.max(0, 5 - rs[0]))}${rs.length > 1 ? html` <span class="muted small num">ort. ${F.num(Math.round(avg * 10) / 10)}</span>` : ''}</div></div></div>`;
     })()}
-    ${Object.keys(sums).length > 0 && html`<div class="group" style=${{ marginTop: '10px' }}>${Object.entries(sums).map(([k, v]) => html`<div class="field"><span class="lbl">Toplam ${k.toLocaleLowerCase(TR)}</span><div class="ctl num">${F.num(v)}</div></div>`)}</div>`}
+    ${Object.keys(sums).length > 0 && !(t && t.single) && html`<div class="group" style=${{ marginTop: '10px' }}>${Object.entries(sums).map(([k, v]) => html`<div class="field"><span class="lbl">Toplam ${k.toLocaleLowerCase(TR)}</span><div class="ctl num">${F.num(v)}</div></div>`)}</div>`}
     ${fields.length > 0 && html`<div class="section-h">Bilgiler</div><div class="group">${fields.map(([k, v]) => html`<div class="field"><span class="lbl">${k}</span><div class="ctl" style=${{ textAlign: 'right' }}>${v}</div></div>`)}</div>`}
     ${t && t.shelf && (() => { const pr = Q.progress(it); return pr.total ? html`<div class="group" style=${{ marginTop: '10px' }}><div class="field" style=${{ display: 'block' }}>
       <div style=${{ display: 'flex', justifyContent: 'space-between' }}><span class="lbl">Okunan</span><b class="num">%${it.status === 'done' ? 100 : pr.pct}</b></div>

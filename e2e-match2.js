@@ -60,6 +60,14 @@ const { chromium } = require('playwright'); const fs = require('fs');
   d = await db(); const last = d.activities.filter((a) => a.typeId === 'football').sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
   ok(last.values.scoreUs === 7 && last.values.scoreThem === 4 && last.values.result === 'Galibiyet', 'kaydedildi: ' + JSON.stringify(last.values));
   ok(last.values.boots === 'c1' && catPath(d, last.cost.catId) === 'Spor › Halı Saha Ücreti', 'krampon + gider');
+  // v0.38.2: krampon sayfasında skor/gol toplamı ve maç puanı yok, başıboş "0" yok.
+  await page.click('.tab:has-text("Arşiv")'); await page.click('.chips.sections .chip:has-text("Futbol")'); await page.waitForTimeout(300);
+  await page.evaluate(() => { const s = [...document.querySelectorAll('.section-h')].find((x) => /Kramponlarım/.test(x.textContent)); s.scrollIntoView(); });
+  await page.click('.row.tap:has-text("Nike Phantom Elite")'); await page.waitForTimeout(250);
+  const det = await page.locator('.sheet >> nth=-1').textContent();
+  ok(!/Toplam|Puanım/.test(det) && /Maç/.test(det), 'krampon sayfası sade (Toplam/Puanım yok, Maç sayısı var)');
+  ok(await page.evaluate(() => ![...document.querySelectorAll('.sheet')].pop().querySelector('.sheet-b, .body, div').innerHTML.match(/<\/div>0<div/)), 'başıboş 0 yok');
+  await page.screenshot({ path: S + 'm2-cleat-detail.png' });
   // Berber ortalaması da görünür.
   await page.evaluate(() => { const x = JSON.parse(localStorage.getItem('lifezone.local.v1')); x.places.push({ id: 'b1', name: 'Makas Berber', city: 'Ankara', lat: 39.9, lon: 32.8 });
     x.activities.push({ id: 'h1', typeId: 'haircut', start: Date.now() - 20 * 864e5, end: Date.now() - 20 * 864e5 + 18e5, placeId: 'b1', values: { where: 'Berberde', what: 'Saç', happy: 3 } }); localStorage.setItem('lifezone.local.v1', JSON.stringify(x)); });
