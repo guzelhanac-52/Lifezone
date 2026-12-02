@@ -32,5 +32,13 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(300);
   const x = (await db()).activities.find((q) => q.typeId === 'travel');
   console.log('saved car:', JSON.stringify({ v: x.values, cost: x.cost && x.cost.amount, ticket: x.ticket }));
+  // v0.47: Arşiv › Seyahat listesi
+  await page.click('.tab:has-text("Arşiv")'); await page.waitForTimeout(300);
+  await page.click('.chips.sections .chip:has-text("Seyahat")'); await page.waitForTimeout(300);
+  const rows = await page.$$eval('.travel-list .row', (x) => x.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
+  console.log('arşiv seyahat:', JSON.stringify(rows));
+  if (!(rows.length === 1 && rows[0].includes('İstanbul → Ankara') && rows[0].includes('Özel araç') && rows[0].includes('450 km'))) errs.push('FAIL arşiv seyahat listesi');
+  if (!(await page.textContent('.tiles')).includes('450 km')) errs.push('FAIL km tile');
+  await page.screenshot({ path: S + 'tv3-archive.png', fullPage: true });
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();
 })();
