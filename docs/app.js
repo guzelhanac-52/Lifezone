@@ -225,8 +225,10 @@ const FOOD = { name: 'Yemek', emoji: '🍽️', color: '#b45309', usesDuration: 
 // + ekranındaki sıra (Ahmet'in listesi). [tür, {ad, emoji, hazır değerler, süre}] — aynı tür birden çok düğme olabilir.
 const ADD_ORDER = [['sleep'], ['brush'], ['shower'],
   ['haircut', { label: 'Sakal tıraşı', emoji: '🪒', init: { what: 'Sakal', where: 'Evde' }, dur: 5 }], ['haircut', { label: 'Saç tıraşı', emoji: '💈', init: { what: 'Saç' }, dur: 30 }],
-  ['intimacy'], ['football'], ['series_watch'], ['film'], ['theatre'], ['concert'], ['match'], ['travel'], ['visit'], ['hospital'], ['education'], ['exam'],
+  ['intimacy'],
+  // v0.37.2 (Ahmet): şimdiye kadar ele alınanlar başta, yemekler cinsel aktiviteden hemen sonra. İleride liste dinamik olabilir (o gün yapılan aşağı kayar/yeşil) — ÇOK SONRA.
   ['food', { label: 'Kahvaltı', emoji: '🍳', init: { meal: 'Kahvaltı' } }], ['food', { label: 'Öğle yemeği', emoji: '🥗', init: { meal: 'Öğle yemeği' } }], ['food', { label: 'Akşam yemeği', emoji: '🍽️', init: { meal: 'Akşam yemeği' } }],
+  ['football'], ['series_watch'], ['film'], ['theatre'], ['concert'], ['match'], ['travel'], ['visit'], ['hospital'], ['education'], ['exam'],
   ['shopping']];
 // Gardırop: satın alınca (ya da hediye gelince) eklenir; durum "Gardıropta" / "Artık yok". Gider kategorisi giysi türüne göre.
 const CLOTHES_KINDS = { 'Tişört': 'Üst Giyim', 'Gömlek': 'Üst Giyim', 'Kazak': 'Üst Giyim', 'Sweatshirt': 'Üst Giyim', 'Mont / Ceket': 'Üst Giyim', 'Takım elbise': 'Üst Giyim', 'Spor forması': 'Üst Giyim',
@@ -307,7 +309,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.371';
+const APP_VERSION = 'v0.37.2';
 const SEED_VERSION = 41;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
