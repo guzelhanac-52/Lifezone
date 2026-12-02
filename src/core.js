@@ -365,7 +365,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.46.2';
+const APP_VERSION = 'v0.46.3';
 const SEED_VERSION = 56;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -1184,8 +1184,8 @@ const Q = {
       const v = a.values;
       return `${v.team1}-${v.team2} Maçı` + (typeof v.score1 === 'number' && typeof v.score2 === 'number' ? ` (${v.score1}-${v.score2})` : '');
     }
-    // v0.46.2: Formula 1 "Monako Grand Prix (8. yarış)".
-    if (t && t.teamTitle && a.values && a.values.branch === F1 && a.values.gp) return a.values.gp + (a.values.round ? ` (${a.values.round}. yarış)` : '');
+    // v0.46.3 (Ahmet): Formula 1 "F1: Monako Grand Prix (8)".
+    if (t && t.teamTitle && a.values && a.values.branch === F1 && a.values.gp) return 'F1: ' + a.values.gp + (a.values.round ? ` (${a.values.round})` : '');
     // v0.38.3: halısahada krampon yazmaz; "Halı Saha Maçı 3-2 (Galibiyet)".
     if (t && (t.scorePair || t.matchTitle)) {
       const v = a.values || {}, us = t.scorePair && v[t.scorePair[0]], them = t.scorePair && v[t.scorePair[1]];
