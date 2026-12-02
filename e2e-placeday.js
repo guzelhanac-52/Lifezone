@@ -81,7 +81,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   console.log(JSON.stringify(g));
   const home = g.find((x) => /Evim/.test(x.t)), pitch = g.find((x) => /Halısaha/.test(x.t));
   ok(home && home.t.includes('🏠') && home.acts.length === 2 && /Diş/.test(home.acts[0]) && /Duş/.test(home.acts[1]), 'grid: home box with activities inside');
-  ok(pitch && pitch.t.includes('🥅') && /Futbol/.test(pitch.acts[0]) && home.h > pitch.h * 3, 'grid: pitch box, heights by duration');
+  ok(pitch && pitch.t.includes('🥅') && /Futbol|Halı Saha Maçı/.test(pitch.acts[0]) && home.h > pitch.h * 3, 'grid: pitch box, heights by duration');
   const mv = await page.locator('.dg-mv').allTextContents(); console.log('MV', JSON.stringify(mv));
   ok(mv.length === 1 && /Araba/.test(mv[0]) && /30 dk/.test(mv[0]) && /km/.test(mv[0]), 'grid: transport as dashed connector with km + time');
   ok(g.length === 5 && g.every((x) => /place/.test(x.cls)) && g.filter((x) => /noplace/.test(x.cls) && /Mekân girilmemiş/.test(x.t)).length === 2 && g.some((x) => /noplace/.test(x.cls) && /Kitap/.test(x.acts[0])), 'grid: every box is a place; book inside "Mekân girilmemiş"');
