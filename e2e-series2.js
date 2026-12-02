@@ -48,6 +48,11 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(600);
   const nw = (await db()).activities.find((a) => a.typeId === 'series_watch' && a.values.season === 2);
   console.log('saved:', JSON.stringify({ s: nw.values.season, e: nw.values.episode, r: nw.values.rating, home: nw.placeId === 'ph' }));
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Dizi izleme")'); await page.waitForTimeout(200);
+  console.log('next default:', await page.textContent('#f-series'), await page.inputValue('#f-season'), await page.inputValue('#f-episode'), '| count hidden', await page.locator('#f-count').count() === 0,
+    '| opts:', (await page.locator('#f-season option').allTextContents()).join(','), '/', (await page.locator('#f-episode option').allTextContents()).join(','));
+  await page.screenshot({ path: S + 'sr23-next.png', fullPage: true });
+  await page.goto('http://app.test/'); await page.waitForTimeout(900);
   // 3) Dizinin sayfası: ortalama dizi puanım
   await page.evaluate(() => {}); await page.click('.tab:has-text("Arşiv")'); await page.click('.chips.sections .chip:has-text("Dizi")'); await page.waitForTimeout(300);
   await page.click('.row:has-text("Behzat")'); await page.waitForTimeout(300);

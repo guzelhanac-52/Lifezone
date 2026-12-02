@@ -200,7 +200,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   const atHomeNow = !s.placeId || s.placeId === homeId();
   // Ev yapımı yemekte puan sorulmaz (yalnız yer Ev iken; başka yerde puan açık).
   const homeHidden = (f) => (f.atHomeOnly && !atHomeNow) || (f.notHomeMade && type.homeSrc && atHomeNow && s.values[type.homeSrc[0]] === type.homeSrc[1]);
-  const shownFields = (type.fields || []).filter((f) => !(type.episodes && f.id === type.episodes[1] && isFlat(epItem)) && fieldShown(f, s.values) && !homeHidden(f));
+  // v0.42.1 (Ahmet): "Kaç bölüm" sorulmaz (her kayıt 1 bölüm); eski çok bölümlü kayıt düzenlenirken görünür.
+  const shownFields = (type.fields || []).filter((f) => !(type.episodes && f.id === type.episodes[1] && isFlat(epItem)) && !(type.episodes && f.id === type.episodes[3] && !(existing && existing.values && existing.values[f.id] > 1)) && fieldShown(f, s.values) && !homeHidden(f));
   // v0.42: sezon/bölüm seçim listesi; sayıları bilinmiyorsa eskisi gibi elle yazılır.
   const epField = (f) => {
     if (!type.episodes || !epItem || (f.id !== type.episodes[1] && f.id !== type.episodes[2])) return f;
@@ -209,13 +210,13 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     if (f.id === type.episodes[1]) {
       const n = Math.max((epItem.seasons || []).length, typeof cur === 'number' ? cur : 0);
       if (!(epItem.seasons || []).length) return f;
-      return { ...f, numOpts: Array.from({ length: n }, (_, i) => { const x = pr.seasons.find((y) => y.n === i + 1); return [i + 1, `${i + 1}. sezon${x && x.total && x.watched >= x.total ? ' ✓' : ''}`]; }) };
+      return { ...f, numOpts: Array.from({ length: n }, (_, i) => { const x = pr.seasons.find((y) => y.n === i + 1); return [i + 1, `${x && x.total && x.watched >= x.total ? '✅ ' : ''}${i + 1}. sezon`]; }) };
     }
     const sn = flat ? 0 : s.values[type.episodes[1]] || 1;
     const total = flat ? (epItem.values || {}).episodes : (epItem.seasons || [])[sn - 1];
     if (!(total > 0)) return f;
     const n = Math.max(total, typeof cur === 'number' ? cur : 0);
-    return { ...f, numOpts: Array.from({ length: n }, (_, i) => [i + 1, `${i + 1}. bölüm${pr.seen.has(sn + ':' + (i + 1)) ? ' ✓' : ''}`]) };
+    return { ...f, numOpts: Array.from({ length: n }, (_, i) => [i + 1, `${pr.seen.has(sn + ':' + (i + 1)) ? '✅ ' : ''}${i + 1}. bölüm`]) };
   };
   const isPlanned = s.start > Date.now() + 60000;
   // Ücret bazı türlerde bir seçime bağlı (ör. tıraşta sadece "Berberde").
