@@ -214,14 +214,23 @@ const MATCH_CHANNEL = fld('channel', 'Kanal', 'text', { suggest: TV_CHANNELS, sh
 // Akışta "Fenerbahçe-Galatasaray Maçı (3-2)", simge branştan (⚽ 🏀 🏐).
 const TEAM_SPORTS = ['Futbol', 'Basketbol', 'Voleybol'];
 const MATCH_STAGES = ['Lig maçı', 'Hazırlık maçı', 'Grup aşaması', 'Play-off', 'Son 16', 'Çeyrek final', 'Yarı final', 'Final'];
+// v0.46.2 (Ahmet): Organizasyon branşa göre hazır liste (elle yazılan o branşta hatırlanır); Formula 1'de Grand Prix, kaçıncı yarış, kazanan.
+const MATCH_ORGS = { Futbol: ['Trendyol Süper Lig', 'Ziraat Türkiye Kupası', 'UEFA Şampiyonlar Ligi', 'UEFA Avrupa Ligi', 'UEFA Konferans Ligi', 'TFF 2. Lig'],
+  Basketbol: ['Türkiye Sigorta Türkiye Basketbol Ligi', 'Euroleague', 'Eurocup'], Voleybol: ['Kadınlar Milletler Ligi'] };
+const F1_GPS = ['Avustralya', 'Çin', 'Japonya', 'Bahreyn', 'Suudi Arabistan', 'Miami', 'Emilia-Romagna', 'Monako', 'İspanya', 'Kanada', 'Avusturya', 'İngiltere', 'Belçika', 'Macaristan', 'Hollanda',
+  'İtalya', 'Madrid', 'Azerbaycan', 'Singapur', 'ABD', 'Meksika', 'São Paulo', 'Las Vegas', 'Katar', 'Abu Dabi', 'Türkiye'].map((x) => x + ' Grand Prix');
+const F1 = 'Formula 1';
+const F1_FIELDS = [fld('gp', 'Grand Prix', 'text', { suggest: F1_GPS, showIf: ['branch', F1] }), fld('round', 'Sezonun kaçıncı yarışı', 'number', { unit: '. yarış', showIf: ['branch', F1] }),
+  fld('winner', 'Kazanan', 'text', { suggest: [], showIf: ['branch', F1] })];
 const MATCH = { name: 'Spor müsabakası', emoji: '🏟️', color: '#65a30d', usesDuration: true, durationInput: true, defaultDur: 120, quick: [90, 105, 120, 150, 180],
   usesCost: true, usesPlace: true, usesTicket: true, ticketAlways: true, placeBy: 'where', costIf: ['where', STADIUM], placeIf: ['where', STADIUM], ticketIf: ['where', STADIUM], defaultVals: { where: STADIUM },
   catBy: ['branch', { Futbol: ['Eğlence', 'Futbol Maç Bileti'], Basketbol: ['Eğlence', 'Basketbol Maç Bileti'] }, ['Eğlence']], category: 'Eğlence',
   teamTitle: true, emojiBy: ['branch', { Futbol: '⚽', Basketbol: '🏀', Voleybol: '🏐', Tenis: '🎾', 'Formula 1': '🏎️' }],
-  fields: [fld('branch', 'Branş', 'choice', opts('Futbol', 'Basketbol', 'Voleybol', 'Tenis', 'Formula 1', 'Diğer')), fld('name', 'Müsabaka adı', 'text'), fld('org', 'Organizasyon', 'text'),
+  fields: [fld('branch', 'Branş', 'choice', opts('Futbol', 'Basketbol', 'Voleybol', 'Tenis', 'Formula 1', 'Diğer')), fld('name', 'Müsabaka adı', 'text', { hideIf: ['branch', TEAM_SPORTS] }), fld('org', 'Organizasyon', 'text', { suggest: [], suggestBy: ['branch', MATCH_ORGS] }),
     fld('stage', 'Aşama', 'text', { suggest: MATCH_STAGES }),
     fld('team1', 'Takım 1', 'text', { pair: 'team2', pairLabel: 'Takımlar', showIf: ['branch', TEAM_SPORTS] }), fld('team2', 'Takım 2', 'text', { showIf: ['branch', TEAM_SPORTS] }),
     fld('score1', 'Skor · takım 1', 'number', { pair: 'score2', pairLabel: 'Skor', showIf: ['branch', TEAM_SPORTS] }), fld('score2', 'Skor · takım 2', 'number', { showIf: ['branch', TEAM_SPORTS] }),
+    ...F1_FIELDS,
     fld('where', 'Nerede izledim', 'choice', { options: [STADIUM, 'Evde / TV'], seg: true }), MATCH_CHANNEL] };
 /** Alan, başka bir alanın değerine göre görünür mü (showIf: eşitse, hideIf: eşitse gizle). */
 const fieldShown = (f, values) => (!f.showIf || (Array.isArray(f.showIf[1]) ? f.showIf[1].includes((values || {})[f.showIf[0]]) : (values || {})[f.showIf[0]] === f.showIf[1])) && (!f.hideIf || (Array.isArray(f.hideIf[1]) ? !f.hideIf[1].includes((values || {})[f.hideIf[0]]) : (values || {})[f.hideIf[0]] !== f.hideIf[1])) && itemIfOk(f, values);
@@ -356,8 +365,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.46.1';
-const SEED_VERSION = 55;
+const APP_VERSION = 'v0.46.2';
+const SEED_VERSION = 56;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -933,6 +942,22 @@ const Store = {
         this.save('types', { ...mt, teamTitle: true, emojiBy: MATCH.emojiBy, fields: [...MATCH.fields, ...keep] });
       }
     }
+    if (v < 56 && v > 0) {
+      // v0.46.2: Organizasyon branşa göre öneri; Formula 1 alanları.
+      const mt = this.get('types', 'match');
+      if (mt && !(mt.fields || []).some((f) => f.id === 'gp' && f.id)) {
+        const keep = (mt.fields || []).filter((f) => !MATCH.fields.some((x) => x.id === f.id));
+        this.save('types', { ...mt, fields: [...MATCH.fields, ...keep] });
+      }
+      // Futbol/basketbol/voleybolda Müsabaka adı yok (takımlar var): eski "A - B" adı takımlara, bölünemiyorsa nota.
+      if (mt) for (const a of this.list('activities')) {
+        const v = a.values || {};
+        if (a.typeId !== 'match' || !TEAM_SPORTS.includes(v.branch) || !v.name) continue;
+        const { name, ...rest } = v, m = !v.team1 && !v.team2 && String(name).split(/\s+[-–]\s+|\s*[-–]\s*/);
+        if (m && m.length === 2 && m[0].trim() && m[1].trim()) this.save('activities', { ...a, values: { ...rest, team1: m[0].trim(), team2: m[1].trim() } });
+        else this.save('activities', { ...a, values: rest, note: [name, a.note].filter(Boolean).join(' · ') });
+      }
+    }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
 
@@ -1159,6 +1184,8 @@ const Q = {
       const v = a.values;
       return `${v.team1}-${v.team2} Maçı` + (typeof v.score1 === 'number' && typeof v.score2 === 'number' ? ` (${v.score1}-${v.score2})` : '');
     }
+    // v0.46.2: Formula 1 "Monako Grand Prix (8. yarış)".
+    if (t && t.teamTitle && a.values && a.values.branch === F1 && a.values.gp) return a.values.gp + (a.values.round ? ` (${a.values.round}. yarış)` : '');
     // v0.38.3: halısahada krampon yazmaz; "Halı Saha Maçı 3-2 (Galibiyet)".
     if (t && (t.scorePair || t.matchTitle)) {
       const v = a.values || {}, us = t.scorePair && v[t.scorePair[0]], them = t.scorePair && v[t.scorePair[1]];
