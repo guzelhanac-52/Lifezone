@@ -45,7 +45,7 @@ const TYPE_CAT = {
   concert: ['Eğlence', 'Konser Bileti'], match: ['Eğlence'], travel: ['Seyahat'], hospital: ['Sağlık'], education: ['Eğitim'], exam: ['Eğitim'], shopping: ['Diğer'],
   food: ['Yeme-İçme'], coffee: ['Yeme-İçme', 'İçecekler'], i_book: ['Eğitim', 'Kitap'], i_magazine: ['Eğlence', 'Dergi'], i_newspaper: ['Eğlence', 'Gazete'],
   i_ps5: ['Kitap ve Oyun', 'PS5 Oyunu'], i_pc: ['Kitap ve Oyun', 'PC Oyunu'], i_series: ['Eğlence'], i_clothes: ['Giyim'],
-  i_toothbrush: ['Kişisel Bakım'], i_cleats: ['Spor'], transport: ['Seyahat'], i_brushhead: ['Kişisel Bakım'],
+  i_toothbrush: ['Kişisel Bakım'], i_cleats: ['Giyim', 'Ayakkabı'], transport: ['Seyahat'], i_brushhead: ['Kişisel Bakım'],
 };
 // Eski sürümdeki düz kategori adlarının yeni karşılığı.
 const LEGACY_EXP = { 'Spor': ['Spor'], 'Eğlence': ['Eğlence'], 'Yemek': ['Yeme-İçme'], 'Kafe': ['Yeme-İçme', 'İçecekler'], 'Market': ['Yeme-İçme', 'Mutfak Alışverişi'],

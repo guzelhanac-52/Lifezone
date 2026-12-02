@@ -122,7 +122,10 @@ const HAIRCUT = { name: 'Saç / sakal tıraşı', emoji: '💈', color: '#0d9488
 // Gazete: ad = başlık; tarih gazetenin günü; ücret ve satın alma yeri "Satın alma" bölümünde.
 const NEWSPAPER = { name: 'Gazete', emoji: '🗞️', color: '#475569', instant: true, defaultStatus: 'done', fields: [fld('pubDate', 'Tarih', 'date'), fld('genre', 'Tür', 'choice', opts('Günlük', 'Haftalık', 'Spor', 'Ekonomi', 'Diğer'))] };
 // Krampon: aynı anda bir tane kullanılır; futbol kaydında seçilir, sonraki maçta kendiliğinden gelir.
-const CLEATS = { name: 'Krampon', emoji: '👟', color: '#15803d', single: true, category: 'Spor', fields: [fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text'), fld('size', 'Numara', 'number'), fld('kind', 'Zemin', 'choice', opts('Halısaha', 'Çim', 'Salon'))] };
+// v0.38: marka hazır listeden (yazılan yeni marka hatırlanır), taban türü Halı Saha / Çim Saha / Salon, gider Giyim › Ayakkabı.
+const CLEAT_BRANDS = ['Nike', 'Adidas', 'Puma'];
+const CLEAT_SOLES = { 'Halısaha': 'Halı Saha', 'Çim': 'Çim Saha' };
+const CLEATS = { name: 'Krampon', emoji: '👟', color: '#15803d', single: true, category: 'Giyim', fields: [fld('brand', 'Marka', 'text', { suggest: CLEAT_BRANDS }), fld('model', 'Model', 'text'), fld('size', 'Numara', 'number'), fld('kind', 'Taban türü', 'choice', opts('Halı Saha', 'Çim Saha', 'Salon'))] };
 // Şehir içi ulaşım: haritada nereden → nereye çizgi, rengi araca göre.
 const VEHICLES = [['Yaya', '🚶', '#64748b', '2 8'], ['Bisiklet', '🚲', '#16a34a', null], ['Araba', '🚗', '#2563eb', null], ['Taksi', '🚕', '#ca8a04', null],
   ['Otobüs', '🚌', '#ea580c', null], ['Metrobüs', '🚍', '#dc2626', null], ['Metro', '🚇', '#7c3aed', null], ['Tramvay', '🚊', '#db2777', null],
@@ -309,8 +312,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.37.3';
-const SEED_VERSION = 42;
+const APP_VERSION = 'v0.38';
+const SEED_VERSION = 43;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -744,6 +747,20 @@ const Store = {
       // Yemek (v0.37.3): Ev yapımı yemekte puan sorulmaz.
       const fd = this.get('types', 'food');
       if (fd) this.save('types', { ...fd, fields: (fd.fields || []).map((f) => (f.id === 'rating' ? { ...f, notHomeMade: true } : f)) });
+    }
+    if (v < 43 && v > 0) {
+      // Krampon (v0.38): marka önerisi, "Zemin" → "Taban türü" (Halı Saha / Çim Saha / Salon), gider Giyim › Ayakkabı.
+      const ct = this.get('types', 'i_cleats');
+      if (ct) this.save('types', { ...ct, category: 'Giyim', fields: (ct.fields || []).map((f) => (f.id === 'brand' && !f.suggest ? { ...f, suggest: CLEAT_BRANDS }
+        : f.id === 'kind' && f.kind === 'choice' ? { ...f, name: f.name === 'Zemin' ? 'Taban türü' : f.name, options: (f.options || []).map((o) => CLEAT_SOLES[o] || o) } : f)) });
+      const sp = M.byPath(false, ['Spor']), sh = M.byPath(false, ['Giyim', 'Ayakkabı']);
+      for (const it of this.list('items')) if (it.typeId === 'i_cleats') {
+        let n = it;
+        const k = it.values && it.values.kind;
+        if (CLEAT_SOLES[k]) n = { ...n, values: { ...n.values, kind: CLEAT_SOLES[k] } };
+        if (sh && it.buy && (!it.buy.catId || it.buy.catId === sp)) n = { ...n, buy: { ...it.buy, catId: sh, category: M.path(sh) } };
+        if (n !== it) this.save('items', n);
+      }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -2343,7 +2360,7 @@ const TYPE_CAT = {
   concert: ['Eğlence', 'Konser Bileti'], match: ['Eğlence'], travel: ['Seyahat'], hospital: ['Sağlık'], education: ['Eğitim'], exam: ['Eğitim'], shopping: ['Diğer'],
   food: ['Yeme-İçme'], coffee: ['Yeme-İçme', 'İçecekler'], i_book: ['Eğitim', 'Kitap'], i_magazine: ['Eğlence', 'Dergi'], i_newspaper: ['Eğlence', 'Gazete'],
   i_ps5: ['Kitap ve Oyun', 'PS5 Oyunu'], i_pc: ['Kitap ve Oyun', 'PC Oyunu'], i_series: ['Eğlence'], i_clothes: ['Giyim'],
-  i_toothbrush: ['Kişisel Bakım'], i_cleats: ['Spor'], transport: ['Seyahat'], i_brushhead: ['Kişisel Bakım'],
+  i_toothbrush: ['Kişisel Bakım'], i_cleats: ['Giyim', 'Ayakkabı'], transport: ['Seyahat'], i_brushhead: ['Kişisel Bakım'],
 };
 // Eski sürümdeki düz kategori adlarının yeni karşılığı.
 const LEGACY_EXP = { 'Spor': ['Spor'], 'Eğlence': ['Eğlence'], 'Yemek': ['Yeme-İçme'], 'Kafe': ['Yeme-İçme', 'İçecekler'], 'Market': ['Yeme-İçme', 'Mutfak Alışverişi'],
