@@ -207,11 +207,14 @@ const CONCERT = { name: 'Konser', emoji: '🎤', color: '#be123c', usesDuration:
   usesCost: true, usesPlace: true, usesTicket: true, ticketAlways: true, category: 'Eğlence', fields: [fld('artist', 'Sanatçı', 'text')] };
 // Spor müsabakası: stadyumda/salonda izlenirse yer, ücret ve bilet; evde TV'den izlenirse sadece maç bilgisi.
 const STADIUM = 'Stadyum / salonda';
+// v0.46 (Ahmet): Evde / TV'de izlenince Kanal (hazır liste + elle yazılan hatırlanır).
+const TV_CHANNELS = ['beIN Sports 1', 'beIN Sports 2', 'beIN Sports 3', 'S Sport', 'S Sport 2', 'TRT Spor', 'TRT 1', 'ATV', 'TV8', 'Exxen', 'Tabii'];
+const MATCH_CHANNEL = fld('channel', 'Kanal', 'text', { suggest: TV_CHANNELS, showIf: ['where', 'Evde / TV'] });
 const MATCH = { name: 'Spor müsabakası', emoji: '🏟️', color: '#65a30d', usesDuration: true, durationInput: true, defaultDur: 120, quick: [90, 105, 120, 150, 180],
   usesCost: true, usesPlace: true, usesTicket: true, ticketAlways: true, placeBy: 'where', costIf: ['where', STADIUM], placeIf: ['where', STADIUM], ticketIf: ['where', STADIUM], defaultVals: { where: STADIUM },
   catBy: ['branch', { Futbol: ['Eğlence', 'Futbol Maç Bileti'], Basketbol: ['Eğlence', 'Basketbol Maç Bileti'] }, ['Eğlence']], category: 'Eğlence',
   fields: [fld('name', 'Müsabaka adı', 'text'), fld('org', 'Organizasyon', 'text'), fld('branch', 'Branş', 'choice', opts('Futbol', 'Basketbol', 'Voleybol', 'Tenis', 'Formula 1', 'Diğer')),
-    fld('where', 'Nerede izledim', 'choice', { options: [STADIUM, 'Evde / TV'], seg: true })] };
+    fld('where', 'Nerede izledim', 'choice', { options: [STADIUM, 'Evde / TV'], seg: true }), MATCH_CHANNEL] };
 /** Alan, başka bir alanın değerine göre görünür mü (showIf: eşitse, hideIf: eşitse gizle). */
 const fieldShown = (f, values) => (!f.showIf || (values || {})[f.showIf[0]] === f.showIf[1]) && (!f.hideIf || (Array.isArray(f.hideIf[1]) ? !f.hideIf[1].includes((values || {})[f.hideIf[0]]) : (values || {})[f.hideIf[0]] !== f.hideIf[1])) && itemIfOk(f, values);
 /** itemIf: [alan, öğe alanı, değer]: seçili arşiv öğesinin o alanı bu değer değilse gizle (manuel fırçada Başlık sorulmaz). Öğe seçilmemişse görünür. */
@@ -345,8 +348,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.45';
-const SEED_VERSION = 53;
+const APP_VERSION = 'v0.46';
+const SEED_VERSION = 54;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -904,6 +907,15 @@ const Store = {
       // v0.45: Tiyatroya Oyuncular alanı (birden fazla isim).
       const th = this.get('types', 'theatre');
       if (th && !(th.fields || []).some((f) => f.id === 'cast')) this.save('types', { ...th, fields: [...(th.fields || []), THEATRE_CAST] });
+    }
+    if (v < 54 && v > 0) {
+      // v0.46: Spor müsabakasına Kanal alanı (yalnız Evde / TV).
+      const mt = this.get('types', 'match');
+      if (mt && !(mt.fields || []).some((f) => f.id === 'channel')) {
+        const fs = [...(mt.fields || [])], i = fs.findIndex((f) => f.id === 'where');
+        fs.splice(i < 0 ? fs.length : i + 1, 0, MATCH_CHANNEL);
+        this.save('types', { ...mt, fields: fs });
+      }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
