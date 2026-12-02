@@ -1,5 +1,5 @@
 // v0.37: Yemek: Kahvaltı/Öğle/Akşam ayrı düğmeler; yer Ev iken "Nasıl" (Ev yapımı/Dışarıdan alındı/Sipariş edildi), ücret yalnız dışarıdan/siparişte;
-// başka yerde ücret hep açık. v0.371: dışarıdan/siparişte "Nereden" (öneri + elle). Gider Yeme-İçme › öğün. "Ne yedim" alanı yok (eski yazılanlar nota taşınır, seed 40).
+// başka yerde ücret hep açık. v0.37.3: Ev yapımında puan yok. v0.371: dışarıdan/siparişte "Nereden" (öneri + elle). Gider Yeme-İçme › öğün. "Ne yedim" alanı yok (eski yazılanlar nota taşınır, seed 40).
 const { chromium } = require('playwright'); const fs = require('fs');
 (async () => {
   const W = __dirname + '/', S = (process.env.SHOTS || '/tmp/shots/');
@@ -44,6 +44,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   ok(on.includes('Kahvaltı') && on.includes('Ev yapımı'), 'Kahvaltı + Ev yapımı seçili: ' + on);
   ok(!(await page.$('#act-amount')), 'Ev yapımı: ücret yok');
   ok(!(await page.$('#f-from')), 'Ev yapımı: Nereden yok');
+  ok(!(await page.evaluate(() => document.querySelector('.sheet:last-child').innerText.includes('Puan'))), 'Ev yapımı: puan yok');
   ok(!(await page.evaluate(() => document.querySelector('.sheet:last-child').innerText.includes('Ne yedim'))), '"Ne yedim" alanı yok');
   await page.screenshot({ path: S + 'food-evyapimi.png', fullPage: true });
   await save(page);
@@ -54,6 +55,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.click('.sheet:last-child .seg button:has-text("Sipariş edildi")'); await page.waitForTimeout(100);
   ok(!!(await page.$('#act-amount')), 'Sipariş edildi: ücret alanı var');
   ok(!!(await page.$('#f-from')), 'Sipariş: Nereden var');
+  ok(await page.evaluate(() => document.querySelector('.sheet:last-child').innerText.includes('Puan')), 'Sipariş: puan var');
   await page.click('#f-from'); await page.waitForTimeout(100);
   const sug = await page.locator('#f-from-list .main').allTextContents();
   ok(['Getir by Uber Eats', 'Trendyol Go by Uber Eats', 'Yemeksepeti', 'Migros Yemek'].every((x) => sug.includes(x)), 'öneriler: ' + sug.join(', '));
@@ -74,6 +76,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   ok((await page.locator('#act-place').textContent()).includes('Köfteci'), 'yer Lokanta seçildi');
   ok(!(await page.isVisible('.sheet:last-child .seg button:has-text("Ev yapımı")')) && !(await page.$('#f-from')), 'Ev dışında "Nasıl" ve "Nereden" yok');
   ok(!!(await page.$('#act-amount')), 'Ev dışında ücret alanı var');
+  ok(await page.evaluate(() => document.querySelector('.sheet:last-child').innerText.includes('Puan')), 'Ev dışında puan var');
   // Aynı saatte iki yerde olunamaz: lokanta yemeği dün öğlen.
   const y = new Date(Date.now() - 86400e3), pd = (n) => String(n).padStart(2, '0');
   await page.fill('#act-start-d', `${y.getFullYear()}-${pd(y.getMonth() + 1)}-${pd(y.getDate())}`); await page.fill('#act-start-t', '12:30'); await page.waitForTimeout(100);

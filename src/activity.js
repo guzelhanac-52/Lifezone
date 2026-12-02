@@ -169,7 +169,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   const epItem = type.episodes && Store.get('items', s.values[type.episodes[0]]);
   // Yemek: "Nasıl" (Ev yapımı / Dışarıdan / Sipariş) yalnız yer Ev iken (yer boşsa da Ev sayılır).
   const atHomeNow = !s.placeId || s.placeId === homeId();
-  const homeHidden = (f) => f.atHomeOnly && !atHomeNow;
+  // Ev yapımı yemekte puan sorulmaz (yalnız yer Ev iken; başka yerde puan açık).
+  const homeHidden = (f) => (f.atHomeOnly && !atHomeNow) || (f.notHomeMade && type.homeSrc && atHomeNow && s.values[type.homeSrc[0]] === type.homeSrc[1]);
   const shownFields = (type.fields || []).filter((f) => !(type.episodes && f.id === type.episodes[1] && isFlat(epItem)) && fieldShown(f, s.values) && !homeHidden(f));
   const isPlanned = s.start > Date.now() + 60000;
   // Ücret bazı türlerde bir seçime bağlı (ör. tıraşta sadece "Berberde").

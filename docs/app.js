@@ -221,7 +221,7 @@ const FOOD_COST = { homeSrc: ['source', 'Ev yapımı'], defaultVals: { source: '
   catBy: ['meal', { 'Kahvaltı': ['Yeme-İçme', 'Kahvaltı'], 'Öğle yemeği': ['Yeme-İçme', 'Öğle Yemeği'], 'Akşam yemeği': ['Yeme-İçme', 'Akşam Yemeği'], 'Ara öğün': ['Yeme-İçme', 'Atıştırmalıklar'] }, ['Yeme-İçme']] };
 const FOOD = { name: 'Yemek', emoji: '🍽️', color: '#b45309', usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60, 90], usesCost: true, usesPlace: true, atHome: true, category: 'Yemek', titleBy: 'meal', ...FOOD_COST,
   fields: [fld('meal', 'Öğün', 'choice', { options: ['Kahvaltı', 'Öğle yemeği', 'Akşam yemeği', 'Ara öğün'], seg: true }), fld('source', 'Nasıl', 'choice', { options: FOOD_SRC, seg: true, atHomeOnly: true }),
-    fld('from', 'Nereden', 'text', { suggest: FOOD_APPS, atHomeOnly: true, hideIf: ['source', 'Ev yapımı'] }), fld('rating', 'Puan', 'rating')] };
+    fld('from', 'Nereden', 'text', { suggest: FOOD_APPS, atHomeOnly: true, hideIf: ['source', 'Ev yapımı'] }), fld('rating', 'Puan', 'rating', { notHomeMade: true })] }; // v0.37.3: Ev yapımında puan yok
 // + ekranındaki sıra (Ahmet'in listesi). [tür, {ad, emoji, hazır değerler, süre}] — aynı tür birden çok düğme olabilir.
 const ADD_ORDER = [['sleep'], ['brush'], ['shower'],
   ['haircut', { label: 'Sakal tıraşı', emoji: '🪒', init: { what: 'Sakal', where: 'Evde' }, dur: 5 }], ['haircut', { label: 'Saç tıraşı', emoji: '💈', init: { what: 'Saç' }, dur: 30 }],
@@ -309,8 +309,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.37.2';
-const SEED_VERSION = 41;
+const APP_VERSION = 'v0.37.3';
+const SEED_VERSION = 42;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -739,6 +739,11 @@ const Store = {
       // Yemek (v0.371): dışarıdan/siparişte "Nereden" alanı.
       const fd = this.get('types', 'food');
       if (fd && !(fd.fields || []).some((f) => f.id === 'from')) { const i = (fd.fields || []).findIndex((f) => f.id === 'source'); const fs = [...(fd.fields || [])]; fs.splice(i >= 0 ? i + 1 : fs.length, 0, FOOD.fields.find((f) => f.id === 'from')); this.save('types', { ...fd, fields: fs }); }
+    }
+    if (v < 42 && v > 0) {
+      // Yemek (v0.37.3): Ev yapımı yemekte puan sorulmaz.
+      const fd = this.get('types', 'food');
+      if (fd) this.save('types', { ...fd, fields: (fd.fields || []).map((f) => (f.id === 'rating' ? { ...f, notHomeMade: true } : f)) });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -1678,7 +1683,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   const epItem = type.episodes && Store.get('items', s.values[type.episodes[0]]);
   // Yemek: "Nasıl" (Ev yapımı / Dışarıdan / Sipariş) yalnız yer Ev iken (yer boşsa da Ev sayılır).
   const atHomeNow = !s.placeId || s.placeId === homeId();
-  const homeHidden = (f) => f.atHomeOnly && !atHomeNow;
+  // Ev yapımı yemekte puan sorulmaz (yalnız yer Ev iken; başka yerde puan açık).
+  const homeHidden = (f) => (f.atHomeOnly && !atHomeNow) || (f.notHomeMade && type.homeSrc && atHomeNow && s.values[type.homeSrc[0]] === type.homeSrc[1]);
   const shownFields = (type.fields || []).filter((f) => !(type.episodes && f.id === type.episodes[1] && isFlat(epItem)) && fieldShown(f, s.values) && !homeHidden(f));
   const isPlanned = s.start > Date.now() + 60000;
   // Ücret bazı türlerde bir seçime bağlı (ör. tıraşta sadece "Berberde").
