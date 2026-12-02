@@ -315,9 +315,11 @@ function ItemDetail({ id }) {
       <${Tile} k="Son" v=${done.length ? F.shortDate(done[0].start) : '–'} />
     </div>`}
     ${(() => { // İzleyiş/kullanım puanları: son puan ve birden çoksa ortalama.
-      const rs = []; for (const a of done) { const at = Store.get('types', a.typeId); const rf = ((at && at.fields) || []).find((f) => f.kind === 'rating'); const r = rf && a.values && a.values[rf.id]; if (r > 0) rs.push(r); }
+      const rs = []; let mx = 5; for (const a of done) { const at = Store.get('types', a.typeId); const rf = ((at && at.fields) || []).find((f) => f.kind === 'rating'); const r = rf && a.values && a.values[rf.id]; if (r > 0) { rs.push(r); if (rf.max > 5) mx = rf.max; } }
       if (!rs.length || (t && t.single)) return null; // v0.38.2: krampon sayfasında maç puanı yok (Arşiv › Futbol'da)
       const avg = rs.reduce((x, y) => x + y, 0) / rs.length;
+      // v0.42: dizinin puanı, bölümlere verdiğim puanların ortalaması (10 üzerinden).
+      if (mx > 5) return html`<div class="group" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Ortalama dizi puanım</span><div class="ctl" id="item-avg"><b class="num">${F.num(Math.round(avg * 10) / 10)}/${mx}</b> <span class="muted small">(${rs.length} puan)</span></div></div></div>`;
       return html`<div class="group" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Puanım</span><div class="ctl">${'★'.repeat(rs[0]) + '☆'.repeat(Math.max(0, 5 - rs[0]))}${rs.length > 1 ? html` <span class="muted small num">ort. ${F.num(Math.round(avg * 10) / 10)}</span>` : ''}</div></div></div>`;
     })()}
     ${Object.keys(sums).length > 0 && !(t && t.single) && html`<div class="group" style=${{ marginTop: '10px' }}>${Object.entries(sums).map(([k, v]) => html`<div class="field"><span class="lbl">Toplam ${k.toLocaleLowerCase(TR)}</span><div class="ctl num">${F.num(v)}</div></div>`)}</div>`}

@@ -49,8 +49,8 @@ function Seg({ value, options, onChange }) {
   return html`<div class="seg" role="tablist">${options.map(([v, label]) => html`<button role="tab" aria-selected=${v === value} class=${v === value ? 'on' : ''} onClick=${() => onChange(v)}>${label}</button>`)}</div>`;
 }
 
-function Stars({ value, onChange }) {
-  return html`<span class="stars" role="radiogroup" aria-label="Puan">${[1, 2, 3, 4, 5].map((i) => html`<button type="button" aria-label=${i + ' yıldız'} class=${i <= (value || 0) ? '' : 'off'} onClick=${() => onChange(value === i ? null : i)}>★</button>`)}</span>`;
+function Stars({ value, onChange, max = 5 }) {
+  return html`<span class=${'stars' + (max > 5 ? ' ten' : '')} role="radiogroup" aria-label="Puan">${Array.from({ length: max }, (_, k) => k + 1).map((i) => html`<button type="button" aria-label=${i + ' yıldız'} class=${i <= (value || 0) ? '' : 'off'} onClick=${() => onChange(value === i ? null : i)}>★</button>`)}</span>`;
 }
 
 /** Virgüllü ondalık girişi kabul eden sayı kutusu. */

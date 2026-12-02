@@ -128,6 +128,8 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
 .stars { display: inline-flex; gap: 2px; }
 .stars button { border: 0; background: none; font-size: 24px; line-height: 1; padding: 2px; color: #d9a514; }
 .stars button.off { color: var(--line); }
+.stars.ten button { font-size: 25px; padding: 1px 0; flex: 1; }
+.stars.ten { display: flex; width: 100%; justify-content: space-between; }
 
 /* Tiles */
 .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }

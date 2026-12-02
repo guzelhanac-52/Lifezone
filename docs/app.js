@@ -96,7 +96,7 @@ function fieldDisplay(f, v) {
     case 'number': if (/yıl/i.test(f.name)) return String(v); return f.unit ? `${F.num(v)} ${f.unit}` : F.num(v);
     case 'duration': return F.dur(v);
     case 'money': return F.money(v);
-    case 'rating': return '★'.repeat(v) + '☆'.repeat(Math.max(0, 5 - v));
+    case 'rating': return f.max > 5 ? `${v}/${f.max}` : '★'.repeat(v) + '☆'.repeat(Math.max(0, 5 - v));
     case 'date': return F.shortDate(v);
     case 'place': { const p = Store.get('places', v); return p ? p.name : null; }
     case 'item': { const it = Store.get('items', v); return it ? it.title || 'Adsız' : null; }
@@ -149,13 +149,15 @@ const FOOTBALL = { name: 'Futbol oynama', emoji: '⚽', color: '#16a34a', usesDu
 // Dizi: bölümler ya sezon/bölüm diye ya da 1'den sırayla numaralanır. Sezonların bölüm sayıları item.seasons dizisinde.
 const SERIES_PLATFORMS = ['TV', 'Netflix', 'Amazon Prime Video', 'Disney+', 'Exxen', 'HBO Max', 'Tabii', 'YouTube', 'IP TV', 'Diğer'];
 const FLAT = 'Sıralı bölüm';
+// v0.42 (Ahmet): dizi türü hazır liste, elle yazılan da hatırlanır.
+const SERIES_GENRES = ['Bilim Kurgu', 'Komedi', 'Korku', 'Dram', 'Aksiyon', 'Macera', 'Gerilim', 'Suç', 'Polisiye', 'Gizem', 'Fantastik', 'Romantik', 'Tarih', 'Savaş', 'Animasyon', 'Belgesel', 'Aile', 'Gençlik', 'Biyografi'];
 const SERIES = { name: 'Dizi', emoji: '🎞️', color: '#7c3aed', usesCost: false, noBuy: true, episodic: true, category: 'Eğlence',
-  fields: [fld('year', 'Çıkış yılı', 'number'), fld('genre', 'Tür', 'text'), fld('numbering', 'Bölüm düzeni', 'choice', { options: ['Sezon ve bölüm', FLAT], seg: true }),
-    fld('episodes', 'Toplam bölüm', 'number', { unit: 'bölüm', showIf: ['numbering', FLAT] }), fld('platform', 'Platform', 'choice', opts(...SERIES_PLATFORMS)), fld('studio', 'Yapım şirketi', 'text'), fld('rating', 'Puanım', 'rating')] };
+  fields: [fld('year', 'Çıkış yılı', 'number'), fld('genre', 'Tür', 'text', { suggest: SERIES_GENRES }), fld('numbering', 'Bölüm düzeni', 'choice', { options: ['Sezon ve bölüm', FLAT], seg: true }),
+    fld('episodes', 'Toplam bölüm', 'number', { unit: 'bölüm', showIf: ['numbering', FLAT] }), fld('platform', 'Platform', 'choice', opts(...SERIES_PLATFORMS)), fld('studio', 'Yapım şirketi', 'text')] }; // v0.42: dizi puanı yok (henüz izlenmemiş olabilir); dizinin puanı bölüm puanlarının ortalaması
 // Dizi izleme: sıradaki bölüm kendiliğinden gelir; "Kaç bölüm" ile art arda izlenenler tek kayıtta.
-const SERIES_WATCH = { name: 'Dizi izleme', emoji: '📺', color: '#7c3aed', usesDuration: true, durationInput: true, defaultDur: 60, quick: [20, 30, 45, 60, 90, 120, 180], usesPlace: true, repeatLast: true,
+const SERIES_WATCH = { name: 'Dizi izleme', emoji: '📺', color: '#7c3aed', usesDuration: true, durationInput: true, defaultDur: 60, quick: [20, 30, 45, 60, 90, 120, 180], usesPlace: true, atHome: true, // v0.42: yer varsayılan Ev
   episodes: ['series', 'season', 'episode', 'count', 'platform'],
-  fields: [fld('series', 'Dizi', 'item', { itemTypes: ['i_series'] }), fld('season', 'Sezon', 'number'), fld('episode', 'Bölüm', 'number'), fld('count', 'Kaç bölüm', 'number', { unit: 'bölüm' }), fld('platform', 'Platform', 'choice', opts(...SERIES_PLATFORMS)), fld('rating', 'Bölüm puanım', 'rating')] };
+  fields: [fld('series', 'Dizi', 'item', { itemTypes: ['i_series'] }), fld('season', 'Sezon', 'number'), fld('episode', 'Bölüm', 'number'), fld('count', 'Kaç bölüm', 'number', { unit: 'bölüm' }), fld('platform', 'Platform', 'choice', opts(...SERIES_PLATFORMS)), fld('rating', 'Bölüm puanım', 'rating', { max: 10 })] }; // v0.42: 10 üzerinden
 const isFlat = (it) => !!(it && it.values && it.values.numbering === FLAT);
 /** Bir kaydın kapsadığı bölümler: "sezon:bölüm" (sıralıda sezon 0). */
 function epKeys(a, it) {
@@ -324,8 +326,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.41';
-const SEED_VERSION = 49;
+const APP_VERSION = 'v0.42';
+const SEED_VERSION = 50;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -844,6 +846,16 @@ const Store = {
       const ib = this.get('types', 'i_book');
       if (ib) this.save('types', { ...ib, fields: (ib.fields || []).map((f) => (f.id === 'genre' && !f.suggest ? { ...f, suggest: BOOK_GENRES }
         : f.id === 'publisher' && !f.suggest ? { ...f, suggest: BOOK_PUBLISHERS } : f.id === 'year' && f.name === 'Yıl' ? { ...f, name: 'Çıkış yılı' } : f)) });
+    }
+    if (v < 50 && v > 0) {
+      // v0.42: Dizi izleme yer varsayılan Ev (önceki izlemenin yeri gelmez), bölüm puanı 10 üzerinden (eski 5 yıldız ×2).
+      // Dizide Tür hazır liste, dizi puanı alanı yok (eski değer kayıtta durur).
+      const sw = this.get('types', 'series_watch');
+      if (sw) { const { repeatLast, ...rest } = sw; this.save('types', { ...rest, atHome: true, fields: (rest.fields || []).map((f) => (f.id === 'rating' ? { ...f, max: 10 } : f)) }); }
+      if (sw && !(sw.fields || []).some((f) => f.id === 'rating' && f.max === 10))
+        for (const a of this.list('activities')) if (a.typeId === 'series_watch' && a.values && a.values.rating > 0 && a.values.rating <= 5) this.save('activities', { ...a, values: { ...a.values, rating: a.values.rating * 2 } });
+      const is = this.get('types', 'i_series');
+      if (is) this.save('types', { ...is, fields: (is.fields || []).filter((f) => f.id !== 'rating').map((f) => (f.id === 'genre' && !f.suggest ? { ...f, suggest: SERIES_GENRES } : f)) });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -1541,8 +1553,8 @@ function Seg({ value, options, onChange }) {
   return html`<div class="seg" role="tablist">${options.map(([v, label]) => html`<button role="tab" aria-selected=${v === value} class=${v === value ? 'on' : ''} onClick=${() => onChange(v)}>${label}</button>`)}</div>`;
 }
 
-function Stars({ value, onChange }) {
-  return html`<span class="stars" role="radiogroup" aria-label="Puan">${[1, 2, 3, 4, 5].map((i) => html`<button type="button" aria-label=${i + ' yıldız'} class=${i <= (value || 0) ? '' : 'off'} onClick=${() => onChange(value === i ? null : i)}>★</button>`)}</span>`;
+function Stars({ value, onChange, max = 5 }) {
+  return html`<span class=${'stars' + (max > 5 ? ' ten' : '')} role="radiogroup" aria-label="Puan">${Array.from({ length: max }, (_, k) => k + 1).map((i) => html`<button type="button" aria-label=${i + ' yıldız'} class=${i <= (value || 0) ? '' : 'off'} onClick=${() => onChange(value === i ? null : i)}>★</button>`)}</span>`;
 }
 
 /** Virgüllü ondalık girişi kabul eden sayı kutusu. */
@@ -1684,6 +1696,13 @@ function nextEpValues(type, values, exceptId) {
   return v;
 }
 
+/** v0.42: Bölüm puanının üstünde: bu dizinin bölümlerine verdiğim puanların ortalaması (10 üzerinden). */
+function SeriesAvgRow({ it, f, exceptId }) {
+  if (!it) return null;
+  const rs = Q.itemUses(it.id).filter((a) => a.id !== exceptId && !Q.planned(a) && a.values && a.values[f.id] > 0).map((a) => a.values[f.id]);
+  return html`<div class="field" id="series-avg"><span class="lbl">Ortalama dizi puanım</span><div class="ctl">${rs.length ? html`<b class="num">${F.num(Math.round((rs.reduce((x, y) => x + y, 0) / rs.length) * 10) / 10)}/${f.max || 5}</b> <span class="muted small">(${rs.length} puan)</span>` : html`<span class="muted small">Henüz puan yok</span>`}</div></div>`;
+}
+
 /** Dizi izleme kaydında: hangi bölüm, sezonun ve dizinin yüzde kaçı bitti. */
 function EpisodeProgress({ type, values, exceptId, start }) {
   const it = Store.get('items', values[type.episodes[0]]);
@@ -1791,6 +1810,11 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
       if (r && opts.includes(r)) n.values.result = r; // basketbolda beraberlik yok
     }
     if (type.episodes && fid === type.episodes[0] && v) n.values = nextEpValues(type, n.values, existing && existing.id);
+    // v0.42: sezon değişince bölüm, o sezonun izlenmemiş ilk bölümü olur.
+    if (type.episodes && fid === type.episodes[1] && v && v !== x.values[fid]) {
+      const it = Store.get('items', n.values[type.episodes[0]]);
+      if (it) { const pr = Q.series(it, existing && existing.id), tot = (it.seasons || [])[v - 1] || 0; let e = 1; while (pr.seen.has(v + ':' + e) && (!tot || e < tot)) e++; n.values.episode = e; }
+    }
     // Art arda birkaç bölüm: süre bölüm sayısıyla orantılı büyür.
     if (type.episodes && fid === type.episodes[3] && x.hasEnd && x.end > x.start && v > 0) {
       const prev = x.values[fid] > 0 ? x.values[fid] : 1;
@@ -1808,6 +1832,22 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   // Ev yapımı yemekte puan sorulmaz (yalnız yer Ev iken; başka yerde puan açık).
   const homeHidden = (f) => (f.atHomeOnly && !atHomeNow) || (f.notHomeMade && type.homeSrc && atHomeNow && s.values[type.homeSrc[0]] === type.homeSrc[1]);
   const shownFields = (type.fields || []).filter((f) => !(type.episodes && f.id === type.episodes[1] && isFlat(epItem)) && fieldShown(f, s.values) && !homeHidden(f));
+  // v0.42: sezon/bölüm seçim listesi; sayıları bilinmiyorsa eskisi gibi elle yazılır.
+  const epField = (f) => {
+    if (!type.episodes || !epItem || (f.id !== type.episodes[1] && f.id !== type.episodes[2])) return f;
+    const pr = Q.series(epItem, existing && existing.id), flat = isFlat(epItem);
+    const cur = s.values[f.id];
+    if (f.id === type.episodes[1]) {
+      const n = Math.max((epItem.seasons || []).length, typeof cur === 'number' ? cur : 0);
+      if (!(epItem.seasons || []).length) return f;
+      return { ...f, numOpts: Array.from({ length: n }, (_, i) => { const x = pr.seasons.find((y) => y.n === i + 1); return [i + 1, `${i + 1}. sezon${x && x.total && x.watched >= x.total ? ' ✓' : ''}`]; }) };
+    }
+    const sn = flat ? 0 : s.values[type.episodes[1]] || 1;
+    const total = flat ? (epItem.values || {}).episodes : (epItem.seasons || [])[sn - 1];
+    if (!(total > 0)) return f;
+    const n = Math.max(total, typeof cur === 'number' ? cur : 0);
+    return { ...f, numOpts: Array.from({ length: n }, (_, i) => [i + 1, `${i + 1}. bölüm${pr.seen.has(sn + ':' + (i + 1)) ? ' ✓' : ''}`]) };
+  };
   const isPlanned = s.start > Date.now() + 60000;
   // Ücret bazı türlerde bir seçime bağlı (ör. tıraşta sadece "Berberde").
   const showCost = type.usesCost && (!type.costIf || s.values[type.costIf[0]] === type.costIf[1])
@@ -1910,7 +1950,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
 
     ${shownFields.length > 0 && html`
       <div class="section-h">Bilgiler</div>
-      <div class="group">${shownFields.map((f) => html`<${FieldInput} f=${f} typeId=${typeId} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
+      <div class="group">${shownFields.map((f) => html`${type.episodes && f.kind === 'rating' && html`<${SeriesAvgRow} it=${epItem} f=${f} exceptId=${existing && existing.id} />`}<${FieldInput} f=${epField(f)} typeId=${typeId} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
     ${typeId === 'intimacy' && html`<div class="group" id="risk-row" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Gebelik riski</span><div class="ctl"><b id="risk-val">${Cycle.riskAt(s.start) || '–'}</b></div></div></div>
       <p class="note">${Cycle.has() ? '🌸 Eşinin adet takviminden kendiliğinden hesaplanır (Arşiv › Cinsel aktivite).' : html`Eşinin adet takvimi girilince kendiliğinden hesaplanır. <button class="linkbtn" id="risk-cycle" onClick=${() => Nav.push(CycleScreen)}>Adet takvimini aç</button>`}</p>`}
     ${type.transport && html`<${RouteSection} values=${s.values} route=${s.route}
@@ -2014,12 +2054,19 @@ function FieldInput({ f, value, onChange, typeId }) {
         onClick=${() => { onChange(o); setOpen(false); const el = document.getElementById(id); if (el) el.blur(); }}><span class="main">${o}</span></button>`)}</div>`}`;
   }
   let ctl;
+  // v0.42: dizi izlemede sezon ve bölüm, dizinin arşivdeki sezonlarından seçilir (elle yazılmaz).
+  if (f.numOpts) return html`<div class="field"><label for=${id}>${f.name}</label><div class="ctl"><select class="in" id=${id} value=${value == null ? '' : String(value)} onChange=${(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}>
+      ${value == null && html`<option value="">Seç</option>`}${f.numOpts.map(([v, l]) => html`<option value=${String(v)}>${l}</option>`)}</select></div></div>`;
   switch (f.kind) {
     case 'date': ctl = html`<input class="in" id=${id} type="date" value=${value ? dayKey(value) : ''} onChange=${(e) => onChange(e.target.value ? new Date(e.target.value + 'T12:00:00').getTime() : null)} />`; break;
     case 'number': ctl = html`<${NumInput} id=${id} value=${value} onChange=${onChange} />${f.unit && html`<span class="unit">${f.unit}</span>`}`; break;
     case 'money': ctl = html`<${NumInput} id=${id} value=${value} onChange=${onChange} /><span class="unit">₺</span>`; break;
     case 'duration': ctl = html`<${DurationInput} value=${value} onChange=${onChange} />`; break;
-    case 'rating': ctl = html`<${Stars} value=${value} onChange=${onChange} />`; break;
+    case 'rating': if (f.max > 5) { // v0.42: 10 üzerinden puan (dizi bölümü) kendi satırında, yıldızlar tam genişlik
+        return html`<div class="field" style=${{ display: 'block' }}><div style=${{ display: 'flex', justifyContent: 'space-between' }}><span class="lbl">${f.name}</span><b class="num" id=${id + '-val'}>${value ? value + '/' + f.max : ''}</b></div>
+          <div id=${id} style=${{ marginTop: '4px' }}><${Stars} value=${value} max=${f.max} onChange=${onChange} /></div></div>`;
+      }
+      ctl = html`<${Stars} value=${value} onChange=${onChange} />`; break;
     case 'choice': if (f.seg) { ctl = html`<${Seg} value=${value || ''} options=${(f.options || []).map((o) => [o, o])} onChange=${(v) => onChange(v === value ? null : v)} />`; break; }
       ctl = html`<select class="in" id=${id} value=${value || ''} onChange=${(e) => onChange(e.target.value || null)}>
       <option value="">Seçilmedi</option>${(f.options || []).map((o) => html`<option value=${o}>${o}</option>`)}</select>`; break;
@@ -2412,9 +2459,11 @@ function ItemDetail({ id }) {
       <${Tile} k="Son" v=${done.length ? F.shortDate(done[0].start) : '–'} />
     </div>`}
     ${(() => { // İzleyiş/kullanım puanları: son puan ve birden çoksa ortalama.
-      const rs = []; for (const a of done) { const at = Store.get('types', a.typeId); const rf = ((at && at.fields) || []).find((f) => f.kind === 'rating'); const r = rf && a.values && a.values[rf.id]; if (r > 0) rs.push(r); }
+      const rs = []; let mx = 5; for (const a of done) { const at = Store.get('types', a.typeId); const rf = ((at && at.fields) || []).find((f) => f.kind === 'rating'); const r = rf && a.values && a.values[rf.id]; if (r > 0) { rs.push(r); if (rf.max > 5) mx = rf.max; } }
       if (!rs.length || (t && t.single)) return null; // v0.38.2: krampon sayfasında maç puanı yok (Arşiv › Futbol'da)
       const avg = rs.reduce((x, y) => x + y, 0) / rs.length;
+      // v0.42: dizinin puanı, bölümlere verdiğim puanların ortalaması (10 üzerinden).
+      if (mx > 5) return html`<div class="group" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Ortalama dizi puanım</span><div class="ctl" id="item-avg"><b class="num">${F.num(Math.round(avg * 10) / 10)}/${mx}</b> <span class="muted small">(${rs.length} puan)</span></div></div></div>`;
       return html`<div class="group" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Puanım</span><div class="ctl">${'★'.repeat(rs[0]) + '☆'.repeat(Math.max(0, 5 - rs[0]))}${rs.length > 1 ? html` <span class="muted small num">ort. ${F.num(Math.round(avg * 10) / 10)}</span>` : ''}</div></div></div>`;
     })()}
     ${Object.keys(sums).length > 0 && !(t && t.single) && html`<div class="group" style=${{ marginTop: '10px' }}>${Object.entries(sums).map(([k, v]) => html`<div class="field"><span class="lbl">Toplam ${k.toLocaleLowerCase(TR)}</span><div class="ctl num">${F.num(v)}</div></div>`)}</div>`}
@@ -3113,7 +3162,7 @@ function TypeStats({ typeId }) {
     if (!vals.length) continue;
     if (f.kind === 'number' && !/sezon|bölüm|yıl|puan|sıra/i.test(f.name)) rows.push([`${f.name} (toplam)`, F.num(vals.reduce((a, b) => a + b, 0)) + (f.unit ? ' ' + f.unit : '')]);
     else if (f.kind === 'number') rows.push([`${f.name} (ortalama)`, F.num(vals.reduce((a, b) => a + b, 0) / vals.length)]);
-    else if (f.kind === 'rating') rows.push([`${f.name} (ortalama)`, F.num(vals.reduce((a, b) => a + b, 0) / vals.length) + ' / 5']);
+    else if (f.kind === 'rating') rows.push([`${f.name} (ortalama)`, F.num(Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10) + ' / ' + (f.max || 5)]);
     else if (f.kind === 'choice' || f.kind === 'item') {
       const c = {}; vals.forEach((v) => { const k = fieldDisplay(f, v); if (k) c[k] = (c[k] || 0) + 1; });
       const top = Object.entries(c).sort((a, b) => b[1] - a[1])[0];

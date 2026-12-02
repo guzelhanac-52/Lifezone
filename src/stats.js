@@ -218,7 +218,7 @@ function TypeStats({ typeId }) {
     if (!vals.length) continue;
     if (f.kind === 'number' && !/sezon|bölüm|yıl|puan|sıra/i.test(f.name)) rows.push([`${f.name} (toplam)`, F.num(vals.reduce((a, b) => a + b, 0)) + (f.unit ? ' ' + f.unit : '')]);
     else if (f.kind === 'number') rows.push([`${f.name} (ortalama)`, F.num(vals.reduce((a, b) => a + b, 0) / vals.length)]);
-    else if (f.kind === 'rating') rows.push([`${f.name} (ortalama)`, F.num(vals.reduce((a, b) => a + b, 0) / vals.length) + ' / 5']);
+    else if (f.kind === 'rating') rows.push([`${f.name} (ortalama)`, F.num(Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10) + ' / ' + (f.max || 5)]);
     else if (f.kind === 'choice' || f.kind === 'item') {
       const c = {}; vals.forEach((v) => { const k = fieldDisplay(f, v); if (k) c[k] = (c[k] || 0) + 1; });
       const top = Object.entries(c).sort((a, b) => b[1] - a[1])[0];

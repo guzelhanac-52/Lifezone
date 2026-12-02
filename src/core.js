@@ -96,7 +96,7 @@ function fieldDisplay(f, v) {
     case 'number': if (/yıl/i.test(f.name)) return String(v); return f.unit ? `${F.num(v)} ${f.unit}` : F.num(v);
     case 'duration': return F.dur(v);
     case 'money': return F.money(v);
-    case 'rating': return '★'.repeat(v) + '☆'.repeat(Math.max(0, 5 - v));
+    case 'rating': return f.max > 5 ? `${v}/${f.max}` : '★'.repeat(v) + '☆'.repeat(Math.max(0, 5 - v));
     case 'date': return F.shortDate(v);
     case 'place': { const p = Store.get('places', v); return p ? p.name : null; }
     case 'item': { const it = Store.get('items', v); return it ? it.title || 'Adsız' : null; }
@@ -149,13 +149,15 @@ const FOOTBALL = { name: 'Futbol oynama', emoji: '⚽', color: '#16a34a', usesDu
 // Dizi: bölümler ya sezon/bölüm diye ya da 1'den sırayla numaralanır. Sezonların bölüm sayıları item.seasons dizisinde.
 const SERIES_PLATFORMS = ['TV', 'Netflix', 'Amazon Prime Video', 'Disney+', 'Exxen', 'HBO Max', 'Tabii', 'YouTube', 'IP TV', 'Diğer'];
 const FLAT = 'Sıralı bölüm';
+// v0.42 (Ahmet): dizi türü hazır liste, elle yazılan da hatırlanır.
+const SERIES_GENRES = ['Bilim Kurgu', 'Komedi', 'Korku', 'Dram', 'Aksiyon', 'Macera', 'Gerilim', 'Suç', 'Polisiye', 'Gizem', 'Fantastik', 'Romantik', 'Tarih', 'Savaş', 'Animasyon', 'Belgesel', 'Aile', 'Gençlik', 'Biyografi'];
 const SERIES = { name: 'Dizi', emoji: '🎞️', color: '#7c3aed', usesCost: false, noBuy: true, episodic: true, category: 'Eğlence',
-  fields: [fld('year', 'Çıkış yılı', 'number'), fld('genre', 'Tür', 'text'), fld('numbering', 'Bölüm düzeni', 'choice', { options: ['Sezon ve bölüm', FLAT], seg: true }),
-    fld('episodes', 'Toplam bölüm', 'number', { unit: 'bölüm', showIf: ['numbering', FLAT] }), fld('platform', 'Platform', 'choice', opts(...SERIES_PLATFORMS)), fld('studio', 'Yapım şirketi', 'text'), fld('rating', 'Puanım', 'rating')] };
+  fields: [fld('year', 'Çıkış yılı', 'number'), fld('genre', 'Tür', 'text', { suggest: SERIES_GENRES }), fld('numbering', 'Bölüm düzeni', 'choice', { options: ['Sezon ve bölüm', FLAT], seg: true }),
+    fld('episodes', 'Toplam bölüm', 'number', { unit: 'bölüm', showIf: ['numbering', FLAT] }), fld('platform', 'Platform', 'choice', opts(...SERIES_PLATFORMS)), fld('studio', 'Yapım şirketi', 'text')] }; // v0.42: dizi puanı yok (henüz izlenmemiş olabilir); dizinin puanı bölüm puanlarının ortalaması
 // Dizi izleme: sıradaki bölüm kendiliğinden gelir; "Kaç bölüm" ile art arda izlenenler tek kayıtta.
-const SERIES_WATCH = { name: 'Dizi izleme', emoji: '📺', color: '#7c3aed', usesDuration: true, durationInput: true, defaultDur: 60, quick: [20, 30, 45, 60, 90, 120, 180], usesPlace: true, repeatLast: true,
+const SERIES_WATCH = { name: 'Dizi izleme', emoji: '📺', color: '#7c3aed', usesDuration: true, durationInput: true, defaultDur: 60, quick: [20, 30, 45, 60, 90, 120, 180], usesPlace: true, atHome: true, // v0.42: yer varsayılan Ev
   episodes: ['series', 'season', 'episode', 'count', 'platform'],
-  fields: [fld('series', 'Dizi', 'item', { itemTypes: ['i_series'] }), fld('season', 'Sezon', 'number'), fld('episode', 'Bölüm', 'number'), fld('count', 'Kaç bölüm', 'number', { unit: 'bölüm' }), fld('platform', 'Platform', 'choice', opts(...SERIES_PLATFORMS)), fld('rating', 'Bölüm puanım', 'rating')] };
+  fields: [fld('series', 'Dizi', 'item', { itemTypes: ['i_series'] }), fld('season', 'Sezon', 'number'), fld('episode', 'Bölüm', 'number'), fld('count', 'Kaç bölüm', 'number', { unit: 'bölüm' }), fld('platform', 'Platform', 'choice', opts(...SERIES_PLATFORMS)), fld('rating', 'Bölüm puanım', 'rating', { max: 10 })] }; // v0.42: 10 üzerinden
 const isFlat = (it) => !!(it && it.values && it.values.numbering === FLAT);
 /** Bir kaydın kapsadığı bölümler: "sezon:bölüm" (sıralıda sezon 0). */
 function epKeys(a, it) {
@@ -324,8 +326,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.41';
-const SEED_VERSION = 49;
+const APP_VERSION = 'v0.42';
+const SEED_VERSION = 50;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -844,6 +846,16 @@ const Store = {
       const ib = this.get('types', 'i_book');
       if (ib) this.save('types', { ...ib, fields: (ib.fields || []).map((f) => (f.id === 'genre' && !f.suggest ? { ...f, suggest: BOOK_GENRES }
         : f.id === 'publisher' && !f.suggest ? { ...f, suggest: BOOK_PUBLISHERS } : f.id === 'year' && f.name === 'Yıl' ? { ...f, name: 'Çıkış yılı' } : f)) });
+    }
+    if (v < 50 && v > 0) {
+      // v0.42: Dizi izleme yer varsayılan Ev (önceki izlemenin yeri gelmez), bölüm puanı 10 üzerinden (eski 5 yıldız ×2).
+      // Dizide Tür hazır liste, dizi puanı alanı yok (eski değer kayıtta durur).
+      const sw = this.get('types', 'series_watch');
+      if (sw) { const { repeatLast, ...rest } = sw; this.save('types', { ...rest, atHome: true, fields: (rest.fields || []).map((f) => (f.id === 'rating' ? { ...f, max: 10 } : f)) }); }
+      if (sw && !(sw.fields || []).some((f) => f.id === 'rating' && f.max === 10))
+        for (const a of this.list('activities')) if (a.typeId === 'series_watch' && a.values && a.values.rating > 0 && a.values.rating <= 5) this.save('activities', { ...a, values: { ...a.values, rating: a.values.rating * 2 } });
+      const is = this.get('types', 'i_series');
+      if (is) this.save('types', { ...is, fields: (is.fields || []).filter((f) => f.id !== 'rating').map((f) => (f.id === 'genre' && !f.suggest ? { ...f, suggest: SERIES_GENRES } : f)) });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
