@@ -161,7 +161,7 @@ function placeStats(pid) {
 
 /* Mekân türleri: ad + varsayılan emoji. Emoji isteğe bağlı olarak değiştirilebilir. */
 const PLACE_KINDS = [['Ev', '🏠'], ['Arkadaş / akraba evi', '🏡'], ['İş', '💼'], ['Okul', '🏫'], ['Restoran', '🍽️'], ['Kafe', '☕'], ['Bar', '🍺'], ['Market', '🛒'],
-  ['AVM', '🛍️'], ['Mağaza', '🏬'], ['Berber / kuaför', '💈'], ['Halısaha', '🥅'], ['Spor salonu', '🏋️'], ['Stadyum', '🏟️'], ['Sinema', '🎬'], ['Tiyatro', '🎭'],
+  ['AVM', '🛍️'], ['Mağaza', '🏬'], ['Berber / kuaför', '💈'], ['Halısaha', '🥅'], ['Basketbol sahası', '🏀'], ['Spor salonu', '🏋️'], ['Stadyum', '🏟️'], ['Sinema', '🎬'], ['Tiyatro', '🎭'],
   ['Konser salonu', '🎵'], ['Hastane', '🏥'], ['Eczane', '💊'], ['Park', '🌳'], ['Plaj', '🏖️'], ['Cami', '🕌'], ['Müze', '🏛️'], ['Otel', '🏨'],
   ['Havalimanı', '✈️'], ['İstasyon / durak', '🚉'], ['İskele', '⛴️'], ['Benzinlik', '⛽'], ['Banka', '🏦'], ['Diğer', '📍']];
 /** Konumu girilmiş mi? Acele kaydedilen (yalnız adı olan) mekânlarda konum yoktur. */

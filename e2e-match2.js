@@ -63,7 +63,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   ok(d.activities.filter((a) => a.typeId === 'football').length === 3, '3 maç');
   await page.goto('http://app.test/'); await page.waitForTimeout(900);
   await page.evaluate(() => localStorage.setItem('lifezone.dayview', 'list')); await page.goto('http://app.test/'); await page.waitForTimeout(900);
-  const feed = await page.textContent('body');
+  const feed = await page.evaluate(() => document.body.innerText);
   ok(/Halı Saha Maçı 7-4 \(Galibiyet\)/.test(feed) && !/Futbol oynama: Nike/.test(feed), 'akışta: Halı Saha Maçı 7-4 (Galibiyet), krampon yok');
   await page.screenshot({ path: S + 'm2-feed.png' });
   // v0.38.2: krampon sayfasında skor/gol toplamı ve maç puanı yok, başıboş "0" yok.

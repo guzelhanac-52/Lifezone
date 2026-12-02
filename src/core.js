@@ -139,6 +139,10 @@ const BOOK_READ = { name: 'Kitap okuma', emoji: '📖', color: '#d97706', usesDu
 // v0.38.1: skor iki ayrı kutu (bizim takım / rakip takım; ikisi girilince sonuç kendiliğinden seçilir), halısaha puanı (rateBy: mekânın ortalaması gösterilir).
 const FOOTBALL_SCORE = [fld('scoreUs', 'Skor · bizim takım', 'number', { unit: 'gol' }), fld('scoreThem', 'Skor · rakip takım', 'number', { unit: 'gol' })];
 const FOOTBALL_RATE = fld('placeRate', 'Halısaha puanı', 'rating');
+// v0.39: Basketbol oynama, futbolun aynısı (krampon yok, beraberlik yok, gol yerine sayı); akışta "Basketbol Maçı 78-70 (Galibiyet)".
+const BASKETBALL = { name: 'Basketbol oynama', emoji: '🏀', color: '#ea580c', usesDuration: true, durationInput: true, defaultDur: 60, quick: [45, 60, 90, 120], usesCost: true, usesPlace: true, repeatLast: true, rateBy: 'placeRate', scorePair: ['scoreUs', 'scoreThem'], matchTitle: 'Basketbol Maçı', category: 'Spor',
+  fields: [fld('result', 'Sonuç', 'choice', { options: ['Galibiyet', 'Mağlubiyet'], seg: true }), fld('scoreUs', 'Skor · bizim takım', 'number', { unit: 'sayı' }), fld('scoreThem', 'Skor · rakip takım', 'number', { unit: 'sayı' }),
+    fld('goals', 'Attığım sayı', 'number', { unit: 'sayı' }), fld('perf', 'Performans', 'rating'), fld('placeRate', 'Saha puanı', 'rating')] };
 const FOOTBALL = { name: 'Futbol oynama', emoji: '⚽', color: '#16a34a', usesDuration: true, durationInput: true, defaultDur: 60, quick: [60, 90, 120], usesCost: true, usesPlace: true, repeatLast: true, rateBy: 'placeRate', scorePair: ['scoreUs', 'scoreThem'],
   fields: [fld('result', 'Sonuç', 'choice', { options: ['Galibiyet', 'Beraberlik', 'Mağlubiyet'], seg: true }), fld('boots', 'Krampon', 'item', { itemTypes: ['i_cleats'] }), ...FOOTBALL_SCORE, fld('goals', 'Attığım gol', 'number', { unit: 'gol' }), fld('perf', 'Performans', 'rating'), FOOTBALL_RATE] };
 // Dizi: bölümler ya sezon/bölüm diye ya da 1'den sırayla numaralanır. Sezonların bölüm sayıları item.seasons dizisinde.
@@ -234,7 +238,7 @@ const ADD_ORDER = [['sleep'], ['brush'], ['shower'],
   ['intimacy'],
   // v0.37.2 (Ahmet): şimdiye kadar ele alınanlar başta, yemekler cinsel aktiviteden hemen sonra. İleride liste dinamik olabilir (o gün yapılan aşağı kayar/yeşil) — ÇOK SONRA.
   ['food', { label: 'Kahvaltı', emoji: '🍳', init: { meal: 'Kahvaltı' } }], ['food', { label: 'Öğle yemeği', emoji: '🥗', init: { meal: 'Öğle yemeği' } }], ['food', { label: 'Akşam yemeği', emoji: '🍽️', init: { meal: 'Akşam yemeği' } }],
-  ['football'], ['series_watch'], ['film'], ['theatre'], ['concert'], ['match'], ['travel'], ['visit'], ['hospital'], ['education'], ['exam'],
+  ['football'], ['basketball'], ['series_watch'], ['film'], ['theatre'], ['concert'], ['match'], ['travel'], ['visit'], ['hospital'], ['education'], ['exam'],
   ['shopping']];
 // Gardırop: satın alınca (ya da hediye gelince) eklenir; durum "Gardıropta" / "Artık yok". Gider kategorisi giysi türüne göre.
 const CLOTHES_KINDS = { 'Tişört': 'Üst Giyim', 'Gömlek': 'Üst Giyim', 'Kazak': 'Üst Giyim', 'Sweatshirt': 'Üst Giyim', 'Mont / Ceket': 'Üst Giyim', 'Takım elbise': 'Üst Giyim', 'Spor forması': 'Üst Giyim',
@@ -280,6 +284,7 @@ const DEFAULT_TYPES = [
   act({ id: 'haircut', ...HAIRCUT, category: 'Kişisel bakım', atHome: true, homeIf: ['where', 'Evde'] }),
   act({ id: 'intimacy', name: 'Cinsel aktivite', emoji: '❤️', color: '#db2777', atHome: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60], fields: [fld('protection', 'Korunma', 'choice', opts('Var', 'Yok'))] }),
   act({ id: 'football', ...FOOTBALL, category: 'Spor' }),
+  act({ id: 'basketball', ...BASKETBALL }),
   act({ id: 'gym', name: 'Spor salonu', emoji: '🏋️', color: '#ea580c', archived: true, usesCost: true, usesPlace: true, category: 'Spor', fields: [fld('area', 'Bölge', 'choice', opts('Üst vücut', 'Alt vücut', 'Tüm vücut', 'Kardiyo'))] }),
   act({ id: 'book', ...BOOK_READ, fields: [fld('book', 'Kitap', 'item', { itemTypes: ['i_book'] }), fld('pages', 'Okunan sayfa', 'number', { unit: 'sayfa' })] }),
   act({ id: 'series_watch', ...SERIES_WATCH, category: 'Eğlence' }),
@@ -315,8 +320,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.38.3';
-const SEED_VERSION = 44;
+const APP_VERSION = 'v0.39';
+const SEED_VERSION = 45;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -790,6 +795,12 @@ const Store = {
           this.save('activities', { ...a, cost: { ...a.cost, catId: hid, category: M.path(hid) } });
       }
     }
+    if (v < 45 && v > 0) {
+      // Basketbol oynama (v0.39): yeni tür + gider Spor › Basketbol Sahası Ücreti.
+      if (!this.get('types', 'basketball')) { const def = DEFAULT_TYPES.find((t) => t.id === 'basketball'); this.save('types', { ...def, order: DEFAULT_TYPES.indexOf(def) }); }
+      const sp = M.byPath(false, ['Spor']), bid = catId(false, 'Spor', 'Basketbol Sahası Ücreti');
+      if (sp && !this.get('cats', bid)) this.save('cats', { id: bid, name: 'Basketbol Sahası Ücreti', income: false, parentId: sp, order: M.subs(sp).length });
+    }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
 
@@ -1005,7 +1016,7 @@ const Q = {
     // v0.38.3: halısahada krampon yazmaz; "Halı Saha Maçı 3-2 (Galibiyet)".
     if (t && t.scorePair) {
       const v = a.values || {}, us = v[t.scorePair[0]], them = v[t.scorePair[1]];
-      return 'Halı Saha Maçı' + (typeof us === 'number' && typeof them === 'number' ? ` ${us}-${them}` : '') + (v.result ? ` (${v.result})` : '');
+      return (t.matchTitle || 'Halı Saha Maçı') + (typeof us === 'number' && typeof them === 'number' ? ` ${us}-${them}` : '') + (v.result ? ` (${v.result})` : '');
     }
     if (t) {
       if (t.titleBy && a.values && a.values[t.titleBy]) { const tx = (t.fields || []).find((x) => x.kind === 'text'), tv = tx && a.values[tx.id]; return a.values[t.titleBy] + (t.titleSuffix || '') + (tv ? ': ' + tv : ''); }

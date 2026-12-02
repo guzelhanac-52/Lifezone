@@ -162,7 +162,9 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     // Halısaha: iki skor da girilince sonuç kendiliğinden seçilir (değiştirilebilir).
     if (type.scorePair && type.scorePair.includes(fid)) {
       const us = n.values[type.scorePair[0]], them = n.values[type.scorePair[1]];
-      if (typeof us === 'number' && typeof them === 'number') n.values.result = us > them ? 'Galibiyet' : us < them ? 'Mağlubiyet' : 'Beraberlik';
+      const opts = ((type.fields || []).find((f) => f.id === 'result') || {}).options || [];
+      const r = typeof us === 'number' && typeof them === 'number' ? (us > them ? 'Galibiyet' : us < them ? 'Mağlubiyet' : 'Beraberlik') : null;
+      if (r && opts.includes(r)) n.values.result = r; // basketbolda beraberlik yok
     }
     if (type.episodes && fid === type.episodes[0] && v) n.values = nextEpValues(type, n.values, existing && existing.id);
     // Art arda birkaç bölüm: süre bölüm sayısıyla orantılı büyür.

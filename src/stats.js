@@ -116,7 +116,7 @@ function StatsScreen({ section = 'acts', asTab = false }) {
   const acts = Store.list('activities');
   // Bölümler veri olmasa da hep görünür (Ahmet, v0.34): Genel, Aktiviteler, Sağlık.
   const groups = [['', [['acts', '📊 Genel'], ['money', '💰 Para'], ['items', '🗄️ Arşiv'], ['wardrobe', '👕 Gardırop']]],
-    ['Aktiviteler', [['sleep', '😴 Uyku'], ['brush', '🪥 Diş fırçalama'], ['shower', '🚿 Duş'], ['haircut', '💈 Tıraş'], ['book', '📚 Kitap'], ['series', '📺 Dizi'], ['football', '⚽ Futbol']]],
+    ['Aktiviteler', [['sleep', '😴 Uyku'], ['brush', '🪥 Diş fırçalama'], ['shower', '🚿 Duş'], ['haircut', '💈 Tıraş'], ['book', '📚 Kitap'], ['series', '📺 Dizi'], ['football', '⚽ Futbol'], ['basketball', '🏀 Basketbol']]],
     ['Sağlık', [['health', '⚖️ Boy-kilo'], ['intimacy', '❤️ Cinsel aktivite']]]];
   const secs = groups.flatMap((g) => g[1]);
   const cur = secs.some((x) => x[0] === sec) ? sec : 'acts';
@@ -135,7 +135,7 @@ function StatsScreen({ section = 'acts', asTab = false }) {
       <span class="badge sm" style=${{ '--c': '#ca8a04' }}>📍</span><div class="main"><div class="title">Bilgisi girilmemiş ${pend} mekân</div><div class="sub">Türünü ve haritadaki yerini gir</div></div>
       <span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`}
     ${groups.map(([g, list]) => html`<div class="secgroup">${g && html`<div class="seclbl">${g}</div>`}<div class="chips sections">${list.map(([k, l]) => html`<button class=${'chip' + (cur === k ? ' on' : '')} onClick=${() => setSec(k)}>${l}</button>`)}</div></div>`)}
-    ${cur === 'sleep' ? html`<${SleepStats} />` : cur === 'brush' ? html`<${BrushStats} />` : cur === 'shower' ? html`<${ShowerStats} />` : cur === 'intimacy' ? html`<${IntimacyStats} />` : cur === 'haircut' ? html`<${HaircutStats} />` : cur === 'football' ? html`<${FootballStats} />` : cur === 'book' ? html`<${BookStats} />` : cur === 'series' ? html`<${SeriesStats} />` : cur === 'health' ? html`<${HealthStats} />` : cur === 'wardrobe' ? html`<${Wardrobe} />`
+    ${cur === 'sleep' ? html`<${SleepStats} />` : cur === 'brush' ? html`<${BrushStats} />` : cur === 'shower' ? html`<${ShowerStats} />` : cur === 'intimacy' ? html`<${IntimacyStats} />` : cur === 'haircut' ? html`<${HaircutStats} />` : cur === 'football' ? html`<${FootballStats} />` : cur === 'basketball' ? html`<${BasketballStats} />` : cur === 'book' ? html`<${BookStats} />` : cur === 'series' ? html`<${SeriesStats} />` : cur === 'health' ? html`<${HealthStats} />` : cur === 'wardrobe' ? html`<${Wardrobe} />`
       : cur === 'items' ? html`<${ItemsList} /><div class="section-h" style=${{ marginTop: '22px' }}>Dönem istatistikleri</div>${periodBar}<${ItemStats} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`
       : html`${periodBar}<${Body} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`}`;
   const addBtn = html`<button class="linkbtn" onClick=${() => Nav.push(ItemTypePick)}>Arşive ekle</button>`;
@@ -194,6 +194,7 @@ function TypeStats({ typeId }) {
   if (typeId === 'book') return html`<${Sheet} title="📖 Kitap okuma" left=${html`<${Back} />`}><${BookStats} /><//>`;
   if (typeId === 'series_watch') return html`<${Sheet} title="📺 Dizi izleme" left=${html`<${Back} />`}><${SeriesStats} /><//>`;
   if (typeId === 'measure') return html`<${Sheet} title="🩺 Sağlık ölçümleri" left=${html`<${Back} />`}><${HealthStats} /><//>`;
+  if (typeId === 'basketball') return html`<${Sheet} title="🏀 Basketbol oynama" left=${html`<${Back} />`}><${BasketballStats} /><//>`;
   if (typeId === 'football') return html`<${Sheet} title="⚽ Futbol oynama" left=${html`<${Back} />`}><${FootballStats} /><//>`;
   if (typeId === 'haircut') return html`<${Sheet} title="💈 Saç / sakal tıraşı" left=${html`<${Back} />`}><${HaircutStats} /><//>`;
   if (typeId === 'intimacy') return html`<${Sheet} title="❤️ Cinsel aktivite" left=${html`<${Back} />`}><${IntimacyStats} /><//>`;
@@ -559,6 +560,7 @@ const RHYTHM = {
   haircut: { avg: 'Ortalama tıraş süresi', since: 'Son tıraştan beri', chart: 'tıraş olunan günler', total: 'Tıraşta geçen', month: (n, t) => `Bu ay ${n} gün tıraş olundu, toplam ${t}. Sütun olan günler tıraş günleri; yüksekliği o günkü süre.`, none: 'Bu ay tıraş kaydı yok.', cls: 'haircut' },
   book: { avg: 'Ortalama okuma süresi', since: 'Son okumadan beri', chart: 'okuma yapılan günler', total: 'Okumaya ayrılan', month: (n, t) => `Bu ay ${n} gün kitap okundu, toplam ${t}. Sütun olan günler okuma günleri; yüksekliği o günkü süre.`, none: 'Bu ay okuma kaydı yok.', cls: 'book', yMin: 2, step: 1, scale: 60 },
   series_watch: { avg: 'Ortalama izleme süresi', since: 'Son izlemeden beri', chart: 'dizi izlenen günler', total: 'Dizi izlemeye ayrılan', month: (n, t) => `Bu ay ${n} gün dizi izlendi, toplam ${t}. Sütun olan günler izleme günleri; yüksekliği o günkü süre.`, none: 'Bu ay dizi izleme kaydı yok.', cls: 'series', yMin: 2, step: 1, scale: 60 },
+  basketball: { avg: 'Ortalama maç süresi', since: 'Son maçtan beri', chart: 'maç yapılan günler', total: 'Sahada geçen', month: (n, t) => `Bu ay ${n} gün basketbol oynandı, toplam ${t}. Sütun olan günler maç günleri; yüksekliği o günkü süre.`, none: 'Bu ay basketbol kaydı yok.', cls: 'football', yMin: 2, step: 1, scale: 60 },
   football: { avg: 'Ortalama maç süresi', since: 'Son maçtan beri', chart: 'maç yapılan günler', total: 'Sahada geçen', month: (n, t) => `Bu ay ${n} gün maç yapıldı, toplam ${t}. Sütun olan günler maç günleri; yüksekliği o günkü süre.`, none: 'Bu ay maç kaydı yok.', cls: 'football', yMin: 2, step: 1, scale: 60 },
   intimacy: { avg: 'Ortalama süre', since: 'Sonuncudan beri', chart: 'cinsel aktivite olan günler', total: 'Toplam süre', month: (n, t) => `Bu ay ${n} gün cinsel aktivite oldu, toplam ${t}. Sütun olan günler o günler; yüksekliği o günkü süre.`, none: 'Bu ay kayıt yok.', cls: 'intimacy' },
 };
@@ -570,6 +572,7 @@ function protPct(list) {
 const ShowerStats = () => html`<${RhythmStats} typeId="shower" />`;
 const HaircutStats = () => html`<${RhythmStats} typeId="haircut" />`;
 const FootballStats = () => html`<${RhythmStats} typeId="football" />`;
+const BasketballStats = () => html`<${RhythmStats} typeId="basketball" />`;
 const BookStats = () => html`<${BookLibrary} /><${RhythmStats} typeId="book" />`;
 const SeriesStats = () => html`<${SeriesLibrary} /><${RhythmStats} typeId="series_watch" />`;
 const IntimacyStats = () => html`<${CycleEntry} /><${RhythmStats} typeId="intimacy" />`;
@@ -649,6 +652,7 @@ function RhythmStats({ typeId }) {
     </div>
     ${typeId === 'book' && html`<${BookExtra} all=${all} y0=${y0} y1=${y1} ms=${ms} me=${me} yr=${yr} />`}
     ${typeId === 'series_watch' && html`<${SeriesExtra} all=${all} y0=${y0} y1=${y1} ms=${ms} me=${me} yr=${yr} />`}
+    ${typeId === 'basketball' && html`<${FootballExtra} basket=${true} all=${all} y0=${y0} y1=${y1} ms=${ms} me=${me} yr=${yr} />`}
     ${typeId === 'football' && html`<${FootballExtra} all=${all} y0=${y0} y1=${y1} ms=${ms} me=${me} yr=${yr} />`}
     ${typeId === 'haircut' && html`<${GroomExtra} all=${all} y0=${y0} y1=${y1} ms=${ms} me=${me} yr=${yr} />`}
     ${typeId === 'intimacy' && html`<div class="section-h">Kaç kez, korunma</div>
@@ -720,13 +724,14 @@ function GroomExtra({ all, y0, y1, ms, me, yr }) {
 }
 
 /** Futbola özel: galibiyet/beraberlik/mağlubiyet, son maçlar, goller, saha ücreti. */
-function FootballExtra({ all, y0, y1, ms, me, yr }) {
+function FootballExtra({ all, y0, y1, ms, me, yr, basket }) {
+  const G = basket ? 'Sayı' : 'Gol'; // basketbolda gol yerine sayı, krampon yok
   const res = (a) => a.values && a.values.result;
   const inY = all.filter((a) => a.start >= y0 && a.start < y1), inM = all.filter((a) => a.start >= ms.getTime() && a.start < me.getTime());
   const tally = (l) => ({ w: l.filter((a) => res(a) === 'Galibiyet').length, d: l.filter((a) => res(a) === 'Beraberlik').length, l: l.filter((a) => res(a) === 'Mağlubiyet').length });
   const ty = tally(inY), tm = tally(inM);
   const played = ty.w + ty.d + ty.l;
-  const wl = (t) => `${t.w}G ${t.d}B ${t.l}M`;
+  const wl = (t) => (basket ? `${t.w}G ${t.l}M` : `${t.w}G ${t.d}B ${t.l}M`);
   const sorted = all.filter((a) => res(a)).sort((a, b) => b.start - a.start);
   const form = sorted.slice(0, 5);
   let unbeaten = 0; for (const a of sorted) { if (res(a) === 'Mağlubiyet') break; unbeaten++; }
@@ -743,7 +748,7 @@ function FootballExtra({ all, y0, y1, ms, me, yr }) {
     return { it, n: used.length, goals: goalsOf(used), wins: used.filter((a) => res(a) === 'Galibiyet').length };
   }).sort((a, b) => (a.it.status === 'active' ? -1 : 0) - (b.it.status === 'active' ? -1 : 0) || b.n - a.n);
   const badge = { Galibiyet: ['G', 'income'], Beraberlik: ['B', 'muted'], Mağlubiyet: ['M', 'expense'] };
-  const resRows = [{ name: '✅ Galibiyet', value: ty.w }, { name: '🤝 Beraberlik', value: ty.d }, { name: '❌ Mağlubiyet', value: ty.l }];
+  const resRows = [{ name: '✅ Galibiyet', value: ty.w }, ...(basket ? [] : [{ name: '🤝 Beraberlik', value: ty.d }]), { name: '❌ Mağlubiyet', value: ty.l }];
   return html`
     <div class="section-h">Sonuçlar</div>
     <div class="tiles">
@@ -755,18 +760,18 @@ function FootballExtra({ all, y0, y1, ms, me, yr }) {
       <div class="ctl form-strip">${form.map((a) => html`<b class=${'res ' + badge[res(a)][1]} title=${F.shortDate(a.start)}>${badge[res(a)][0]}</b>`)}</div></div>
       <div class="field"><span class="lbl">Yenilmezlik serisi</span><div class="ctl num">${unbeaten} maç</div></div></div>`}
     ${played > 0 && html`<${HBars} rows=${resRows} fmt=${(v) => v + ' maç'} />`}
-    <div class="section-h">Goller ve ücret</div>
+    <div class="section-h">${basket ? 'Sayılar' : 'Goller'} ve ücret</div>
     <div class="tiles">
-      <${Tile} k=${'Gol · ' + yr} v=${withGoals.length ? goalsOf(inY) : '–'} />
-      <${Tile} k="Maç başı gol" v=${withGoals.length ? F.num(Math.round((goalsOf(withGoals) / withGoals.length) * 10) / 10) : '–'} />
+      <${Tile} k=${G + ' · ' + yr} v=${withGoals.length ? goalsOf(inY) : '–'} />
+      <${Tile} k=${'Maç başı ' + G.toLocaleLowerCase(TR)} v=${withGoals.length ? F.num(Math.round((goalsOf(withGoals) / withGoals.length) * 10) / 10) : '–'} />
       <${Tile} k="Ort. saha ücreti" v=${avgFee ? F.money(avgFee) : '–'} />
     </div>
     <div class="tiles two" style=${{ marginTop: '8px' }}>
       <${Tile} k="Bu ay harcanan" v=${mSpend ? F.money(mSpend) : '–'} cls=${mSpend ? 'expense' : ''} />
       <${Tile} k=${yr + ' harcanan'} v=${ySpend ? F.money(ySpend) : '–'} cls=${ySpend ? 'expense' : ''} />
     </div>
-    <div class="section-h">Kramponlarım</div>
-    ${boots.length ? html`<div class="group">${boots.map(({ it, n, goals, wins }) => html`<button class="row tap" onClick=${() => Nav.push(ItemDetail, { id: it.id })}>
+    ${!basket && html`<div class="section-h">Kramponlarım</div>`}
+    ${basket ? '' : boots.length ? html`<div class="group">${boots.map(({ it, n, goals, wins }) => html`<button class="row tap" onClick=${() => Nav.push(ItemDetail, { id: it.id })}>
       <${Badge} emoji="👟" color="#15803d" size="sm" />
       <div class="main"><div class="title">${it.title}${it.status === 'active' ? html` <span class="tag">kullanılıyor</span>` : ''}</div>
         <div class="sub">${[n + ' maç', goals ? goals + ' gol' : null, n ? '%' + Math.round((wins / n) * 100) + ' galibiyet' : null, Q.itemSince(it) ? F.shortDate(Q.itemSince(it)) + ' başladın · ' + F.age(Math.floor((((it.status === 'done' && it.finishedAt) || Date.now()) - Q.itemSince(it)) / 86400000)) : null].filter(Boolean).join(' · ')}</div></div>

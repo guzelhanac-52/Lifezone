@@ -139,6 +139,10 @@ const BOOK_READ = { name: 'Kitap okuma', emoji: '📖', color: '#d97706', usesDu
 // v0.38.1: skor iki ayrı kutu (bizim takım / rakip takım; ikisi girilince sonuç kendiliğinden seçilir), halısaha puanı (rateBy: mekânın ortalaması gösterilir).
 const FOOTBALL_SCORE = [fld('scoreUs', 'Skor · bizim takım', 'number', { unit: 'gol' }), fld('scoreThem', 'Skor · rakip takım', 'number', { unit: 'gol' })];
 const FOOTBALL_RATE = fld('placeRate', 'Halısaha puanı', 'rating');
+// v0.39: Basketbol oynama, futbolun aynısı (krampon yok, beraberlik yok, gol yerine sayı); akışta "Basketbol Maçı 78-70 (Galibiyet)".
+const BASKETBALL = { name: 'Basketbol oynama', emoji: '🏀', color: '#ea580c', usesDuration: true, durationInput: true, defaultDur: 60, quick: [45, 60, 90, 120], usesCost: true, usesPlace: true, repeatLast: true, rateBy: 'placeRate', scorePair: ['scoreUs', 'scoreThem'], matchTitle: 'Basketbol Maçı', category: 'Spor',
+  fields: [fld('result', 'Sonuç', 'choice', { options: ['Galibiyet', 'Mağlubiyet'], seg: true }), fld('scoreUs', 'Skor · bizim takım', 'number', { unit: 'sayı' }), fld('scoreThem', 'Skor · rakip takım', 'number', { unit: 'sayı' }),
+    fld('goals', 'Attığım sayı', 'number', { unit: 'sayı' }), fld('perf', 'Performans', 'rating'), fld('placeRate', 'Saha puanı', 'rating')] };
 const FOOTBALL = { name: 'Futbol oynama', emoji: '⚽', color: '#16a34a', usesDuration: true, durationInput: true, defaultDur: 60, quick: [60, 90, 120], usesCost: true, usesPlace: true, repeatLast: true, rateBy: 'placeRate', scorePair: ['scoreUs', 'scoreThem'],
   fields: [fld('result', 'Sonuç', 'choice', { options: ['Galibiyet', 'Beraberlik', 'Mağlubiyet'], seg: true }), fld('boots', 'Krampon', 'item', { itemTypes: ['i_cleats'] }), ...FOOTBALL_SCORE, fld('goals', 'Attığım gol', 'number', { unit: 'gol' }), fld('perf', 'Performans', 'rating'), FOOTBALL_RATE] };
 // Dizi: bölümler ya sezon/bölüm diye ya da 1'den sırayla numaralanır. Sezonların bölüm sayıları item.seasons dizisinde.
@@ -234,7 +238,7 @@ const ADD_ORDER = [['sleep'], ['brush'], ['shower'],
   ['intimacy'],
   // v0.37.2 (Ahmet): şimdiye kadar ele alınanlar başta, yemekler cinsel aktiviteden hemen sonra. İleride liste dinamik olabilir (o gün yapılan aşağı kayar/yeşil) — ÇOK SONRA.
   ['food', { label: 'Kahvaltı', emoji: '🍳', init: { meal: 'Kahvaltı' } }], ['food', { label: 'Öğle yemeği', emoji: '🥗', init: { meal: 'Öğle yemeği' } }], ['food', { label: 'Akşam yemeği', emoji: '🍽️', init: { meal: 'Akşam yemeği' } }],
-  ['football'], ['series_watch'], ['film'], ['theatre'], ['concert'], ['match'], ['travel'], ['visit'], ['hospital'], ['education'], ['exam'],
+  ['football'], ['basketball'], ['series_watch'], ['film'], ['theatre'], ['concert'], ['match'], ['travel'], ['visit'], ['hospital'], ['education'], ['exam'],
   ['shopping']];
 // Gardırop: satın alınca (ya da hediye gelince) eklenir; durum "Gardıropta" / "Artık yok". Gider kategorisi giysi türüne göre.
 const CLOTHES_KINDS = { 'Tişört': 'Üst Giyim', 'Gömlek': 'Üst Giyim', 'Kazak': 'Üst Giyim', 'Sweatshirt': 'Üst Giyim', 'Mont / Ceket': 'Üst Giyim', 'Takım elbise': 'Üst Giyim', 'Spor forması': 'Üst Giyim',
@@ -280,6 +284,7 @@ const DEFAULT_TYPES = [
   act({ id: 'haircut', ...HAIRCUT, category: 'Kişisel bakım', atHome: true, homeIf: ['where', 'Evde'] }),
   act({ id: 'intimacy', name: 'Cinsel aktivite', emoji: '❤️', color: '#db2777', atHome: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60], fields: [fld('protection', 'Korunma', 'choice', opts('Var', 'Yok'))] }),
   act({ id: 'football', ...FOOTBALL, category: 'Spor' }),
+  act({ id: 'basketball', ...BASKETBALL }),
   act({ id: 'gym', name: 'Spor salonu', emoji: '🏋️', color: '#ea580c', archived: true, usesCost: true, usesPlace: true, category: 'Spor', fields: [fld('area', 'Bölge', 'choice', opts('Üst vücut', 'Alt vücut', 'Tüm vücut', 'Kardiyo'))] }),
   act({ id: 'book', ...BOOK_READ, fields: [fld('book', 'Kitap', 'item', { itemTypes: ['i_book'] }), fld('pages', 'Okunan sayfa', 'number', { unit: 'sayfa' })] }),
   act({ id: 'series_watch', ...SERIES_WATCH, category: 'Eğlence' }),
@@ -315,8 +320,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.38.3';
-const SEED_VERSION = 44;
+const APP_VERSION = 'v0.39';
+const SEED_VERSION = 45;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -790,6 +795,12 @@ const Store = {
           this.save('activities', { ...a, cost: { ...a.cost, catId: hid, category: M.path(hid) } });
       }
     }
+    if (v < 45 && v > 0) {
+      // Basketbol oynama (v0.39): yeni tür + gider Spor › Basketbol Sahası Ücreti.
+      if (!this.get('types', 'basketball')) { const def = DEFAULT_TYPES.find((t) => t.id === 'basketball'); this.save('types', { ...def, order: DEFAULT_TYPES.indexOf(def) }); }
+      const sp = M.byPath(false, ['Spor']), bid = catId(false, 'Spor', 'Basketbol Sahası Ücreti');
+      if (sp && !this.get('cats', bid)) this.save('cats', { id: bid, name: 'Basketbol Sahası Ücreti', income: false, parentId: sp, order: M.subs(sp).length });
+    }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
 
@@ -1005,7 +1016,7 @@ const Q = {
     // v0.38.3: halısahada krampon yazmaz; "Halı Saha Maçı 3-2 (Galibiyet)".
     if (t && t.scorePair) {
       const v = a.values || {}, us = v[t.scorePair[0]], them = v[t.scorePair[1]];
-      return 'Halı Saha Maçı' + (typeof us === 'number' && typeof them === 'number' ? ` ${us}-${them}` : '') + (v.result ? ` (${v.result})` : '');
+      return (t.matchTitle || 'Halı Saha Maçı') + (typeof us === 'number' && typeof them === 'number' ? ` ${us}-${them}` : '') + (v.result ? ` (${v.result})` : '');
     }
     if (t) {
       if (t.titleBy && a.values && a.values[t.titleBy]) { const tx = (t.fields || []).find((x) => x.kind === 'text'), tv = tx && a.values[tx.id]; return a.values[t.titleBy] + (t.titleSuffix || '') + (tv ? ': ' + tv : ''); }
@@ -1726,7 +1737,9 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     // Halısaha: iki skor da girilince sonuç kendiliğinden seçilir (değiştirilebilir).
     if (type.scorePair && type.scorePair.includes(fid)) {
       const us = n.values[type.scorePair[0]], them = n.values[type.scorePair[1]];
-      if (typeof us === 'number' && typeof them === 'number') n.values.result = us > them ? 'Galibiyet' : us < them ? 'Mağlubiyet' : 'Beraberlik';
+      const opts = ((type.fields || []).find((f) => f.id === 'result') || {}).options || [];
+      const r = typeof us === 'number' && typeof them === 'number' ? (us > them ? 'Galibiyet' : us < them ? 'Mağlubiyet' : 'Beraberlik') : null;
+      if (r && opts.includes(r)) n.values.result = r; // basketbolda beraberlik yok
     }
     if (type.episodes && fid === type.episodes[0] && v) n.values = nextEpValues(type, n.values, existing && existing.id);
     // Art arda birkaç bölüm: süre bölüm sayısıyla orantılı büyür.
@@ -2400,7 +2413,7 @@ const DEFAULT_CATS = {
     ['Ev', '🏠', ['Ev Eşyası', 'Tadilat', 'Usta İşçilik']],
     ['Seyahat', '✈️', ['Uçak Bileti', 'Otobüs Bileti', 'Tren Bileti', 'Taksi Ücreti', 'Ankara Kart Dolum']],
     // Hazır aktivite türlerinin ihtiyaç duyduğu ek ana kategoriler (silinebilir).
-    ['Spor', '⚽', ['Halı Saha Ücreti']],
+    ['Spor', '⚽', ['Halı Saha Ücreti', 'Basketbol Sahası Ücreti']],
     ['Kişisel Bakım', '💈', ['Sakal Tıraşı']],
     ['Sağlık', '🏥', []],
     ['Eğitim', '🎓', ['Kitap']],
@@ -2428,7 +2441,7 @@ const DEFAULT_ACCOUNTS = [
 ];
 // Hazır türlerin varsayılan kategorisi.
 const TYPE_CAT = {
-  haircut: ['Kişisel Bakım'], football: ['Spor', 'Halı Saha Ücreti'], gym: ['Spor'], film: ['Eğlence', 'Sinema Bileti'], theatre: ['Eğlence', 'Tiyatro Bileti'],
+  haircut: ['Kişisel Bakım'], football: ['Spor', 'Halı Saha Ücreti'], basketball: ['Spor', 'Basketbol Sahası Ücreti'], gym: ['Spor'], film: ['Eğlence', 'Sinema Bileti'], theatre: ['Eğlence', 'Tiyatro Bileti'],
   concert: ['Eğlence', 'Konser Bileti'], match: ['Eğlence'], travel: ['Seyahat'], hospital: ['Sağlık'], education: ['Eğitim'], exam: ['Eğitim'], shopping: ['Diğer'],
   food: ['Yeme-İçme'], coffee: ['Yeme-İçme', 'İçecekler'], i_book: ['Eğitim', 'Kitap'], i_magazine: ['Eğlence', 'Dergi'], i_newspaper: ['Eğlence', 'Gazete'],
   i_ps5: ['Kitap ve Oyun', 'PS5 Oyunu'], i_pc: ['Kitap ve Oyun', 'PC Oyunu'], i_series: ['Eğlence'], i_clothes: ['Giyim'],
@@ -2940,7 +2953,7 @@ function StatsScreen({ section = 'acts', asTab = false }) {
   const acts = Store.list('activities');
   // Bölümler veri olmasa da hep görünür (Ahmet, v0.34): Genel, Aktiviteler, Sağlık.
   const groups = [['', [['acts', '📊 Genel'], ['money', '💰 Para'], ['items', '🗄️ Arşiv'], ['wardrobe', '👕 Gardırop']]],
-    ['Aktiviteler', [['sleep', '😴 Uyku'], ['brush', '🪥 Diş fırçalama'], ['shower', '🚿 Duş'], ['haircut', '💈 Tıraş'], ['book', '📚 Kitap'], ['series', '📺 Dizi'], ['football', '⚽ Futbol']]],
+    ['Aktiviteler', [['sleep', '😴 Uyku'], ['brush', '🪥 Diş fırçalama'], ['shower', '🚿 Duş'], ['haircut', '💈 Tıraş'], ['book', '📚 Kitap'], ['series', '📺 Dizi'], ['football', '⚽ Futbol'], ['basketball', '🏀 Basketbol']]],
     ['Sağlık', [['health', '⚖️ Boy-kilo'], ['intimacy', '❤️ Cinsel aktivite']]]];
   const secs = groups.flatMap((g) => g[1]);
   const cur = secs.some((x) => x[0] === sec) ? sec : 'acts';
@@ -2959,7 +2972,7 @@ function StatsScreen({ section = 'acts', asTab = false }) {
       <span class="badge sm" style=${{ '--c': '#ca8a04' }}>📍</span><div class="main"><div class="title">Bilgisi girilmemiş ${pend} mekân</div><div class="sub">Türünü ve haritadaki yerini gir</div></div>
       <span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`}
     ${groups.map(([g, list]) => html`<div class="secgroup">${g && html`<div class="seclbl">${g}</div>`}<div class="chips sections">${list.map(([k, l]) => html`<button class=${'chip' + (cur === k ? ' on' : '')} onClick=${() => setSec(k)}>${l}</button>`)}</div></div>`)}
-    ${cur === 'sleep' ? html`<${SleepStats} />` : cur === 'brush' ? html`<${BrushStats} />` : cur === 'shower' ? html`<${ShowerStats} />` : cur === 'intimacy' ? html`<${IntimacyStats} />` : cur === 'haircut' ? html`<${HaircutStats} />` : cur === 'football' ? html`<${FootballStats} />` : cur === 'book' ? html`<${BookStats} />` : cur === 'series' ? html`<${SeriesStats} />` : cur === 'health' ? html`<${HealthStats} />` : cur === 'wardrobe' ? html`<${Wardrobe} />`
+    ${cur === 'sleep' ? html`<${SleepStats} />` : cur === 'brush' ? html`<${BrushStats} />` : cur === 'shower' ? html`<${ShowerStats} />` : cur === 'intimacy' ? html`<${IntimacyStats} />` : cur === 'haircut' ? html`<${HaircutStats} />` : cur === 'football' ? html`<${FootballStats} />` : cur === 'basketball' ? html`<${BasketballStats} />` : cur === 'book' ? html`<${BookStats} />` : cur === 'series' ? html`<${SeriesStats} />` : cur === 'health' ? html`<${HealthStats} />` : cur === 'wardrobe' ? html`<${Wardrobe} />`
       : cur === 'items' ? html`<${ItemsList} /><div class="section-h" style=${{ marginTop: '22px' }}>Dönem istatistikleri</div>${periodBar}<${ItemStats} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`
       : html`${periodBar}<${Body} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`}`;
   const addBtn = html`<button class="linkbtn" onClick=${() => Nav.push(ItemTypePick)}>Arşive ekle</button>`;
@@ -3018,6 +3031,7 @@ function TypeStats({ typeId }) {
   if (typeId === 'book') return html`<${Sheet} title="📖 Kitap okuma" left=${html`<${Back} />`}><${BookStats} /><//>`;
   if (typeId === 'series_watch') return html`<${Sheet} title="📺 Dizi izleme" left=${html`<${Back} />`}><${SeriesStats} /><//>`;
   if (typeId === 'measure') return html`<${Sheet} title="🩺 Sağlık ölçümleri" left=${html`<${Back} />`}><${HealthStats} /><//>`;
+  if (typeId === 'basketball') return html`<${Sheet} title="🏀 Basketbol oynama" left=${html`<${Back} />`}><${BasketballStats} /><//>`;
   if (typeId === 'football') return html`<${Sheet} title="⚽ Futbol oynama" left=${html`<${Back} />`}><${FootballStats} /><//>`;
   if (typeId === 'haircut') return html`<${Sheet} title="💈 Saç / sakal tıraşı" left=${html`<${Back} />`}><${HaircutStats} /><//>`;
   if (typeId === 'intimacy') return html`<${Sheet} title="❤️ Cinsel aktivite" left=${html`<${Back} />`}><${IntimacyStats} /><//>`;
@@ -3383,6 +3397,7 @@ const RHYTHM = {
   haircut: { avg: 'Ortalama tıraş süresi', since: 'Son tıraştan beri', chart: 'tıraş olunan günler', total: 'Tıraşta geçen', month: (n, t) => `Bu ay ${n} gün tıraş olundu, toplam ${t}. Sütun olan günler tıraş günleri; yüksekliği o günkü süre.`, none: 'Bu ay tıraş kaydı yok.', cls: 'haircut' },
   book: { avg: 'Ortalama okuma süresi', since: 'Son okumadan beri', chart: 'okuma yapılan günler', total: 'Okumaya ayrılan', month: (n, t) => `Bu ay ${n} gün kitap okundu, toplam ${t}. Sütun olan günler okuma günleri; yüksekliği o günkü süre.`, none: 'Bu ay okuma kaydı yok.', cls: 'book', yMin: 2, step: 1, scale: 60 },
   series_watch: { avg: 'Ortalama izleme süresi', since: 'Son izlemeden beri', chart: 'dizi izlenen günler', total: 'Dizi izlemeye ayrılan', month: (n, t) => `Bu ay ${n} gün dizi izlendi, toplam ${t}. Sütun olan günler izleme günleri; yüksekliği o günkü süre.`, none: 'Bu ay dizi izleme kaydı yok.', cls: 'series', yMin: 2, step: 1, scale: 60 },
+  basketball: { avg: 'Ortalama maç süresi', since: 'Son maçtan beri', chart: 'maç yapılan günler', total: 'Sahada geçen', month: (n, t) => `Bu ay ${n} gün basketbol oynandı, toplam ${t}. Sütun olan günler maç günleri; yüksekliği o günkü süre.`, none: 'Bu ay basketbol kaydı yok.', cls: 'football', yMin: 2, step: 1, scale: 60 },
   football: { avg: 'Ortalama maç süresi', since: 'Son maçtan beri', chart: 'maç yapılan günler', total: 'Sahada geçen', month: (n, t) => `Bu ay ${n} gün maç yapıldı, toplam ${t}. Sütun olan günler maç günleri; yüksekliği o günkü süre.`, none: 'Bu ay maç kaydı yok.', cls: 'football', yMin: 2, step: 1, scale: 60 },
   intimacy: { avg: 'Ortalama süre', since: 'Sonuncudan beri', chart: 'cinsel aktivite olan günler', total: 'Toplam süre', month: (n, t) => `Bu ay ${n} gün cinsel aktivite oldu, toplam ${t}. Sütun olan günler o günler; yüksekliği o günkü süre.`, none: 'Bu ay kayıt yok.', cls: 'intimacy' },
 };
@@ -3394,6 +3409,7 @@ function protPct(list) {
 const ShowerStats = () => html`<${RhythmStats} typeId="shower" />`;
 const HaircutStats = () => html`<${RhythmStats} typeId="haircut" />`;
 const FootballStats = () => html`<${RhythmStats} typeId="football" />`;
+const BasketballStats = () => html`<${RhythmStats} typeId="basketball" />`;
 const BookStats = () => html`<${BookLibrary} /><${RhythmStats} typeId="book" />`;
 const SeriesStats = () => html`<${SeriesLibrary} /><${RhythmStats} typeId="series_watch" />`;
 const IntimacyStats = () => html`<${CycleEntry} /><${RhythmStats} typeId="intimacy" />`;
@@ -3473,6 +3489,7 @@ function RhythmStats({ typeId }) {
     </div>
     ${typeId === 'book' && html`<${BookExtra} all=${all} y0=${y0} y1=${y1} ms=${ms} me=${me} yr=${yr} />`}
     ${typeId === 'series_watch' && html`<${SeriesExtra} all=${all} y0=${y0} y1=${y1} ms=${ms} me=${me} yr=${yr} />`}
+    ${typeId === 'basketball' && html`<${FootballExtra} basket=${true} all=${all} y0=${y0} y1=${y1} ms=${ms} me=${me} yr=${yr} />`}
     ${typeId === 'football' && html`<${FootballExtra} all=${all} y0=${y0} y1=${y1} ms=${ms} me=${me} yr=${yr} />`}
     ${typeId === 'haircut' && html`<${GroomExtra} all=${all} y0=${y0} y1=${y1} ms=${ms} me=${me} yr=${yr} />`}
     ${typeId === 'intimacy' && html`<div class="section-h">Kaç kez, korunma</div>
@@ -3544,13 +3561,14 @@ function GroomExtra({ all, y0, y1, ms, me, yr }) {
 }
 
 /** Futbola özel: galibiyet/beraberlik/mağlubiyet, son maçlar, goller, saha ücreti. */
-function FootballExtra({ all, y0, y1, ms, me, yr }) {
+function FootballExtra({ all, y0, y1, ms, me, yr, basket }) {
+  const G = basket ? 'Sayı' : 'Gol'; // basketbolda gol yerine sayı, krampon yok
   const res = (a) => a.values && a.values.result;
   const inY = all.filter((a) => a.start >= y0 && a.start < y1), inM = all.filter((a) => a.start >= ms.getTime() && a.start < me.getTime());
   const tally = (l) => ({ w: l.filter((a) => res(a) === 'Galibiyet').length, d: l.filter((a) => res(a) === 'Beraberlik').length, l: l.filter((a) => res(a) === 'Mağlubiyet').length });
   const ty = tally(inY), tm = tally(inM);
   const played = ty.w + ty.d + ty.l;
-  const wl = (t) => `${t.w}G ${t.d}B ${t.l}M`;
+  const wl = (t) => (basket ? `${t.w}G ${t.l}M` : `${t.w}G ${t.d}B ${t.l}M`);
   const sorted = all.filter((a) => res(a)).sort((a, b) => b.start - a.start);
   const form = sorted.slice(0, 5);
   let unbeaten = 0; for (const a of sorted) { if (res(a) === 'Mağlubiyet') break; unbeaten++; }
@@ -3567,7 +3585,7 @@ function FootballExtra({ all, y0, y1, ms, me, yr }) {
     return { it, n: used.length, goals: goalsOf(used), wins: used.filter((a) => res(a) === 'Galibiyet').length };
   }).sort((a, b) => (a.it.status === 'active' ? -1 : 0) - (b.it.status === 'active' ? -1 : 0) || b.n - a.n);
   const badge = { Galibiyet: ['G', 'income'], Beraberlik: ['B', 'muted'], Mağlubiyet: ['M', 'expense'] };
-  const resRows = [{ name: '✅ Galibiyet', value: ty.w }, { name: '🤝 Beraberlik', value: ty.d }, { name: '❌ Mağlubiyet', value: ty.l }];
+  const resRows = [{ name: '✅ Galibiyet', value: ty.w }, ...(basket ? [] : [{ name: '🤝 Beraberlik', value: ty.d }]), { name: '❌ Mağlubiyet', value: ty.l }];
   return html`
     <div class="section-h">Sonuçlar</div>
     <div class="tiles">
@@ -3579,18 +3597,18 @@ function FootballExtra({ all, y0, y1, ms, me, yr }) {
       <div class="ctl form-strip">${form.map((a) => html`<b class=${'res ' + badge[res(a)][1]} title=${F.shortDate(a.start)}>${badge[res(a)][0]}</b>`)}</div></div>
       <div class="field"><span class="lbl">Yenilmezlik serisi</span><div class="ctl num">${unbeaten} maç</div></div></div>`}
     ${played > 0 && html`<${HBars} rows=${resRows} fmt=${(v) => v + ' maç'} />`}
-    <div class="section-h">Goller ve ücret</div>
+    <div class="section-h">${basket ? 'Sayılar' : 'Goller'} ve ücret</div>
     <div class="tiles">
-      <${Tile} k=${'Gol · ' + yr} v=${withGoals.length ? goalsOf(inY) : '–'} />
-      <${Tile} k="Maç başı gol" v=${withGoals.length ? F.num(Math.round((goalsOf(withGoals) / withGoals.length) * 10) / 10) : '–'} />
+      <${Tile} k=${G + ' · ' + yr} v=${withGoals.length ? goalsOf(inY) : '–'} />
+      <${Tile} k=${'Maç başı ' + G.toLocaleLowerCase(TR)} v=${withGoals.length ? F.num(Math.round((goalsOf(withGoals) / withGoals.length) * 10) / 10) : '–'} />
       <${Tile} k="Ort. saha ücreti" v=${avgFee ? F.money(avgFee) : '–'} />
     </div>
     <div class="tiles two" style=${{ marginTop: '8px' }}>
       <${Tile} k="Bu ay harcanan" v=${mSpend ? F.money(mSpend) : '–'} cls=${mSpend ? 'expense' : ''} />
       <${Tile} k=${yr + ' harcanan'} v=${ySpend ? F.money(ySpend) : '–'} cls=${ySpend ? 'expense' : ''} />
     </div>
-    <div class="section-h">Kramponlarım</div>
-    ${boots.length ? html`<div class="group">${boots.map(({ it, n, goals, wins }) => html`<button class="row tap" onClick=${() => Nav.push(ItemDetail, { id: it.id })}>
+    ${!basket && html`<div class="section-h">Kramponlarım</div>`}
+    ${basket ? '' : boots.length ? html`<div class="group">${boots.map(({ it, n, goals, wins }) => html`<button class="row tap" onClick=${() => Nav.push(ItemDetail, { id: it.id })}>
       <${Badge} emoji="👟" color="#15803d" size="sm" />
       <div class="main"><div class="title">${it.title}${it.status === 'active' ? html` <span class="tag">kullanılıyor</span>` : ''}</div>
         <div class="sub">${[n + ' maç', goals ? goals + ' gol' : null, n ? '%' + Math.round((wins / n) * 100) + ' galibiyet' : null, Q.itemSince(it) ? F.shortDate(Q.itemSince(it)) + ' başladın · ' + F.age(Math.floor((((it.status === 'done' && it.finishedAt) || Date.now()) - Q.itemSince(it)) / 86400000)) : null].filter(Boolean).join(' · ')}</div></div>
@@ -4230,7 +4248,7 @@ function placeStats(pid) {
 
 /* Mekân türleri: ad + varsayılan emoji. Emoji isteğe bağlı olarak değiştirilebilir. */
 const PLACE_KINDS = [['Ev', '🏠'], ['Arkadaş / akraba evi', '🏡'], ['İş', '💼'], ['Okul', '🏫'], ['Restoran', '🍽️'], ['Kafe', '☕'], ['Bar', '🍺'], ['Market', '🛒'],
-  ['AVM', '🛍️'], ['Mağaza', '🏬'], ['Berber / kuaför', '💈'], ['Halısaha', '🥅'], ['Spor salonu', '🏋️'], ['Stadyum', '🏟️'], ['Sinema', '🎬'], ['Tiyatro', '🎭'],
+  ['AVM', '🛍️'], ['Mağaza', '🏬'], ['Berber / kuaför', '💈'], ['Halısaha', '🥅'], ['Basketbol sahası', '🏀'], ['Spor salonu', '🏋️'], ['Stadyum', '🏟️'], ['Sinema', '🎬'], ['Tiyatro', '🎭'],
   ['Konser salonu', '🎵'], ['Hastane', '🏥'], ['Eczane', '💊'], ['Park', '🌳'], ['Plaj', '🏖️'], ['Cami', '🕌'], ['Müze', '🏛️'], ['Otel', '🏨'],
   ['Havalimanı', '✈️'], ['İstasyon / durak', '🚉'], ['İskele', '⛴️'], ['Benzinlik', '⛽'], ['Banka', '🏦'], ['Diğer', '📍']];
 /** Konumu girilmiş mi? Acele kaydedilen (yalnız adı olan) mekânlarda konum yoktur. */
