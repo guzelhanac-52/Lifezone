@@ -27,26 +27,25 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); 
   ok(!(await page.innerText('#app')).includes('Adet'), 'Akışta adet yok');
   // + › Cinsel: risk otomatik (döngü 29 gün → sonraki adet +17, yumurtlama +3 → bugün Yüksek).
   await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Cinsel")'); await page.waitForTimeout(200);
-  const r0 = await page.inputValue('#f-pregRisk'); ok(r0 === 'Yüksek', 'bugün risk otomatik: ' + r0);
-  ok(await page.isVisible('#risk-note'), 'otomatik notu görünür');
+  const rv = async () => (await page.textContent('#risk-val')).trim();
+  ok(!(await page.$('#f-pregRisk')), 'risk seçme kutusu yok');
+  ok(await page.isVisible('#act-place'), 'cinsel aktivitede mekân alanı');
+  const r0 = await rv(); ok(r0 === 'Yüksek', 'bugün risk otomatik: ' + r0);
   await page.screenshot({ path: S + 'cyc1-form.png' });
   await fillDT(page, '#act-start', key(dayOff(-3)) + 'T10:00'); await page.waitForTimeout(150);
-  const r1 = await page.inputValue('#f-pregRisk'); ok(r1 === 'Orta', '3 gün önce risk: ' + r1);
+  const r1 = await rv(); ok(r1 === 'Orta', '3 gün önce risk: ' + r1);
   await fillDT(page, '#act-start', key(dayOff(2)) + 'T10:00'); await page.waitForTimeout(150);
-  const r2 = await page.inputValue('#f-pregRisk'); ok(r2 === 'Çok yüksek', '2 gün sonra risk: ' + r2);
+  const r2 = await rv(); ok(r2 === 'Çok yüksek', '2 gün sonra risk: ' + r2);
   await fillDT(page, '#act-start', key(dayOff(-10)) + 'T10:00'); await page.waitForTimeout(150);
-  const r3 = await page.inputValue('#f-pregRisk'); ok(r3 === 'Düşük', 'adet günü risk: ' + r3);
-  await fillDT(page, '#act-start', key(dayOff(-1)) + 'T10:00'); await page.waitForTimeout(150);
-  await page.selectOption('#f-pregRisk', 'Çok düşük');
+  const r3 = await rv(); ok(r3 === 'Düşük', 'adet günü risk: ' + r3);
   await fillDT(page, '#act-start', key(dayOff(-2)) + 'T10:00'); await page.waitForTimeout(150);
-  ok((await page.inputValue('#f-pregRisk')) === 'Çok düşük', 'elle seçilen risk korunur');
   await page.selectOption('#f-protection', 'Yok');
-  await page.selectOption('#f-pregRisk', 'Yüksek');
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(250);
   // Arşiv › Cinsel › Eşimin adet döngüsü
   await page.click('.tab:has-text("Arşiv")'); await page.click('.chips.sections .chip:has-text("Cinsel")'); await page.waitForTimeout(300);
   ok(await page.isVisible('#cyc-open'), 'Cinsel bölümünde döngü girişi');
   ok(await page.isVisible('#risk-tiles'), 'riskli gün sayacı');
+  ok(await page.isVisible('.seclbl:has-text("Sağlık")'), 'Arşivde Sağlık grubu');
   await page.screenshot({ path: S + 'cyc2-intimacy.png' });
   await page.click('#cyc-open'); await page.waitForTimeout(300);
   const st = await page.textContent('#cyc-stats');
@@ -74,12 +73,24 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); 
   await page.screenshot({ path: S + 'cyc5-added.png' });
   await goTo(key(dayOff(-1)), 'Önceki ay'); await page.click('#cyc-del'); await page.waitForTimeout(150);
   ok((await page.$$('#cyc-hist .row')).length === 3, 'silindi');
+  // + Adet ekle: başlangıç ve bitiş tarihi
+  await page.click('#cyc-add'); await page.waitForTimeout(150);
+  await page.fill('#per-start', key(dayOff(-100))); await page.fill('#per-end', key(dayOff(-97))); await page.waitForTimeout(100);
+  ok((await page.textContent('#per-len')).includes('4 gün'), 'süre 4 gün');
+  await page.click('#per-save'); await page.waitForTimeout(150);
+  ok((await page.$$('#cyc-hist .row')).length === 4, 'tarihle eklendi');
+  await page.click('#cyc-hist .row >> nth=-1'); await page.waitForTimeout(150);
+  await page.fill('#per-end', key(dayOff(-99))); await page.click('#per-save'); await page.waitForTimeout(150);
+  ok((await page.textContent('#cyc-hist')).includes('2 gün sürdü'), 'bitiş düzenlendi');
+  await page.click('#cyc-hist .row >> nth=-1'); await page.waitForTimeout(150);
+  await page.click('#per-del'); await page.waitForTimeout(150); await page.click('button:has-text("Sil") >> nth=-1'); await page.waitForTimeout(150);
+  ok((await page.$$('#cyc-hist .row')).length === 3, 'tarihli kayıt silindi');
   // Varsayılan döngü ayarı
   await page.fill('#cyc-len', '30'); await page.waitForTimeout(100);
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('lifezone.local.v1')));
   ok((saved.meta || []).some((m) => m.id === 'cycle' && m.len === 30), 'varsayılan döngü kaydedildi');
-  ok((saved.types || []).find((t) => t.id === 'intimacy').fields.some((f) => f.id === 'pregRisk'), 'göç: Gebelik riski alanı');
-  ok(saved.activities.some((a) => a.values && a.values.pregRisk === 'Yüksek'), 'risk kayda yazıldı');
+  const it = (saved.types || []).find((t) => t.id === 'intimacy');
+  ok(it.atHome && !it.fields.some((f) => f.id === 'pregRisk'), 'göç: mekân (Ev) açık, risk seçimi yok');
   // Akış'a geri: adet yok.
   await page.click('.sheet >> nth=-1 >> button:has-text("Geri")'); await page.waitForTimeout(100);
   await page.click('.tab:has-text("Akış")'); await page.waitForTimeout(2800); // bildirim (toast) kaybolsun

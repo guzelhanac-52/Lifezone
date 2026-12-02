@@ -31,7 +31,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   console.log(inFeed === 0 ? 'OK not in feed' : 'FAIL measure in feed: ' + inFeed);
   const hidden = await page.evaluate(() => [Q.feedActivities().some((a) => a.typeId === 'measure'), Q.mapActivities().some((a) => a.typeId === 'measure'), Q.activities().some((a) => a.typeId === 'measure')]);
   console.log(!hidden[0] && !hidden[1] && hidden[2] ? 'OK hidden from feed+map, kept for stats' : 'FAIL hidden=' + JSON.stringify(hidden));
-  await page.click('.tab:has-text("Arşiv")'); await page.click('.chips.sections .chip:has-text("Sağlık")'); await page.waitForTimeout(300);
+  await page.click('.tab:has-text("Arşiv")'); await page.click('.chips.sections .chip:has-text("Boy-kilo")'); await page.waitForTimeout(300);
   await page.screenshot({ path: S + 'hl2.png', fullPage: true });
   await page.click('.chip:has-text("Son 3 ay")'); await page.waitForTimeout(200);
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();

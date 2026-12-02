@@ -130,12 +130,6 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
       if (last) base.values[k] = last.values[k];
     }
     if (type && type.defaultVals && !src) for (const [k, v] of Object.entries(type.defaultVals)) if (base.values[k] == null) base.values[k] = v;
-    // Gebelik riski: eşin adet döngüsüne göre o günün riski (elle değiştirilene kadar tarihle birlikte güncellenir).
-    if (type && !existing && (type.fields || []).some((f) => f.id === 'pregRisk') && !(initValues && initValues.pregRisk)) {
-      const r = Cycle.riskAt(base.start);
-      if (r) base.values.pregRisk = r; else delete base.values.pregRisk;
-      base.riskAuto = true;
-    }
     if (type && type.placeBy && !src) {
       const last = Store.list('activities').filter((a) => a.typeId === typeId && a.values && a.values[type.placeBy]).sort((a, b) => b.start - a.start)[0];
       if (last && !base.values[type.placeBy]) base.values[type.placeBy] = last.values[type.placeBy];
@@ -152,14 +146,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   });
   if (!type) return html`<${Sheet} title="Aktivite"><${Empty} title="Tür bulunamadı">Bu tür silinmiş olabilir.<//><//>`;
   const up = (patch) => setS((x) => ({ ...x, ...patch }));
-  useEffect(() => {
-    if (!s.riskAuto) return;
-    const r = Cycle.riskAt(s.start);
-    if ((r || null) !== (s.values.pregRisk || null)) setS((x) => { const v = { ...x.values }; if (r) v.pregRisk = r; else delete v.pregRisk; return { ...x, values: v }; });
-  }, [s.start]);
   const setVal = (fid, v) => setS((x) => {
     const n = { ...x, values: { ...x.values, [fid]: v } };
-    if (fid === 'pregRisk') n.riskAuto = false;
     // Evde/Berberde gibi seçim değişince yer, o seçimle son kullanılan yerden gelir.
     if (type.placeBy === fid && !existing) n.placeId = lastPlaceFor(typeId, fid, v) || (type.atHome && type.homeIf && type.homeIf[0] === fid && v === type.homeIf[1] ? homeId() : null);
     // Branşa göre gider kategorisi (futbol → Futbol Maç Bileti).
@@ -280,8 +268,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     ${shownFields.length > 0 && html`
       <div class="section-h">Bilgiler</div>
       <div class="group">${shownFields.map((f) => html`<${FieldInput} f=${f} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
-    ${shownFields.some((f) => f.id === 'pregRisk') && (!Cycle.has() || s.riskAuto) && html`<p class="note" id="risk-note">${!Cycle.has() ? html`Gebelik riski eşinin adet döngüsünden kendiliğinden gelir. <button class="linkbtn" id="risk-cycle" onClick=${() => Nav.push(CycleScreen)}>Adet döngüsünü gir</button>`
-      : s.riskAuto ? (s.values.pregRisk ? '🌸 Gebelik riski adet döngüsüne göre kendiliğinden seçildi; değiştirebilirsin.' : 'Bu tarih için döngüden risk hesaplanamadı.') : ''}</p>`}
+    ${typeId === 'intimacy' && html`<div class="group" id="risk-row" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Gebelik riski</span><div class="ctl"><b id="risk-val">${Cycle.riskAt(s.start) || '–'}</b></div></div></div>
+      <p class="note">${Cycle.has() ? '🌸 Eşinin adet takviminden kendiliğinden hesaplanır (Arşiv › Cinsel aktivite).' : html`Eşinin adet takvimi girilince kendiliğinden hesaplanır. <button class="linkbtn" id="risk-cycle" onClick=${() => Nav.push(CycleScreen)}>Adet takvimini aç</button>`}</p>`}
     ${type.transport && html`<${RouteSection} values=${s.values} route=${s.route}
       onRoute=${(r) => setS((x) => ({ ...x, route: r, values: r && r.km > 0 ? { ...x.values, km: r.km } : x.values }))} />`}
     ${type.episodes && html`<${EpisodeProgress} type=${type} values=${s.values} exceptId=${existing && existing.id} start=${s.start} />`}
@@ -392,6 +380,8 @@ function ActivityDetail({ id }) {
   const place = Store.get('places', a.placeId);
   const d = Q.duration(a);
   const fields = ((t && t.fields) || []).map((f) => [f.name, fieldDisplay(f, a.values && a.values[f.id]), f]).filter((x) => x[1]);
+  // Cinsel aktivite: gebelik riski adet takviminden (takvim değişirse kendiliğinden güncellenir).
+  if (a.typeId === 'intimacy' && !a.approx && Cycle.riskAt(a.start)) fields.push(['Gebelik riski', Cycle.riskAt(a.start), { kind: 'text' }]);
   const del = () => askConfirm('Bu aktivite silinsin mi?', 'Sil', () => {
     Nav.pop(); Store.remove('activities', id);
     toast('Silindi');

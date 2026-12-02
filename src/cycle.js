@@ -81,6 +81,8 @@ const Cycle = {
   has() { return Store.list('cycles').length > 0; },
 };
 
+/** Gebelik riski Çok yüksek ya da Yüksek olan gün (adet takviminden hesaplanır, kayda yazılmaz). */
+const isRisky = (a) => { const r = Cycle.riskAt(a.start); return r === 'Çok yüksek' || r === 'Yüksek'; };
 const dShortK = (k) => { const d = kDate(k); return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`; };
 const dLongK = (k) => F.shortDate(kDate(k));
 
@@ -150,6 +152,8 @@ function CycleScreen() {
         ${sel > today && m.lastN === null && html`<div class="row muted">Önce geçmiş bir adet başlangıcı gir.</div>`}`}
     </div>`}
 
+    <div style=${{ marginTop: '10px' }}><button class="btn primary block" id="cyc-add" onClick=${() => Nav.push(PeriodEditor, {})}>+ Adet ekle (başlangıç ve bitiş tarihi)</button></div>
+
     <div class="section-h">İstatistik</div>
     ${m.lastN === null ? html`<${Empty} title="Henüz adet kaydı yok">Takvimde adetin başladığı güne dokunup "Adet başladı" de. Kayıt yokken döngü ${m.st.len} gün sayılır.<//>` : html`
     <div class="tiles two" id="cyc-stats">
@@ -173,11 +177,11 @@ function CycleScreen() {
       <div class="field"><label for="cyc-dur">Adet süresi</label><div class="ctl"><${NumInput} id="cyc-dur" value=${m.st.dur} onChange=${(v) => v >= 1 && v <= 15 && Cycle.setSettings({ dur: Math.round(v) })} /><span class="unit">gün</span></div></div>
     </div>
 
-    ${history.length > 0 && html`<div class="section-h"><span>Geçmiş adetler</span><span class="right muted">${history.length}</span></div>
+    ${history.length > 0 && html`<div class="section-h"><span>Geçmiş adetler <small class="muted">dokun: düzenle</small></span><span class="right muted">${history.length}</span></div>
       <div class="group" id="cyc-hist">${history.map((p) => {
         const i = m.ps.indexOf(p), nx = m.ps[i + 1];
         const len = nx ? dn(nx.start) - dn(p.start) : null;
-        return html`<button class="row tap" onClick=${() => { setMon(startOfMonth(kDate(p.start))); setSel(dn(p.start)); }}>
+        return html`<button class="row tap" onClick=${() => Nav.push(PeriodEditor, { id: p.id })}>
           <span class="badge sm" style=${{ '--c': '#dc2626' }}>🩸</span>
           <div class="main"><div class="title">${dLongK(p.start)}${p.end ? ' – ' + dShortK(p.end) : ''}</div>
           <div class="sub">${[p.end ? dn(p.end) - dn(p.start) + 1 + ' gün sürdü' : 'Bitişi girilmedi', len ? 'döngü ' + len + ' gün' : 'şu anki döngü'].join(' · ')}</div></div>
@@ -195,4 +199,31 @@ function CycleEntry() {
     <div class="main"><div class="title">Eşimin adet döngüsü</div>
     <div class="sub">${m.nextN !== null ? 'Sonraki adet ' + dShortK(kd(m.nextN)) + ' · bugün risk: ' + (Cycle.info(dnOf(Date.now()), m).risk || '–') : 'Takvim, ortalama döngü, gebelik riski'}</div></div>
     <span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`;
+}
+
+/** Bir adet: başlangıç ve bitiş tarihi (süre her seferinde farklı olabilir). */
+function PeriodEditor({ id }) {
+  useStore();
+  const ex = id ? Store.get('cycles', id) : null;
+  const [st, setSt] = useState(ex ? ex.start : dayKey(new Date()));
+  const [en, setEn] = useState(ex ? ex.end || '' : '');
+  const bad = !st || (en && en < st) || st > dayKey(new Date());
+  const len = st && en && en >= st ? dn(en) - dn(st) + 1 : null;
+  const save = () => {
+    if (bad) return;
+    Store.save('cycles', { ...(ex || {}), start: st, end: en || null });
+    if (!ex) { const s = Cycle.settings(); if (s.next) Cycle.setSettings({ next: null }); }
+    Nav.pop(); toast('Kaydedildi');
+  };
+  const del = () => askConfirm('Bu adet kaydı silinsin mi?', 'Sil', () => { Nav.pop(); Store.remove('cycles', id); toast('Silindi'); });
+  return html`<${Sheet} title=${ex ? 'Adeti düzenle' : 'Adet ekle'} left=${html`<${Back} />`} right=${html`<button class="linkbtn" id="per-save" disabled=${bad} onClick=${save}>Kaydet</button>`}>
+    <div class="group" style=${{ marginTop: '12px' }}>
+      <div class="field"><label for="per-start">Başlangıç</label><div class="ctl"><input class="in" type="date" id="per-start" value=${st} max=${dayKey(new Date())} onChange=${(e) => setSt(e.target.value)} /></div></div>
+      <div class="field"><label for="per-end">Bitiş</label><div class="ctl"><input class="in" type="date" id="per-end" value=${en} min=${st} onChange=${(e) => setEn(e.target.value)} /></div></div>
+      ${en && html`<div class="field"><span class="lbl"></span><div class="ctl"><button class="linkbtn" id="per-noend" onClick=${() => setEn('')}>Henüz bitmedi</button></div></div>`}
+    </div>
+    <p class="note" id="per-len">${en && en < st ? 'Bitiş, başlangıçtan önce olamaz.' : st > dayKey(new Date()) ? 'Başlangıç ileri bir tarih olamaz; tahmini kaydırmak için takvimde güne dokun.' : len ? len + ' gün sürdü.' : 'Bitişi bilmiyorsan boş bırak; sonra eklersin. Süre her adette farklı olabilir.'}</p>
+    <button class="btn primary block" onClick=${save} disabled=${bad}>Kaydet</button>
+    ${ex && html`<div style=${{ marginTop: '10px' }}><button class="btn block danger" id="per-del" onClick=${del}>Bu adet kaydını sil</button></div>`}
+  <//>`;
 }

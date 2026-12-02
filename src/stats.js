@@ -114,18 +114,11 @@ function StatsScreen({ section = 'acts', asTab = false }) {
   const canBack = unit !== 'all' && p.s > firstUseTime() - 1;
   const changeUnit = (u) => { setUnit(u); setOff(0); };
   const acts = Store.list('activities');
-  // Kaydı olmayan bölümler görünmez.
-  const secs = [['acts', '📊 Aktivite', true], ['sleep', '😴 Uyku', acts.some((a) => a.typeId === 'sleep')],
-    ['shower', '🚿 Duş', acts.some((a) => a.typeId === 'shower')],
-    ['haircut', '💈 Tıraş', acts.some((a) => a.typeId === 'haircut')],
-    ['book', '📚 Kitap', acts.some((a) => a.typeId === 'book') || Store.list('items').some((i) => i.typeId === 'i_book')],
-    ['series', '📺 Dizi', acts.some((a) => a.typeId === 'series_watch') || Store.list('items').some((i) => i.typeId === 'i_series')],
-    ['football', '⚽ Futbol', acts.some((a) => a.typeId === 'football')],
-    ['intimacy', '❤️ Cinsel', acts.some((a) => a.typeId === 'intimacy') || Store.list('cycles').length > 0],
-    ['wardrobe', '👕 Gardırop', Store.list('items').some((i) => i.typeId === 'i_clothes')],
-    ['health', '🩺 Sağlık', acts.some((a) => a.typeId === 'measure')],
-    ['brush', '🪥 Diş', acts.some((a) => a.typeId === 'brush') || Store.list('items').some((i) => i.typeId === 'i_toothbrush' || i.typeId === 'i_brushhead')],
-    ['money', '💰 Para', Q.moneyMoves().length > 0], ['items', '🗄️ Arşiv', Store.list('items').length > 0]].filter((x) => x[2]);
+  // Bölümler veri olmasa da hep görünür (Ahmet, v0.34): Genel, Aktiviteler, Sağlık.
+  const groups = [['', [['acts', '📊 Genel'], ['money', '💰 Para'], ['items', '🗄️ Arşiv'], ['wardrobe', '👕 Gardırop']]],
+    ['Aktiviteler', [['sleep', '😴 Uyku'], ['brush', '🪥 Diş fırçalama'], ['shower', '🚿 Duş'], ['haircut', '💈 Tıraş'], ['book', '📚 Kitap'], ['series', '📺 Dizi'], ['football', '⚽ Futbol']]],
+    ['Sağlık', [['health', '⚖️ Boy-kilo'], ['intimacy', '❤️ Cinsel aktivite']]]];
+  const secs = groups.flatMap((g) => g[1]);
   const cur = secs.some((x) => x[0] === sec) ? sec : 'acts';
   const Body = { acts: ActStats, money: MoneyStats, items: ItemStats }[cur];
   const periodBar = html`<div class="period">
@@ -141,7 +134,7 @@ function StatsScreen({ section = 'acts', asTab = false }) {
     ${pend > 0 && html`<div class="group" style=${{ marginBottom: '12px' }}><button class="row tap" id="arch-pending" onClick=${() => Nav.push(PlacesScreen)}>
       <span class="badge sm" style=${{ '--c': '#ca8a04' }}>📍</span><div class="main"><div class="title">Bilgisi girilmemiş ${pend} mekân</div><div class="sub">Türünü ve haritadaki yerini gir</div></div>
       <span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`}
-    ${secs.length > 1 && html`<div class="chips sections">${secs.map(([k, l]) => html`<button class=${'chip' + (cur === k ? ' on' : '')} onClick=${() => setSec(k)}>${l}</button>`)}</div>`}
+    ${groups.map(([g, list]) => html`<div class="secgroup">${g && html`<div class="seclbl">${g}</div>`}<div class="chips sections">${list.map(([k, l]) => html`<button class=${'chip' + (cur === k ? ' on' : '')} onClick=${() => setSec(k)}>${l}</button>`)}</div></div>`)}
     ${cur === 'sleep' ? html`<${SleepStats} />` : cur === 'brush' ? html`<${BrushStats} />` : cur === 'shower' ? html`<${ShowerStats} />` : cur === 'intimacy' ? html`<${IntimacyStats} />` : cur === 'haircut' ? html`<${HaircutStats} />` : cur === 'football' ? html`<${FootballStats} />` : cur === 'book' ? html`<${BookStats} />` : cur === 'series' ? html`<${SeriesStats} />` : cur === 'health' ? html`<${HealthStats} />` : cur === 'wardrobe' ? html`<${Wardrobe} />`
       : cur === 'items' ? html`<${ItemsList} /><div class="section-h" style=${{ marginTop: '22px' }}>Dönem istatistikleri</div>${periodBar}<${ItemStats} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`
       : html`${periodBar}<${Body} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`}`;
@@ -664,9 +657,9 @@ function RhythmStats({ typeId }) {
       <${Tile} k=${String(yr)} v=${all.filter((a) => a.start >= y0 && a.start < y1).length + ' kez'} />
       <${Tile} k=${'Korunmalı · ' + yr} v=${protPct(all.filter((a) => a.start >= y0 && a.start < y1))} />
     </div>
-    ${all.some((a) => a.values && a.values.pregRisk) && html`<div class="tiles two" id="risk-tiles" style=${{ marginTop: '8px' }}>
-      <${Tile} k=${'Riskli günde · ' + yr} v=${all.filter((a) => a.start >= y0 && a.start < y1 && a.values && (a.values.pregRisk === 'Çok yüksek' || a.values.pregRisk === 'Yüksek')).length + ' kez'} />
-      <${Tile} k=${'Riskli günde korunmasız · ' + yr} v=${all.filter((a) => a.start >= y0 && a.start < y1 && a.values && (a.values.pregRisk === 'Çok yüksek' || a.values.pregRisk === 'Yüksek') && a.values.protection === 'Yok').length + ' kez'} />
+    ${Cycle.has() && html`<div class="tiles two" id="risk-tiles" style=${{ marginTop: '8px' }}>
+      <${Tile} k=${'Riskli günde · ' + yr} v=${all.filter((a) => a.start >= y0 && a.start < y1 && isRisky(a)).length + ' kez'} />
+      <${Tile} k=${'Riskli günde korunmasız · ' + yr} v=${all.filter((a) => a.start >= y0 && a.start < y1 && isRisky(a) && a.values && a.values.protection === 'Yok').length + ' kez'} />
     </div>`}`}
     <${DayChart} days=${days} title=${F.monthTitle(ms) + ' · ' + L.chart} yMin=${L.yMin || 20} step=${L.step || 5} scale=${L.scale || 1} target=${null} fmt=${F.dur} cls=${L.cls} />
     <p class="note">${monthDays ? L.month(monthDays, F.dur(mSum)) : L.none}</p>

@@ -255,8 +255,6 @@ const HEAD_IF = ['brush', 'kind', 'Elektrikli'];
 /** Diş fırçası markası alanında hazır liste (Ahmet'in seçtikleri); başkası da yazılabilir. */
 const BRUSH_BRANDS = ['Oral-B', 'Colgate', 'Signal', 'Ipana', 'Parodontax'];
 const BRUSH_FIELDS = () => [fld('brush', 'Fırça', 'item', { itemTypes: ['i_toothbrush'] }), fld('head', 'Başlık', 'item', { itemTypes: ['i_brushhead'], itemIf: HEAD_IF })];
-// Cinsel aktivitede gebelik riski: eşin adet döngüsüne göre kendiliğinden dolar (src/cycle.js), elle değiştirilebilir.
-const PREG_RISK_FIELD = () => fld('pregRisk', 'Gebelik riski', 'choice', opts('Çok yüksek', 'Yüksek', 'Orta', 'Düşük', 'Çok düşük', 'Yok'));
 const DEFAULT_TYPES = [
   // durationInput: bitiş saati sorulmaz; süre girilir, bitiş kendiliğinden hesaplanır.
   act({ id: 'sleep', name: 'Uyku', emoji: '😴', color: '#6366f1', atHome: true, durationInput: true, defaultDur: 480, quick: [360, 420, 450, 480, 510, 540], fields: [] }),
@@ -264,7 +262,7 @@ const DEFAULT_TYPES = [
   // Fırça ve başlık arşivden seçilir; bir sonraki kayıtta otomatik gelir.
   act({ id: 'brush', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', atHome: true, durationInput: true, durSec: true, plainTitle: true, defaultDur: 2, quick: [1, 2, 3, 4, 5], fields: BRUSH_FIELDS() }),
   act({ id: 'haircut', ...HAIRCUT, category: 'Kişisel bakım', atHome: true, homeIf: ['where', 'Evde'] }),
-  act({ id: 'intimacy', name: 'Cinsel aktivite', emoji: '❤️', color: '#db2777', durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60], fields: [fld('protection', 'Korunma', 'choice', opts('Var', 'Yok')), PREG_RISK_FIELD()] }),
+  act({ id: 'intimacy', name: 'Cinsel aktivite', emoji: '❤️', color: '#db2777', atHome: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60], fields: [fld('protection', 'Korunma', 'choice', opts('Var', 'Yok'))] }),
   act({ id: 'football', ...FOOTBALL, category: 'Spor' }),
   act({ id: 'gym', name: 'Spor salonu', emoji: '🏋️', color: '#ea580c', archived: true, usesCost: true, usesPlace: true, category: 'Spor', fields: [fld('area', 'Bölge', 'choice', opts('Üst vücut', 'Alt vücut', 'Tüm vücut', 'Kardiyo'))] }),
   act({ id: 'book', ...BOOK_READ, fields: [fld('book', 'Kitap', 'item', { itemTypes: ['i_book'] }), fld('pages', 'Okunan sayfa', 'number', { unit: 'sayfa' })] }),
@@ -301,8 +299,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.33';
-const SEED_VERSION = 38;
+const APP_VERSION = 'v0.34';
+const SEED_VERSION = 39;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -707,10 +705,10 @@ const Store = {
           this.save('activities', { ...a, cost: { ...a.cost, catId: nid, category: M.path(nid) } });
       }
     }
-    if (v < 38 && v > 0) {
-      // Cinsel aktivite: Gebelik riski alanı (eşin adet döngüsünden otomatik).
+    if (v < 39 && v > 0) {
+      // Cinsel aktivite: mekân sorulur (varsayılan Ev); gebelik riski seçimi yok, adet takviminden hesaplanır (src/cycle.js).
       const it = this.get('types', 'intimacy');
-      if (it && !(it.fields || []).some((f) => f.id === 'pregRisk')) this.save('types', { ...it, fields: [...(it.fields || []), PREG_RISK_FIELD()] });
+      if (it) this.save('types', { ...it, atHome: true, fields: (it.fields || []).filter((f) => f.id !== 'pregRisk') });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -1611,12 +1609,6 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
       if (last) base.values[k] = last.values[k];
     }
     if (type && type.defaultVals && !src) for (const [k, v] of Object.entries(type.defaultVals)) if (base.values[k] == null) base.values[k] = v;
-    // Gebelik riski: eşin adet döngüsüne göre o günün riski (elle değiştirilene kadar tarihle birlikte güncellenir).
-    if (type && !existing && (type.fields || []).some((f) => f.id === 'pregRisk') && !(initValues && initValues.pregRisk)) {
-      const r = Cycle.riskAt(base.start);
-      if (r) base.values.pregRisk = r; else delete base.values.pregRisk;
-      base.riskAuto = true;
-    }
     if (type && type.placeBy && !src) {
       const last = Store.list('activities').filter((a) => a.typeId === typeId && a.values && a.values[type.placeBy]).sort((a, b) => b.start - a.start)[0];
       if (last && !base.values[type.placeBy]) base.values[type.placeBy] = last.values[type.placeBy];
@@ -1633,14 +1625,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   });
   if (!type) return html`<${Sheet} title="Aktivite"><${Empty} title="Tür bulunamadı">Bu tür silinmiş olabilir.<//><//>`;
   const up = (patch) => setS((x) => ({ ...x, ...patch }));
-  useEffect(() => {
-    if (!s.riskAuto) return;
-    const r = Cycle.riskAt(s.start);
-    if ((r || null) !== (s.values.pregRisk || null)) setS((x) => { const v = { ...x.values }; if (r) v.pregRisk = r; else delete v.pregRisk; return { ...x, values: v }; });
-  }, [s.start]);
   const setVal = (fid, v) => setS((x) => {
     const n = { ...x, values: { ...x.values, [fid]: v } };
-    if (fid === 'pregRisk') n.riskAuto = false;
     // Evde/Berberde gibi seçim değişince yer, o seçimle son kullanılan yerden gelir.
     if (type.placeBy === fid && !existing) n.placeId = lastPlaceFor(typeId, fid, v) || (type.atHome && type.homeIf && type.homeIf[0] === fid && v === type.homeIf[1] ? homeId() : null);
     // Branşa göre gider kategorisi (futbol → Futbol Maç Bileti).
@@ -1761,8 +1747,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     ${shownFields.length > 0 && html`
       <div class="section-h">Bilgiler</div>
       <div class="group">${shownFields.map((f) => html`<${FieldInput} f=${f} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
-    ${shownFields.some((f) => f.id === 'pregRisk') && (!Cycle.has() || s.riskAuto) && html`<p class="note" id="risk-note">${!Cycle.has() ? html`Gebelik riski eşinin adet döngüsünden kendiliğinden gelir. <button class="linkbtn" id="risk-cycle" onClick=${() => Nav.push(CycleScreen)}>Adet döngüsünü gir</button>`
-      : s.riskAuto ? (s.values.pregRisk ? '🌸 Gebelik riski adet döngüsüne göre kendiliğinden seçildi; değiştirebilirsin.' : 'Bu tarih için döngüden risk hesaplanamadı.') : ''}</p>`}
+    ${typeId === 'intimacy' && html`<div class="group" id="risk-row" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Gebelik riski</span><div class="ctl"><b id="risk-val">${Cycle.riskAt(s.start) || '–'}</b></div></div></div>
+      <p class="note">${Cycle.has() ? '🌸 Eşinin adet takviminden kendiliğinden hesaplanır (Arşiv › Cinsel aktivite).' : html`Eşinin adet takvimi girilince kendiliğinden hesaplanır. <button class="linkbtn" id="risk-cycle" onClick=${() => Nav.push(CycleScreen)}>Adet takvimini aç</button>`}</p>`}
     ${type.transport && html`<${RouteSection} values=${s.values} route=${s.route}
       onRoute=${(r) => setS((x) => ({ ...x, route: r, values: r && r.km > 0 ? { ...x.values, km: r.km } : x.values }))} />`}
     ${type.episodes && html`<${EpisodeProgress} type=${type} values=${s.values} exceptId=${existing && existing.id} start=${s.start} />`}
@@ -1873,6 +1859,8 @@ function ActivityDetail({ id }) {
   const place = Store.get('places', a.placeId);
   const d = Q.duration(a);
   const fields = ((t && t.fields) || []).map((f) => [f.name, fieldDisplay(f, a.values && a.values[f.id]), f]).filter((x) => x[1]);
+  // Cinsel aktivite: gebelik riski adet takviminden (takvim değişirse kendiliğinden güncellenir).
+  if (a.typeId === 'intimacy' && !a.approx && Cycle.riskAt(a.start)) fields.push(['Gebelik riski', Cycle.riskAt(a.start), { kind: 'text' }]);
   const del = () => askConfirm('Bu aktivite silinsin mi?', 'Sil', () => {
     Nav.pop(); Store.remove('activities', id);
     toast('Silindi');
@@ -2820,18 +2808,11 @@ function StatsScreen({ section = 'acts', asTab = false }) {
   const canBack = unit !== 'all' && p.s > firstUseTime() - 1;
   const changeUnit = (u) => { setUnit(u); setOff(0); };
   const acts = Store.list('activities');
-  // Kaydı olmayan bölümler görünmez.
-  const secs = [['acts', '📊 Aktivite', true], ['sleep', '😴 Uyku', acts.some((a) => a.typeId === 'sleep')],
-    ['shower', '🚿 Duş', acts.some((a) => a.typeId === 'shower')],
-    ['haircut', '💈 Tıraş', acts.some((a) => a.typeId === 'haircut')],
-    ['book', '📚 Kitap', acts.some((a) => a.typeId === 'book') || Store.list('items').some((i) => i.typeId === 'i_book')],
-    ['series', '📺 Dizi', acts.some((a) => a.typeId === 'series_watch') || Store.list('items').some((i) => i.typeId === 'i_series')],
-    ['football', '⚽ Futbol', acts.some((a) => a.typeId === 'football')],
-    ['intimacy', '❤️ Cinsel', acts.some((a) => a.typeId === 'intimacy') || Store.list('cycles').length > 0],
-    ['wardrobe', '👕 Gardırop', Store.list('items').some((i) => i.typeId === 'i_clothes')],
-    ['health', '🩺 Sağlık', acts.some((a) => a.typeId === 'measure')],
-    ['brush', '🪥 Diş', acts.some((a) => a.typeId === 'brush') || Store.list('items').some((i) => i.typeId === 'i_toothbrush' || i.typeId === 'i_brushhead')],
-    ['money', '💰 Para', Q.moneyMoves().length > 0], ['items', '🗄️ Arşiv', Store.list('items').length > 0]].filter((x) => x[2]);
+  // Bölümler veri olmasa da hep görünür (Ahmet, v0.34): Genel, Aktiviteler, Sağlık.
+  const groups = [['', [['acts', '📊 Genel'], ['money', '💰 Para'], ['items', '🗄️ Arşiv'], ['wardrobe', '👕 Gardırop']]],
+    ['Aktiviteler', [['sleep', '😴 Uyku'], ['brush', '🪥 Diş fırçalama'], ['shower', '🚿 Duş'], ['haircut', '💈 Tıraş'], ['book', '📚 Kitap'], ['series', '📺 Dizi'], ['football', '⚽ Futbol']]],
+    ['Sağlık', [['health', '⚖️ Boy-kilo'], ['intimacy', '❤️ Cinsel aktivite']]]];
+  const secs = groups.flatMap((g) => g[1]);
   const cur = secs.some((x) => x[0] === sec) ? sec : 'acts';
   const Body = { acts: ActStats, money: MoneyStats, items: ItemStats }[cur];
   const periodBar = html`<div class="period">
@@ -2847,7 +2828,7 @@ function StatsScreen({ section = 'acts', asTab = false }) {
     ${pend > 0 && html`<div class="group" style=${{ marginBottom: '12px' }}><button class="row tap" id="arch-pending" onClick=${() => Nav.push(PlacesScreen)}>
       <span class="badge sm" style=${{ '--c': '#ca8a04' }}>📍</span><div class="main"><div class="title">Bilgisi girilmemiş ${pend} mekân</div><div class="sub">Türünü ve haritadaki yerini gir</div></div>
       <span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`}
-    ${secs.length > 1 && html`<div class="chips sections">${secs.map(([k, l]) => html`<button class=${'chip' + (cur === k ? ' on' : '')} onClick=${() => setSec(k)}>${l}</button>`)}</div>`}
+    ${groups.map(([g, list]) => html`<div class="secgroup">${g && html`<div class="seclbl">${g}</div>`}<div class="chips sections">${list.map(([k, l]) => html`<button class=${'chip' + (cur === k ? ' on' : '')} onClick=${() => setSec(k)}>${l}</button>`)}</div></div>`)}
     ${cur === 'sleep' ? html`<${SleepStats} />` : cur === 'brush' ? html`<${BrushStats} />` : cur === 'shower' ? html`<${ShowerStats} />` : cur === 'intimacy' ? html`<${IntimacyStats} />` : cur === 'haircut' ? html`<${HaircutStats} />` : cur === 'football' ? html`<${FootballStats} />` : cur === 'book' ? html`<${BookStats} />` : cur === 'series' ? html`<${SeriesStats} />` : cur === 'health' ? html`<${HealthStats} />` : cur === 'wardrobe' ? html`<${Wardrobe} />`
       : cur === 'items' ? html`<${ItemsList} /><div class="section-h" style=${{ marginTop: '22px' }}>Dönem istatistikleri</div>${periodBar}<${ItemStats} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`
       : html`${periodBar}<${Body} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`}`;
@@ -3370,9 +3351,9 @@ function RhythmStats({ typeId }) {
       <${Tile} k=${String(yr)} v=${all.filter((a) => a.start >= y0 && a.start < y1).length + ' kez'} />
       <${Tile} k=${'Korunmalı · ' + yr} v=${protPct(all.filter((a) => a.start >= y0 && a.start < y1))} />
     </div>
-    ${all.some((a) => a.values && a.values.pregRisk) && html`<div class="tiles two" id="risk-tiles" style=${{ marginTop: '8px' }}>
-      <${Tile} k=${'Riskli günde · ' + yr} v=${all.filter((a) => a.start >= y0 && a.start < y1 && a.values && (a.values.pregRisk === 'Çok yüksek' || a.values.pregRisk === 'Yüksek')).length + ' kez'} />
-      <${Tile} k=${'Riskli günde korunmasız · ' + yr} v=${all.filter((a) => a.start >= y0 && a.start < y1 && a.values && (a.values.pregRisk === 'Çok yüksek' || a.values.pregRisk === 'Yüksek') && a.values.protection === 'Yok').length + ' kez'} />
+    ${Cycle.has() && html`<div class="tiles two" id="risk-tiles" style=${{ marginTop: '8px' }}>
+      <${Tile} k=${'Riskli günde · ' + yr} v=${all.filter((a) => a.start >= y0 && a.start < y1 && isRisky(a)).length + ' kez'} />
+      <${Tile} k=${'Riskli günde korunmasız · ' + yr} v=${all.filter((a) => a.start >= y0 && a.start < y1 && isRisky(a) && a.values && a.values.protection === 'Yok').length + ' kez'} />
     </div>`}`}
     <${DayChart} days=${days} title=${F.monthTitle(ms) + ' · ' + L.chart} yMin=${L.yMin || 20} step=${L.step || 5} scale=${L.scale || 1} target=${null} fmt=${F.dur} cls=${L.cls} />
     <p class="note">${monthDays ? L.month(monthDays, F.dur(mSum)) : L.none}</p>
@@ -3809,6 +3790,8 @@ const Cycle = {
   has() { return Store.list('cycles').length > 0; },
 };
 
+/** Gebelik riski Çok yüksek ya da Yüksek olan gün (adet takviminden hesaplanır, kayda yazılmaz). */
+const isRisky = (a) => { const r = Cycle.riskAt(a.start); return r === 'Çok yüksek' || r === 'Yüksek'; };
 const dShortK = (k) => { const d = kDate(k); return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`; };
 const dLongK = (k) => F.shortDate(kDate(k));
 
@@ -3878,6 +3861,8 @@ function CycleScreen() {
         ${sel > today && m.lastN === null && html`<div class="row muted">Önce geçmiş bir adet başlangıcı gir.</div>`}`}
     </div>`}
 
+    <div style=${{ marginTop: '10px' }}><button class="btn primary block" id="cyc-add" onClick=${() => Nav.push(PeriodEditor, {})}>+ Adet ekle (başlangıç ve bitiş tarihi)</button></div>
+
     <div class="section-h">İstatistik</div>
     ${m.lastN === null ? html`<${Empty} title="Henüz adet kaydı yok">Takvimde adetin başladığı güne dokunup "Adet başladı" de. Kayıt yokken döngü ${m.st.len} gün sayılır.<//>` : html`
     <div class="tiles two" id="cyc-stats">
@@ -3901,11 +3886,11 @@ function CycleScreen() {
       <div class="field"><label for="cyc-dur">Adet süresi</label><div class="ctl"><${NumInput} id="cyc-dur" value=${m.st.dur} onChange=${(v) => v >= 1 && v <= 15 && Cycle.setSettings({ dur: Math.round(v) })} /><span class="unit">gün</span></div></div>
     </div>
 
-    ${history.length > 0 && html`<div class="section-h"><span>Geçmiş adetler</span><span class="right muted">${history.length}</span></div>
+    ${history.length > 0 && html`<div class="section-h"><span>Geçmiş adetler <small class="muted">dokun: düzenle</small></span><span class="right muted">${history.length}</span></div>
       <div class="group" id="cyc-hist">${history.map((p) => {
         const i = m.ps.indexOf(p), nx = m.ps[i + 1];
         const len = nx ? dn(nx.start) - dn(p.start) : null;
-        return html`<button class="row tap" onClick=${() => { setMon(startOfMonth(kDate(p.start))); setSel(dn(p.start)); }}>
+        return html`<button class="row tap" onClick=${() => Nav.push(PeriodEditor, { id: p.id })}>
           <span class="badge sm" style=${{ '--c': '#dc2626' }}>🩸</span>
           <div class="main"><div class="title">${dLongK(p.start)}${p.end ? ' – ' + dShortK(p.end) : ''}</div>
           <div class="sub">${[p.end ? dn(p.end) - dn(p.start) + 1 + ' gün sürdü' : 'Bitişi girilmedi', len ? 'döngü ' + len + ' gün' : 'şu anki döngü'].join(' · ')}</div></div>
@@ -3923,6 +3908,33 @@ function CycleEntry() {
     <div class="main"><div class="title">Eşimin adet döngüsü</div>
     <div class="sub">${m.nextN !== null ? 'Sonraki adet ' + dShortK(kd(m.nextN)) + ' · bugün risk: ' + (Cycle.info(dnOf(Date.now()), m).risk || '–') : 'Takvim, ortalama döngü, gebelik riski'}</div></div>
     <span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`;
+}
+
+/** Bir adet: başlangıç ve bitiş tarihi (süre her seferinde farklı olabilir). */
+function PeriodEditor({ id }) {
+  useStore();
+  const ex = id ? Store.get('cycles', id) : null;
+  const [st, setSt] = useState(ex ? ex.start : dayKey(new Date()));
+  const [en, setEn] = useState(ex ? ex.end || '' : '');
+  const bad = !st || (en && en < st) || st > dayKey(new Date());
+  const len = st && en && en >= st ? dn(en) - dn(st) + 1 : null;
+  const save = () => {
+    if (bad) return;
+    Store.save('cycles', { ...(ex || {}), start: st, end: en || null });
+    if (!ex) { const s = Cycle.settings(); if (s.next) Cycle.setSettings({ next: null }); }
+    Nav.pop(); toast('Kaydedildi');
+  };
+  const del = () => askConfirm('Bu adet kaydı silinsin mi?', 'Sil', () => { Nav.pop(); Store.remove('cycles', id); toast('Silindi'); });
+  return html`<${Sheet} title=${ex ? 'Adeti düzenle' : 'Adet ekle'} left=${html`<${Back} />`} right=${html`<button class="linkbtn" id="per-save" disabled=${bad} onClick=${save}>Kaydet</button>`}>
+    <div class="group" style=${{ marginTop: '12px' }}>
+      <div class="field"><label for="per-start">Başlangıç</label><div class="ctl"><input class="in" type="date" id="per-start" value=${st} max=${dayKey(new Date())} onChange=${(e) => setSt(e.target.value)} /></div></div>
+      <div class="field"><label for="per-end">Bitiş</label><div class="ctl"><input class="in" type="date" id="per-end" value=${en} min=${st} onChange=${(e) => setEn(e.target.value)} /></div></div>
+      ${en && html`<div class="field"><span class="lbl"></span><div class="ctl"><button class="linkbtn" id="per-noend" onClick=${() => setEn('')}>Henüz bitmedi</button></div></div>`}
+    </div>
+    <p class="note" id="per-len">${en && en < st ? 'Bitiş, başlangıçtan önce olamaz.' : st > dayKey(new Date()) ? 'Başlangıç ileri bir tarih olamaz; tahmini kaydırmak için takvimde güne dokun.' : len ? len + ' gün sürdü.' : 'Bitişi bilmiyorsan boş bırak; sonra eklersin. Süre her adette farklı olabilir.'}</p>
+    <button class="btn primary block" onClick=${save} disabled=${bad}>Kaydet</button>
+    ${ex && html`<div style=${{ marginTop: '10px' }}><button class="btn block danger" id="per-del" onClick=${del}>Bu adet kaydını sil</button></div>`}
+  <//>`;
 }
 
 /* Mekânlar: gömülü Türkiye haritası, mekân seçici, düzenleyici ve mekân özeti. */

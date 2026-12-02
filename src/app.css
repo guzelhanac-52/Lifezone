@@ -596,3 +596,7 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
 .cyc-leg .sw.real { background: #dc2626; } .cyc-leg .sw.pred { background: #fecaca; box-shadow: inset 0 0 0 1.5px #f87171; }
 .cyc-leg .sw.r5 { background: #ea580c; } .cyc-leg .sw.r4 { background: #fb923c; } .cyc-leg .sw.r3 { background: #fed7aa; }
 .cyc-leg .ovu { color: #be123c; font-size: 10px; }
+/* Arşiv bölüm grupları (v0.34) */
+.secgroup + .secgroup { margin-top: 8px; }
+.seclbl { font-size: 11.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 4px 2px; }
+.secgroup .chips.sections { flex-wrap: wrap; overflow: visible; }
