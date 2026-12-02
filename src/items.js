@@ -235,7 +235,8 @@ function SeasonGrid({ it, type }) {
   const wt = usageTypesFor(it.typeId).find(([ut]) => ut.episodes);
   const open = (s, e) => {
     const a = pr.seen.get(s + ':' + e);
-    if (a) Nav.push(ActivityDetail, { id: a.id });
+    if (a && Q.isPast(a)) Nav.push(PastSeriesEditor, { itemId: it.id, id: a.id });
+    else if (a) Nav.push(ActivityDetail, { id: a.id });
     else if (wt) Nav.push(ActivityEditor, { typeId: wt[0].id, initValues: { ...nextEpValues(wt[0], { series: it.id }, null), season: s || undefined, episode: e, count: 1 } });
   };
   const plats = Object.entries(pr.plat).sort((a, b) => b[1] - a[1]);
@@ -246,6 +247,11 @@ function SeasonGrid({ it, type }) {
       <${Tile} k="Bitti" v=${pr.pct === null ? '–' : '%' + pr.pct} cls=${pr.pct === 100 ? 'income' : ''} />
     </div>
     ${wt && pr.next && it.status !== 'done' && html`<button class="btn primary block" id="ep-next" style=${{ marginTop: '10px' }} onClick=${() => Nav.push(ActivityEditor, { typeId: wt[0].id, initValues: nextEpValues(wt[0], { series: it.id }, null) })}>▶ ${epLabel(pr.next.s, pr.next.e)} izledim</button>`}
+    ${wt && (() => { const past = Q.seriesPast(it.id); return html`<div class="section-h">Geçmişte izlediklerim</div>
+      ${past.length > 0 && html`<div class="group" id="past-list">${past.map((a) => html`<button class="row tap" onClick=${() => Nav.push(PastSeriesEditor, { itemId: it.id, id: a.id })}>
+        <span class="badge sm" style=${{ '--c': '#7c3aed' }}>🕰️</span><div class="main"><div class="title">${pastLabel(a, it)}</div><div class="sub">${[approxLabel(a.approx), a.values.platform, a.values.rating > 0 ? a.values.rating + '/10' : null].filter(Boolean).join(' · ')}</div></div></button>`)}</div>`}
+      <button class="btn block" id="past-add" style=${{ marginTop: '8px' }} onClick=${() => Nav.push(PastSeriesEditor, { itemId: it.id })}>🕰️ Geçmişte izlediklerimi ekle</button>
+      <p class="note">Hangi gün, nereden izlediğini hatırlamadığın bölümler için. Akışa, takvime ve haritaya düşmez.</p>`; })()}
     ${pr.seasons.map((x) => {
       const n = Math.max(x.total, ...[...pr.seen.keys()].filter((k) => +k.split(':')[0] === x.n).map((k) => +k.split(':')[1]), 0);
       return html`<div class="section-h"><span>${pr.flat ? 'Bölümler' : x.n + '. sezon'}</span><span class="right muted num">${x.total ? `${x.watched}/${x.total} · %${x.pct}` : x.watched ? x.watched + ' bölüm' : ''}</span></div>
@@ -253,13 +259,95 @@ function SeasonGrid({ it, type }) {
         <div class="eps" role="list">${Array.from({ length: n }, (_, i) => {
           const a = pr.seen.get(x.n + ':' + (i + 1)), pf = a && a.values && a.values.platform;
           return html`<button role="listitem" class=${'ep' + (a ? ' on' : '')} style=${pf ? { '--c': PLAT_COLORS[pf] || type.color } : { '--c': type.color }}
-            title=${epLabel(x.n, i + 1) + (a ? ' · ' + F.shortDate(a.start) + (pf ? ' · ' + pf : '') : ' · izlenmedi')} aria-label=${epLabel(x.n, i + 1) + (a ? ', izlendi' : ', izlenmedi')} onClick=${() => open(x.n, i + 1)}>${i + 1}</button>`;
+            title=${epLabel(x.n, i + 1) + (a ? ' · ' + whenText(a) + (pf ? ' · ' + pf : '') : ' · izlenmedi')} aria-label=${epLabel(x.n, i + 1) + (a ? ', izlendi' : ', izlenmedi')} onClick=${() => open(x.n, i + 1)}>${i + 1}</button>`;
         })}${!x.total && html`<button class="ep add" aria-label="Sonraki bölüm" onClick=${() => open(x.n, n + 1)}>+</button>`}</div>`;
     })}
     ${!pr.seasons.length && html`<p class="note">Dizinin sezonlarını “Düzenle”den ekle.</p>`}
     ${plats.length > 0 && html`<div class="section-h">Hangi platformdan izledim?</div>
       <${HBars} rows=${plats.map(([name, value]) => ({ name, value }))} fmt=${(v) => v + ' bölüm'} />`}
     <p class="note">Dolu kutular izlenen bölümler; rengi izlediğin platform. Boş kutuya dokununca o bölümü kaydedersin.</p>`;
+}
+
+/** v0.43: geçmiş kaydın kapsadığı bölümler: "Tüm dizi", "1. sezon", "1. sezon 1. bölüm – 3. sezon 5. bölüm". */
+function pastLabel(a, it) {
+  const r = (a.values && a.values.range) || [], [s1, e1, s2, e2] = r;
+  if (a.values.pastMode === 'all') return 'Tüm dizi';
+  if (a.values.pastMode === 'season') return s1 + '. sezon';
+  return isFlat(it) ? `${e2}. bölüme kadar` : `${s2}. sezon ${e2}. bölüme kadar`;
+}
+
+/** v0.43: Geçmişte izlenen bölümler (tarih/yer hatırlanmıyor): hepsi, bir sezon ya da bir bölüme kadar; belirsiz tarih, platform, 10 üzerinden genel dizi puanı. */
+function PastSeriesEditor({ itemId, id }) {
+  useStore();
+  const it = Store.get('items', itemId), existing = Store.get('activities', id);
+  const flat = isFlat(it), seasons = flat ? [] : (it && it.seasons) || [];
+  const ev = (existing && existing.values) || {};
+  const [mode, setMode] = useState(ev.pastMode || 'all');
+  const [sn, setSn] = useState(ev.range ? (ev.pastMode === 'season' ? ev.range[0] : ev.range[2]) : 1);
+  const [ep, setEp] = useState(ev.range && ev.pastMode === 'upto' ? ev.range[3] : 1);
+  const [w, setW] = useState(() => (existing ? whenOf(existing) : { ...whenOf(null), p: 'unknown', y: null }));
+  const [plat, setPlat] = useState(ev.platform || (it && it.values && it.values.platform) || '');
+  const [rate, setRate] = useState(ev.rating || null);
+  const [err, setErr] = useState('');
+  if (!it) return html`<${Sheet} title="Geçmiş"><${Empty} title="Dizi bulunamadı" /><//>`;
+  const total = flat ? (it.values || {}).episodes || 0 : 0;
+  const epsIn = (n) => (flat ? total : seasons[n - 1] || 0);
+  const modes = flat ? [['all', 'Hepsini izledim'], ['upto', 'Şuraya kadar']] : [['all', 'Hepsini izledim'], ['season', 'Bir sezon'], ['upto', 'Şuraya kadar']];
+  const numSel = (idv, val, n, lab, on) => html`<select class="in" id=${idv} value=${String(val)} onChange=${(e) => on(Number(e.target.value))}>${Array.from({ length: n }, (_, i) => html`<option value=${String(i + 1)}>${lab(i + 1)}</option>`)}</select>`;
+  function range() {
+    if (mode === 'all') {
+      if (flat) return total > 0 ? [0, 1, 0, total] : null;
+      if (!seasons.length || seasons.some((n) => !(n > 0))) return null;
+      return [1, 1, seasons.length, seasons[seasons.length - 1]];
+    }
+    if (mode === 'season') return epsIn(sn) > 0 ? [sn, 1, sn, epsIn(sn)] : null;
+    return flat ? [0, 1, 0, ep] : [1, 1, sn, ep];
+  }
+  function save() {
+    const r = range();
+    if (!r) { setErr(flat ? 'Önce dizinin toplam bölüm sayısını gir (Düzenle)' : 'Önce sezonların bölüm sayılarını gir (Düzenle)'); return; }
+    const wr = whenToRec(w);
+    if (wr.err) { setErr(wr.err); return; }
+    const values = { series: it.id, past: true, pastMode: mode, range: r };
+    if (plat) values.platform = plat;
+    if (rate > 0) values.rating = rate;
+    Store.save('activities', { ...(existing || {}), id: existing ? existing.id : undefined, typeId: 'series_watch', title: '', start: wr.start, end: null, approx: wr.approx, values, placeId: null, note: existing ? existing.note || '' : '', cost: null, createdAt: existing ? existing.createdAt || Date.now() : Date.now() });
+    pastStatus(it, wr.start);
+    toast(existing ? 'Kaydedildi' : 'Eklendi');
+    Nav.pop();
+  }
+  const del = () => askConfirm('Bu geçmiş kayıt silinsin mi?', 'Sil', () => { Nav.pop(); Store.remove('activities', existing.id); pastStatus(it, null); toast('Silindi'); });
+  const r = range(), n = r ? epKeys({ values: { range: r } }, it).length : 0;
+  return html`<${Sheet} title="Geçmişte izlediklerim" left=${html`<${Back} />`} right=${html`<button class="linkbtn" id="past-save" onClick=${save}>Kaydet</button>`}>
+    <div class="hero"><${Badge} emoji="🕰️" color="#7c3aed" size="lg" /><div><h2>${it.title}</h2><div class="muted">Tarihini ve yerini hatırlamadığın bölümler</div></div></div>
+    <div class="section-h">Ne izledim?</div>
+    <div class="vwhen" id="past-mode"><${Seg} value=${mode} options=${modes} onChange=${(m) => { setMode(m); setErr(''); }} /></div>
+    <div class="group" style=${{ marginTop: '8px' }}>
+      ${mode !== 'all' && !flat && seasons.length > 0 && html`<div class="field"><label for="past-season">${mode === 'season' ? 'Sezon' : 'Hangi sezona kadar'}</label><div class="ctl">${numSel('past-season', sn, seasons.length, (i) => i + '. sezon', (v) => { setSn(v); setEp(Math.max(1, epsIn(v))); })}</div></div>`}
+      ${mode === 'upto' && html`<div class="field"><label for="past-ep">Hangi bölüme kadar</label><div class="ctl">${epsIn(sn) > 0 ? numSel('past-ep', Math.min(ep, epsIn(sn)), epsIn(sn), (i) => i + '. bölüm', setEp) : html`<${NumInput} id="past-ep" value=${ep} onChange=${(v) => setEp(v > 0 ? Math.round(v) : 1)} />`}</div></div>`}
+      <div class="field small muted" id="past-sum">${r ? `${n} bölüm izlendi sayılır${mode === 'upto' ? ' (baştan bu bölüm dahil)' : ''}.` : flat ? 'Dizinin toplam bölüm sayısı girilmemiş; Düzenle’den gir ya da “Şuraya kadar” seç.' : 'Sezonların bölüm sayıları eksik; dizinin sayfasında Düzenle’den gir.'}</div>
+    </div>
+    <div class="section-h">Ne zaman?</div>
+    <${WhenInput} w=${w} onChange=${setW} kinds=${APPROX_KINDS.filter((k) => k[0] !== 'day')} unknownText="Tarih yok. Yalnız dizinin toplamlarında sayılır." noteText="Akışa ve takvime düşmez. Yıl ya da ay seçersen o yılın dizi istatistiğinde sayılır." />
+    <div class="section-h">Ayrıntılar (isteğe bağlı)</div>
+    <div class="group">
+      <div class="field"><label for="past-plat">Platform</label><div class="ctl"><select class="in" id="past-plat" value=${plat} onChange=${(e) => setPlat(e.target.value)}><option value="">Seçilmedi</option>${SERIES_PLATFORMS.map((o) => html`<option value=${o}>${o}</option>`)}</select></div></div>
+      <div class="field" style=${{ display: 'block' }}><div style=${{ display: 'flex', justifyContent: 'space-between' }}><span class="lbl">Genel dizi puanım</span><b class="num" id="past-rate-val">${rate ? rate + '/10' : ''}</b></div>
+        <div id="past-rate" style=${{ marginTop: '4px' }}><${Stars} value=${rate} max=${10} onChange=${setRate} /></div></div>
+    </div>
+    <p class="note">Genel puan, ortalama dizi puanına bir puan olarak girer.</p>
+    ${err && html`<p class="note expense" id="past-err">${err}</p>`}
+    <button class="btn primary block" style=${{ marginTop: '12px' }} onClick=${save}>Kaydet</button>
+    ${existing && html`<button class="btn block expense" id="past-del" style=${{ marginTop: '8px' }} onClick=${del}>Sil</button>`}
+  <//>`;
+}
+/** Geçmiş kayıttan sonra dizinin durumu: hepsi izlendiyse Bitti, değilse (izlenen varsa) İzliyorum. */
+function pastStatus(it0, when) {
+  const it = Store.get('items', it0.id); if (!it) return;
+  const pr = Q.series(it);
+  if (pr.pct === 100 && it.status !== 'done') Store.save('items', { ...it, status: 'done', finishedAt: when || Date.now() });
+  else if (pr.pct !== 100 && pr.watched > 0 && it.status !== 'active') Store.save('items', { ...it, status: 'active', finishedAt: null });
+  else if (!pr.watched && it.status === 'done') Store.save('items', { ...it, status: 'queue', finishedAt: null }); // geçmiş kayıt silinince
 }
 
 /** Bu arşiv türünü seçebilen aktivite türleri (ör. Kitap → Kitap okuma). */
@@ -315,7 +403,7 @@ function ItemDetail({ id }) {
       <${Tile} k="Son" v=${done.length ? F.shortDate(done[0].start) : '–'} />
     </div>`}
     ${(() => { // İzleyiş/kullanım puanları: son puan ve birden çoksa ortalama.
-      const rs = []; let mx = 5; for (const a of done) { const at = Store.get('types', a.typeId); const rf = ((at && at.fields) || []).find((f) => f.kind === 'rating'); const r = rf && a.values && a.values[rf.id]; if (r > 0) { rs.push(r); if (rf.max > 5) mx = rf.max; } }
+      const rs = []; let mx = 5; for (const a of [...done, ...(t && t.episodic ? Q.seriesPast(it.id) : [])]) { const at = Store.get('types', a.typeId); const rf = ((at && at.fields) || []).find((f) => f.kind === 'rating'); const r = rf && a.values && a.values[rf.id]; if (r > 0) { rs.push(r); if (rf.max > 5) mx = rf.max; } }
       if (!rs.length || (t && t.single)) return null; // v0.38.2: krampon sayfasında maç puanı yok (Arşiv › Futbol'da)
       const avg = rs.reduce((x, y) => x + y, 0) / rs.length;
       // v0.42: dizinin puanı, bölümlere verdiğim puanların ortalaması (10 üzerinden).

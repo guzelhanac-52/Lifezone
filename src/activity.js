@@ -68,7 +68,7 @@ function nextEpValues(type, values, exceptId) {
 /** v0.42: Bölüm puanının üstünde: bu dizinin bölümlerine verdiğim puanların ortalaması (10 üzerinden). */
 function SeriesAvgRow({ it, f, exceptId }) {
   if (!it) return null;
-  const rs = Q.itemUses(it.id).filter((a) => a.id !== exceptId && !Q.planned(a) && a.values && a.values[f.id] > 0).map((a) => a.values[f.id]);
+  const rs = [...Q.itemUses(it.id), ...Q.seriesPast(it.id)].filter((a) => a.id !== exceptId && !Q.planned(a) && a.values && a.values[f.id] > 0).map((a) => a.values[f.id]); // v0.43: geçmişe verilen genel puan da
   return html`<div class="field" id="series-avg"><span class="lbl">Ortalama dizi puanım</span><div class="ctl">${rs.length ? html`<b class="num">${F.num(Math.round((rs.reduce((x, y) => x + y, 0) / rs.length) * 10) / 10)}/${f.max || 5}</b> <span class="muted small">(${rs.length} puan)</span>` : html`<span class="muted small">Henüz puan yok</span>`}</div></div>`;
 }
 
@@ -113,7 +113,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     }
     // Arşivden seçilen alanlar (fırça, başlık, okunan kitap) son kayıttan gelir; öğe bittiyse gelmez.
     if (type) for (const f of type.fields || []) if (f.kind === 'item' && !base.values[f.id]) {
-      const last = Store.list('activities').filter((a) => a.typeId === typeId && a.values && a.values[f.id]).sort((a, b) => b.start - a.start)[0];
+      const last = Store.list('activities').filter((a) => a.typeId === typeId && !a.approx && a.values && a.values[f.id]).sort((a, b) => b.start - a.start)[0];
       const it = last && Store.get('items', last.values[f.id]);
       if (it && it.status !== 'done') base.values[f.id] = it.id;
       // Kitap (v0.41): son okunan bittiyse ya da hiç okuma yoksa, "Okuyorum" durumundaki en son kitap gelir.

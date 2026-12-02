@@ -878,8 +878,10 @@ function SeriesLibrary() {
 }
 
 /** Ay ve yıl içinde izlenen bölüm, biten dizi, platformlar, aylık bölüm grafiği. */
-function SeriesExtra({ all, y0, y1, ms, me, yr }) {
+function SeriesExtra({ all: dated, y0, y1, ms, me, yr }) {
   const list = Store.list('items').filter((i) => i.typeId === 'i_series');
+  // v0.43: geçmişte izlenenler yılı/ayı biliniyorsa o yılın istatistiğinde sayılır (dönem ve bilinmiyor yalnız toplamda).
+  const all = [...dated, ...Store.list('activities').filter((a) => Q.isPast(a) && a.approx && (a.approx.p === 'year' || a.approx.p === 'month'))];
   const epsOf = (a) => { const it = Store.get('items', a.values && a.values.series); return it ? epKeys(a, it).length : 0; };
   const epsIn = (s, e) => all.filter((a) => a.start >= s && a.start < e).reduce((t, a) => t + epsOf(a), 0);
   const doneIn = (s, e) => list.filter((b) => b.status === 'done' && b.finishedAt >= s && b.finishedAt < e);

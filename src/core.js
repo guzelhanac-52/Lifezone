@@ -162,6 +162,16 @@ const isFlat = (it) => !!(it && it.values && it.values.numbering === FLAT);
 /** Bir kaydın kapsadığı bölümler: "sezon:bölüm" (sıralıda sezon 0). */
 function epKeys(a, it) {
   const v = a.values || {}, e = v.episode;
+  // v0.43: geçmişte izlenenler tek kayıtta aralık olarak: range [s1, e1, s2, e2] (sıralıda sezon 0).
+  if (Array.isArray(v.range) && v.range.length === 4) {
+    const [s1, e1, s2, e2] = v.range, out = [];
+    if (isFlat(it)) { for (let x = e1; x <= e2 && out.length < 5000; x++) out.push('0:' + x); return out; }
+    for (let sn = s1; sn <= s2; sn++) {
+      const last = sn === s2 ? e2 : ((it.seasons || [])[sn - 1] || 0);
+      for (let x = sn === s1 ? e1 : 1; x <= last && out.length < 5000; x++) out.push(sn + ':' + x);
+    }
+    return out;
+  }
   if (typeof e !== 'number') return [];
   const s = isFlat(it) ? 0 : (typeof v.season === 'number' ? v.season : 1), n = Math.max(1, Math.min(50, typeof v.count === 'number' ? Math.round(v.count) : 1));
   return Array.from({ length: n }, (_, i) => s + ':' + (e + i));
@@ -326,7 +336,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.42.1';
+const APP_VERSION = 'v0.43';
 const SEED_VERSION = 50;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -976,8 +986,11 @@ const Q = {
   /** Akış/takvim/zaman çizelgesi için: tarihi belli ve akışta gizli olmayan kayıtlar. */
   feedActivities: () => Q.activities().filter((a) => !Q.hiddenIn(a, 'feed')),
   /** Harita için: tarihi belirsizler dahil, haritada gizli olanlar hariç. */
-  mapActivities: () => Q.allActivities().filter((a) => !Q.hiddenIn(a, 'map')),
-  approxActivities: () => Store.list('activities').filter((a) => a.approx).sort((a, b) => b.start - a.start),
+  mapActivities: () => Q.allActivities().filter((a) => !Q.hiddenIn(a, 'map') && !Q.isPast(a)),
+  approxActivities: () => Store.list('activities').filter((a) => a.approx && !Q.isPast(a)).sort((a, b) => b.start - a.start),
+  /** v0.43: geçmişte izlenen dizi kaydı (tarihi belirsiz, yer yok; akış/takvim/haritaya düşmez). */
+  isPast: (a) => !!(a && a.values && a.values.past),
+  seriesPast: (itemId) => Store.list('activities').filter((a) => a.approx && a.values && a.values.past && a.values.series === itemId).sort((a, b) => b.start - a.start),
   places: () => Store.list('places').sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0)),
   /** Öğe ne zamandan beri kullanılıyor: başlama, yoksa satın alma, yoksa ekleme tarihi. */
   itemSince: (it) => (it && (it.startedAt || (it.buy && it.buy.date) || it.gotAt || it.createdAt)) || null,
@@ -999,7 +1012,7 @@ const Q = {
     const flat = isFlat(it);
     const seasons = flat ? [typeof (it.values || {}).episodes === 'number' ? it.values.episodes : 0] : (it.seasons || []).map((n) => n || 0);
     const seen = new Map(), plat = {};
-    const uses = Q.itemUses(it.id).filter((a) => a.id !== exceptId && !Q.planned(a) && Store.get('types', a.typeId)?.episodes);
+    const uses = [...Q.itemUses(it.id), ...Q.seriesPast(it.id)].filter((a) => a.id !== exceptId && !Q.planned(a) && Store.get('types', a.typeId)?.episodes);
     if (extra) uses.push(extra);
     for (const a of uses) {
       const ks = epKeys(a, it);

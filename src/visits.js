@@ -83,11 +83,11 @@ function whenToRec(w) {
   return { start: approxStart(approx), approx };
 }
 
-function WhenInput({ w, onChange }) {
+function WhenInput({ w, onChange, kinds = APPROX_KINDS, unknownText, noteText }) {
   const up = (p) => onChange({ ...w, ...p });
   const yearIn = (k, id, ph) => html`<${NumInput} id=${id} value=${w[k]} placeholder=${ph || String(thisYear())} onChange=${(v) => up({ [k]: v === null ? null : Math.round(v) })} />`;
   return html`
-    <div class="vwhen"><${Seg} value=${w.p} options=${APPROX_KINDS} onChange=${(p) => up({ p })} /></div>
+    <div class="vwhen"><${Seg} value=${w.p} options=${kinds} onChange=${(p) => up({ p })} /></div>
     <div class="group" style=${{ marginTop: '8px' }}>
       ${w.p === 'day' && html`
         <div class="field"><label for="v-day">Tarih</label><div class="ctl"><input class="in" type="date" id="v-day" max=${dayKey(new Date())} value=${w.day} onChange=${(e) => up({ day: e.target.value })} /></div></div>
@@ -100,9 +100,9 @@ function WhenInput({ w, onChange }) {
         <div class="field"><label for="v-era">Dönem</label><div class="ctl"><input class="in" id="v-era" placeholder="ör. Lise yılları" value=${w.label} onInput=${(e) => up({ label: e.target.value })} /></div></div>
         <div class="field stack"><div class="chips vchips">${ERAS.map((x) => html`<button type="button" class=${'chip' + (w.label === x ? ' on' : '')} onClick=${() => up({ label: w.label === x ? '' : x })}>${x}</button>`)}</div></div>
         <div class="field"><label for="v-y1">Yaklaşık yıl</label><div class="ctl" style=${{ display: 'flex', gap: '6px', alignItems: 'center', justifyContent: 'flex-end' }}>${yearIn('y', 'v-y1', 'başı')}<span class="muted">–</span>${yearIn('y2', 'v-y2', 'sonu')}</div></div>`}
-      ${w.p === 'unknown' && html`<div class="field muted small">Tarih yok. Haritada ve mekân özetinde görünür, takvime düşmez.</div>`}
+      ${w.p === 'unknown' && html`<div class="field muted small">${unknownText || 'Tarih yok. Haritada ve mekân özetinde görünür, takvime düşmez.'}</div>`}
     </div>
-    ${w.p !== 'day' && w.p !== 'unknown' && html`<p class="note">Tarihi belirsiz ziyaret takvime ve gün çizelgesine düşmez; haritada (Yerler, Şehirler, Dünya) ve mekân özetinde görünür.</p>`}`;
+    ${w.p !== 'day' && w.p !== 'unknown' && html`<p class="note">${noteText || html`Tarihi belirsiz ziyaret takvime ve gün çizelgesine düşmez; haritada (Yerler, Şehirler, Dünya) ve mekân özetinde görünür.`}</p>`}`;
 }
 
 /** Hızlı geçmiş ziyaret ekleme: yer + ne zaman + (isteğe bağlı) not. "Kaydet ve yenisi" tarihi korur, yeri boşaltır. */
