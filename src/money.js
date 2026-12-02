@@ -13,7 +13,7 @@ const DEFAULT_CATS = {
     ['Ev', '🏠', ['Ev Eşyası', 'Tadilat', 'Usta İşçilik']],
     ['Seyahat', '✈️', ['Uçak Bileti', 'Otobüs Bileti', 'Tren Bileti', 'Taksi Ücreti', 'Ankara Kart Dolum']],
     // Hazır aktivite türlerinin ihtiyaç duyduğu ek ana kategoriler (silinebilir).
-    ['Spor', '⚽', []],
+    ['Spor', '⚽', ['Halı Saha Ücreti']],
     ['Kişisel Bakım', '💈', ['Sakal Tıraşı']],
     ['Sağlık', '🏥', []],
     ['Eğitim', '🎓', ['Kitap']],
@@ -41,7 +41,7 @@ const DEFAULT_ACCOUNTS = [
 ];
 // Hazır türlerin varsayılan kategorisi.
 const TYPE_CAT = {
-  haircut: ['Kişisel Bakım'], football: ['Spor'], gym: ['Spor'], film: ['Eğlence', 'Sinema Bileti'], theatre: ['Eğlence', 'Tiyatro Bileti'],
+  haircut: ['Kişisel Bakım'], football: ['Spor', 'Halı Saha Ücreti'], gym: ['Spor'], film: ['Eğlence', 'Sinema Bileti'], theatre: ['Eğlence', 'Tiyatro Bileti'],
   concert: ['Eğlence', 'Konser Bileti'], match: ['Eğlence'], travel: ['Seyahat'], hospital: ['Sağlık'], education: ['Eğitim'], exam: ['Eğitim'], shopping: ['Diğer'],
   food: ['Yeme-İçme'], coffee: ['Yeme-İçme', 'İçecekler'], i_book: ['Eğitim', 'Kitap'], i_magazine: ['Eğlence', 'Dergi'], i_newspaper: ['Eğlence', 'Gazete'],
   i_ps5: ['Kitap ve Oyun', 'PS5 Oyunu'], i_pc: ['Kitap ve Oyun', 'PC Oyunu'], i_series: ['Eğlence'], i_clothes: ['Giyim'],

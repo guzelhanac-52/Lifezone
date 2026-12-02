@@ -109,6 +109,11 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
       const last = Store.list('activities').filter((a) => a.typeId === typeId && a.values && a.values[f.id]).sort((a, b) => b.start - a.start)[0];
       const it = last && Store.get('items', last.values[f.id]);
       if (it && it.status !== 'done') base.values[f.id] = it.id;
+      // Hiç kayıt yoksa: tek kullanılan şeyin (krampon) kullanımdaki olanı gelir.
+      if (!base.values[f.id] && !src) {
+        const act = Store.list('items').filter((i) => (f.itemTypes || []).includes(i.typeId) && i.status === 'active' && Store.get('types', i.typeId)?.single);
+        if (act.length === 1) base.values[f.id] = act[0].id;
+      }
     }
     if (type && type.episodes && base.values[type.episodes[0]] && (typeof base.values.episode !== 'number' || src)) base.values = nextEpValues(type, base.values);
     // Hep aynı yerde, aynı ücretle yapılanlar (halısaha): yer ve ücret son kayıttan gelir.
@@ -154,6 +159,11 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     if (type.catBy && fid === type.catBy[0] && x.cost && !x.cost.income) n.cost = { ...x.cost, catId: M.byPath(false, type.catBy[1][v] || type.catBy[2]) || x.cost.catId };
     // Film: sinemada ücret "Sinema Bileti", evde/platformda "Eğlence".
     if (type.ticketIf && fid === type.ticketIf[0] && x.cost && !x.cost.income) n.cost = { ...x.cost, catId: v === type.ticketIf[1] ? M.typeCat(type) : M.byPath(false, ['Eğlence']) || x.cost.catId };
+    // Halısaha: iki skor da girilince sonuç kendiliğinden seçilir (değiştirilebilir).
+    if (type.scorePair && type.scorePair.includes(fid)) {
+      const us = n.values[type.scorePair[0]], them = n.values[type.scorePair[1]];
+      if (typeof us === 'number' && typeof them === 'number') n.values.result = us > them ? 'Galibiyet' : us < them ? 'Mağlubiyet' : 'Beraberlik';
+    }
     if (type.episodes && fid === type.episodes[0] && v) n.values = nextEpValues(type, n.values, existing && existing.id);
     // Art arda birkaç bölüm: süre bölüm sayısıyla orantılı büyür.
     if (type.episodes && fid === type.episodes[3] && x.hasEnd && x.end > x.start && v > 0) {
@@ -273,6 +283,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     ${shownFields.length > 0 && html`
       <div class="section-h">Bilgiler</div>
       <div class="group">${shownFields.map((f) => html`<${FieldInput} f=${f} typeId=${typeId} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
+    ${type.rateBy && place && place.id !== homeId() && shownFields.some((f) => f.id === type.rateBy) && html`<${PlaceRating} place=${place} field=${type.rateBy} exceptId=${existing && existing.id} />`}
     ${typeId === 'intimacy' && html`<div class="group" id="risk-row" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Gebelik riski</span><div class="ctl"><b id="risk-val">${Cycle.riskAt(s.start) || '–'}</b></div></div></div>
       <p class="note">${Cycle.has() ? '🌸 Eşinin adet takviminden kendiliğinden hesaplanır (Arşiv › Cinsel aktivite).' : html`Eşinin adet takvimi girilince kendiliğinden hesaplanır. <button class="linkbtn" id="risk-cycle" onClick=${() => Nav.push(CycleScreen)}>Adet takvimini aç</button>`}</p>`}
     ${type.transport && html`<${RouteSection} values=${s.values} route=${s.route}
@@ -327,6 +338,19 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   <//>`;
 }
 
+/** Mekânın ortalama puanı: o mekânda daha önce verilen puanlar (halısaha, berber, restoran). Ör. 4.5/5 ⭐ (2). */
+function placeRatingOf(placeId, exceptId) {
+  const rs = Store.list('activities').filter((a) => a.placeId === placeId && a.id !== exceptId && !Q.planned(a)).map((a) => {
+    const t = Store.get('types', a.typeId), r = t && t.rateBy && a.values && a.values[t.rateBy];
+    return r > 0 ? { r, at: a.start } : null;
+  }).filter(Boolean).sort((a, b) => b.at - a.at);
+  return rs.length ? { avg: Math.round((rs.reduce((x, y) => x + y.r, 0) / rs.length) * 10) / 10, n: rs.length, last: rs[0].r } : null;
+}
+function PlaceRating({ place, exceptId }) {
+  const pr = placeRatingOf(place.id, exceptId);
+  return html`<p class="note" id="place-rating">📍 ${place.name}: ${pr ? html`<b>${F.num(pr.avg)}/5 ⭐</b> (${pr.n})${pr.n > 1 ? ' · son puanın ' + pr.last : ''}. Yeni puanın ortalamaya eklenir.` : 'henüz puan yok; verdiğin puan bu mekânın ortalaması olur.'}</p>`;
+}
+
 /** Hazır listeli metin alanı: dokununca liste açılır, yazdıkça süzülür ("or" → Oral-B), listede olmayan da yazılabilir.
  *  Liste: alanın hazır önerileri + bu türde daha önce yazılanlar. */
 function suggestNorm(x) { return String(x || '').toLocaleLowerCase(TR).replace(/[^\p{L}\p{N}]/gu, ''); }
@@ -371,7 +395,7 @@ function FieldInput({ f, value, onChange, typeId }) {
     }
     case 'item': {
       const it = Store.get('items', value);
-      ctl = html`<button class="linkbtn" id=${id} onClick=${() => Nav.push(ItemPicker, { itemTypes: f.itemTypes || [], value, onPick: onChange })}>${it ? it.title || 'Adsız' : 'Arşivden seç'}</button>`; break;
+      ctl = html`<button class="linkbtn" id=${id} onClick=${() => Nav.push(ItemPicker, { itemTypes: f.itemTypes || [], value, onPick: onChange })}>${it ? itemLabel(it) : 'Arşivden seç'}</button>`; break;
     }
     default: ctl = html`<input class="in" id=${id} value=${value || ''} placeholder=${f.name} onInput=${(e) => onChange(e.target.value)} />`;
   }
@@ -397,7 +421,7 @@ function ActivityDetail({ id }) {
       const fi = ((t && t.fields) || []).find((f) => f.kind === 'item' && a.values && a.values[f.id]), it = fi && Store.get('items', a.values[fi.id]), it2 = it && Store.get('types', it.typeId);
       if (!it2 || !it2.useLabel || Q.planned(a)) return '';
       const uses = Q.itemUses(it.id).filter((x) => !Q.planned(x)), n = uses.length - uses.findIndex((x) => x.id === a.id);
-      return uses.length > 1 && n <= uses.length ? html` · <span class="tag">${n}. izleyiş</span>` : '';
+      return uses.length > 1 && n <= uses.length ? html` · <span class="tag">${n}. ${it2.useLabel === 'Maç' ? 'maç (bu kramponla)' : 'izleyiş'}</span>` : '';
     })()}</div></div></div>
     <div class="section-h">Zaman</div>
     ${a.approx ? html`<div class="group"><div class="field"><span class="lbl">Tarih</span><div class="ctl">${approxLabel(a.approx)}</div></div></div>` : html`<div class="group">

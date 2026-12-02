@@ -71,7 +71,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   const o1 = d.items.find((i) => i.id === 'oldc'), o2 = d.items.find((i) => i.id === 'oldc2');
   ok(o1.values.kind === 'Çim Saha' && o2.values.kind === 'Halı Saha', 'göç: eski değerler ' + o1.values.kind + ', ' + o2.values.kind);
   ok(catPath(d, o1.buy.catId) === 'Giyim › Ayakkabı' && o1.buy.amount === 900, 'göç: eski gider ' + catPath(d, o1.buy.catId));
-  ok(d.meta.find((m) => m.id === 'seed').v === 43, 'seed 43');
+  ok(d.meta.find((m) => m.id === 'seed').v >= 43, 'seed ≥ 43');
   ok(/v0\.38/.test(await page.textContent('body')), 'sürüm v0.38 görünür');
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); console.log(fail ? fail + ' FAIL' : 'ALL OK'); await b.close();
 })();

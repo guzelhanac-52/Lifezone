@@ -117,7 +117,7 @@ const itm = (o) => ({ mode: 'item', usesCost: true, usesDuration: false, usesPla
 // Ücret yalnız berberde; gider Kişisel Bakım, sakalda alt kategori Sakal Tıraşı.
 const HAIRCUT_COST = { costIf: ['where', 'Berberde'], catBy: ['what', { Sakal: ['Kişisel Bakım', 'Sakal Tıraşı'] }, ['Kişisel Bakım']] };
 const HAIRCUT = { name: 'Saç / sakal tıraşı', emoji: '💈', color: '#0d9488', usesDuration: true, durationInput: true, defaultDur: 20, quick: [5, 10, 15, 20, 30, 45, 60],
-  usesCost: true, usesPlace: true, placeBy: 'where', titleBy: 'what', titleSuffix: ' tıraşı', ...HAIRCUT_COST,
+  usesCost: true, usesPlace: true, placeBy: 'where', titleBy: 'what', titleSuffix: ' tıraşı', rateBy: 'happy', ...HAIRCUT_COST,
   fields: [fld('where', 'Nerede', 'choice', { options: ['Evde', 'Berberde'], seg: true }), fld('what', 'Ne yapıldı', 'choice', { options: ['Saç', 'Sakal', 'Saç + sakal'], seg: true }), fld('happy', 'Memnuniyet', 'rating')] };
 // Gazete: ad = başlık; tarih gazetenin günü; ücret ve satın alma yeri "Satın alma" bölümünde.
 const NEWSPAPER = { name: 'Gazete', emoji: '🗞️', color: '#475569', instant: true, defaultStatus: 'done', fields: [fld('pubDate', 'Tarih', 'date'), fld('genre', 'Tür', 'choice', opts('Günlük', 'Haftalık', 'Spor', 'Ekonomi', 'Diğer'))] };
@@ -125,7 +125,7 @@ const NEWSPAPER = { name: 'Gazete', emoji: '🗞️', color: '#475569', instant:
 // v0.38: marka hazır listeden (yazılan yeni marka hatırlanır), taban türü Halı Saha / Çim Saha / Salon, gider Giyim › Ayakkabı.
 const CLEAT_BRANDS = ['Nike', 'Adidas', 'Puma'];
 const CLEAT_SOLES = { 'Halısaha': 'Halı Saha', 'Çim': 'Çim Saha' };
-const CLEATS = { name: 'Krampon', emoji: '👟', color: '#15803d', single: true, category: 'Giyim', fields: [fld('brand', 'Marka', 'text', { suggest: CLEAT_BRANDS }), fld('model', 'Model', 'text'), fld('size', 'Numara', 'number'), fld('kind', 'Taban türü', 'choice', opts('Halı Saha', 'Çim Saha', 'Salon'))] };
+const CLEATS = { name: 'Krampon', emoji: '👟', color: '#15803d', single: true, useLabel: 'Maç', category: 'Giyim', fields: [fld('brand', 'Marka', 'text', { suggest: CLEAT_BRANDS }), fld('model', 'Model', 'text'), fld('size', 'Numara', 'number'), fld('kind', 'Taban türü', 'choice', opts('Halı Saha', 'Çim Saha', 'Salon'))] };
 // Şehir içi ulaşım: haritada nereden → nereye çizgi, rengi araca göre.
 const VEHICLES = [['Yaya', '🚶', '#64748b', '2 8'], ['Bisiklet', '🚲', '#16a34a', null], ['Araba', '🚗', '#2563eb', null], ['Taksi', '🚕', '#ca8a04', null],
   ['Otobüs', '🚌', '#ea580c', null], ['Metrobüs', '🚍', '#dc2626', null], ['Metro', '🚇', '#7c3aed', null], ['Tramvay', '🚊', '#db2777', null],
@@ -136,8 +136,11 @@ const TRANSPORT = { name: 'Ulaşım', emoji: '🚇', color: '#7c3aed', usesDurat
 // Kitap okuma: süreli; okunan sayfa kitabın sayfa sayısına göre % ilerleme verir, %100 olunca kitap "Bitti".
 const BOOK_READ = { name: 'Kitap okuma', emoji: '📖', color: '#d97706', usesDuration: true, durationInput: true, defaultDur: 30, quick: [15, 30, 45, 60, 90, 120], usesPlace: true, repeatLast: true, progress: ['book', 'pages'] };
 // Futbol: sonuç düğmeli; yer ve ücret son maçtan gelir.
-const FOOTBALL = { name: 'Futbol oynama', emoji: '⚽', color: '#16a34a', usesDuration: true, durationInput: true, defaultDur: 60, quick: [60, 90, 120], usesCost: true, usesPlace: true, repeatLast: true,
-  fields: [fld('result', 'Sonuç', 'choice', { options: ['Galibiyet', 'Beraberlik', 'Mağlubiyet'], seg: true }), fld('boots', 'Krampon', 'item', { itemTypes: ['i_cleats'] }), fld('score', 'Skor', 'text'), fld('goals', 'Attığım gol', 'number', { unit: 'gol' }), fld('perf', 'Performans', 'rating')] };
+// v0.38.1: skor iki ayrı kutu (bizim takım / rakip takım; ikisi girilince sonuç kendiliğinden seçilir), halısaha puanı (rateBy: mekânın ortalaması gösterilir).
+const FOOTBALL_SCORE = [fld('scoreUs', 'Skor · bizim takım', 'number', { unit: 'gol' }), fld('scoreThem', 'Skor · rakip takım', 'number', { unit: 'gol' })];
+const FOOTBALL_RATE = fld('placeRate', 'Halısaha puanı', 'rating');
+const FOOTBALL = { name: 'Futbol oynama', emoji: '⚽', color: '#16a34a', usesDuration: true, durationInput: true, defaultDur: 60, quick: [60, 90, 120], usesCost: true, usesPlace: true, repeatLast: true, rateBy: 'placeRate', scorePair: ['scoreUs', 'scoreThem'],
+  fields: [fld('result', 'Sonuç', 'choice', { options: ['Galibiyet', 'Beraberlik', 'Mağlubiyet'], seg: true }), fld('boots', 'Krampon', 'item', { itemTypes: ['i_cleats'] }), ...FOOTBALL_SCORE, fld('goals', 'Attığım gol', 'number', { unit: 'gol' }), fld('perf', 'Performans', 'rating'), FOOTBALL_RATE] };
 // Dizi: bölümler ya sezon/bölüm diye ya da 1'den sırayla numaralanır. Sezonların bölüm sayıları item.seasons dizisinde.
 const SERIES_PLATFORMS = ['TV', 'Netflix', 'Amazon Prime Video', 'Disney+', 'Exxen', 'HBO Max', 'Tabii', 'YouTube', 'IP TV', 'Diğer'];
 const FLAT = 'Sıralı bölüm';
@@ -222,7 +225,7 @@ const FOOD_APPS = ['Getir by Uber Eats', 'Trendyol Go by Uber Eats', 'Yemeksepet
 const FOOD_SRC = ['Ev yapımı', 'Dışarıdan alındı', 'Sipariş edildi'];
 const FOOD_COST = { homeSrc: ['source', 'Ev yapımı'], defaultVals: { source: 'Ev yapımı' },
   catBy: ['meal', { 'Kahvaltı': ['Yeme-İçme', 'Kahvaltı'], 'Öğle yemeği': ['Yeme-İçme', 'Öğle Yemeği'], 'Akşam yemeği': ['Yeme-İçme', 'Akşam Yemeği'], 'Ara öğün': ['Yeme-İçme', 'Atıştırmalıklar'] }, ['Yeme-İçme']] };
-const FOOD = { name: 'Yemek', emoji: '🍽️', color: '#b45309', usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60, 90], usesCost: true, usesPlace: true, atHome: true, category: 'Yemek', titleBy: 'meal', ...FOOD_COST,
+const FOOD = { name: 'Yemek', emoji: '🍽️', color: '#b45309', usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60, 90], usesCost: true, usesPlace: true, atHome: true, category: 'Yemek', titleBy: 'meal', rateBy: 'rating', ...FOOD_COST,
   fields: [fld('meal', 'Öğün', 'choice', { options: ['Kahvaltı', 'Öğle yemeği', 'Akşam yemeği', 'Ara öğün'], seg: true }), fld('source', 'Nasıl', 'choice', { options: FOOD_SRC, seg: true, atHomeOnly: true }),
     fld('from', 'Nereden', 'text', { suggest: FOOD_APPS, atHomeOnly: true, hideIf: ['source', 'Ev yapımı'] }), fld('rating', 'Puan', 'rating', { notHomeMade: true })] }; // v0.37.3: Ev yapımında puan yok
 // + ekranındaki sıra (Ahmet'in listesi). [tür, {ad, emoji, hazır değerler, süre}] — aynı tür birden çok düğme olabilir.
@@ -312,8 +315,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.38';
-const SEED_VERSION = 43;
+const APP_VERSION = 'v0.38.1';
+const SEED_VERSION = 44;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -760,6 +763,31 @@ const Store = {
         if (CLEAT_SOLES[k]) n = { ...n, values: { ...n.values, kind: CLEAT_SOLES[k] } };
         if (sh && it.buy && (!it.buy.catId || it.buy.catId === sp)) n = { ...n, buy: { ...it.buy, catId: sh, category: M.path(sh) } };
         if (n !== it) this.save('items', n);
+      }
+    }
+    if (v < 44 && v > 0) {
+      // Halısaha (v0.38.1): skor iki kutu (eski "5-3" yazıları ayrılır), halısaha puanı, mekân ortalaması; berber ve dışarıda yemekte de ortalama; gider Spor › Halı Saha Ücreti.
+      const fb = this.get('types', 'football');
+      if (fb) {
+        let fl = [...(fb.fields || [])];
+        const si = fl.findIndex((f) => f.id === 'score');
+        if (!fl.some((f) => f.id === 'scoreUs')) fl.splice(si >= 0 ? si : fl.length, si >= 0 ? 1 : 0, ...FOOTBALL_SCORE);
+        else fl = fl.filter((f) => f.id !== 'score');
+        if (!fl.some((f) => f.id === 'placeRate')) fl.push(FOOTBALL_RATE);
+        this.save('types', { ...fb, rateBy: 'placeRate', scorePair: ['scoreUs', 'scoreThem'], fields: fl });
+        for (const a of this.list('activities')) if (a.typeId === 'football' && a.values && a.values.score != null) {
+          const { score, ...rest } = a.values, m = String(score).match(/^\s*(\d+)\s*[-–:\/ ]\s*(\d+)\s*$/);
+          if (m) this.save('activities', { ...a, values: { ...rest, scoreUs: +m[1], scoreThem: +m[2] } });
+          else this.save('activities', { ...a, values: rest, note: ['Skor: ' + score, a.note].filter(Boolean).join(' · ') });
+        }
+      }
+      const ct = this.get('types', 'i_cleats'); if (ct && !ct.useLabel) this.save('types', { ...ct, useLabel: 'Maç' });
+      for (const [id, f] of [['haircut', 'happy'], ['food', 'rating']]) { const t = this.get('types', id); if (t && !t.rateBy) this.save('types', { ...t, rateBy: f }); }
+      const sp = M.byPath(false, ['Spor']), hid = catId(false, 'Spor', 'Halı Saha Ücreti');
+      if (sp) {
+        if (!this.get('cats', hid)) this.save('cats', { id: hid, name: 'Halı Saha Ücreti', income: false, parentId: sp, order: M.subs(sp).length });
+        for (const a of this.list('activities')) if (a.typeId === 'football' && a.cost && !a.cost.income && (!a.cost.catId || a.cost.catId === sp))
+          this.save('activities', { ...a, cost: { ...a.cost, catId: hid, category: M.path(hid) } });
       }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });

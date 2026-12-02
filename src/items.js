@@ -4,8 +4,23 @@ const ACQ = [['buy', 'Satın aldım'], ['gift', 'Hediye'], ['free', 'Ücretsiz']
 const statusesOf = (t) => (t && t.statuses) || ITEM_STATUS;
 const statusLabel = (k, t) => (statusesOf(t).find((x) => x[0] === k) || [null, ''])[1];
 
-function ItemRow({ it, onClick }) {
+/** Tek kullanılan şeylerde (krampon) ad + taban türü: "Nike Phantom Elite - Halı Saha". */
+function itemLabel(it) {
   const t = Store.get('types', it.typeId);
+  return (it.title || 'Adsız') + (t && t.single && it.values && it.values.kind ? ' - ' + it.values.kind : '');
+}
+const trDate = (d) => new Date(d).toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+
+function ItemRow({ it, onClick, picker }) {
+  const t = Store.get('types', it.typeId);
+  // Seçme ekranında krampon: "22.03.2025 tarihinden beri kullanımda".
+  if (picker && t && t.single) {
+    const since = Q.itemSince(it), uses = Q.itemUses(it.id).length;
+    const sub = [it.status === 'active' ? (since ? trDate(since) + ' tarihinden beri kullanımda' : 'Kullanımda') : it.status === 'done' ? (since ? trDate(since) + ' – ' : '') + (it.finishedAt ? trDate(it.finishedAt) + ' arası kullanıldı' : 'Artık kullanılmıyor') : statusLabel(it.status, t), uses ? uses + ' ' + ((t.useLabel) || 'kullanım').toLocaleLowerCase(TR) : null].filter(Boolean).join(' · ');
+    return html`<button class="row tap" onClick=${onClick}>
+      <${Badge} emoji=${t.emoji} color=${t.color} />
+      <div class="main"><div class="title">${itemLabel(it)}</div><div class="sub">${sub}</div></div></button>`;
+  }
   const uses = Q.itemUses(it.id).length;
   const rep = t && (t.replaceDays || t.single) && it.status === 'active';
   const pr = t && t.shelf ? Q.progress(it) : t && t.episodic ? Q.series(it) : null;
@@ -339,7 +354,7 @@ function ItemPicker({ itemTypes, value, onPick }) {
       <button class="btn primary block" onClick=${() => Nav.push(ItemEditor, { typeId: t.id, initialTitle: q, onSaved: (nid) => pick(nid) })}>+ Yeni ${t.name.toLocaleLowerCase(TR)}${q ? `: “${q}”` : ''}</button>`)}</div>
     ${value && html`<div style=${{ marginTop: '8px', textAlign: 'center' }}><button class="linkbtn" onClick=${() => pick(null)}>Seçimi kaldır</button></div>`}
     ${items.length > 0 ? html`<div class="section-h">Arşivim</div>
-      <div class="group">${items.map((it) => html`<div style=${{ position: 'relative' }}><${ItemRow} it=${it} onClick=${() => pick(it.id)} />${it.id === value && html`<span class="income" style=${{ position: 'absolute', right: '14px', top: '14px', fontWeight: 800 }}>✓</span>`}</div>`)}</div>`
+      <div class="group">${items.map((it) => html`<div style=${{ position: 'relative' }}><${ItemRow} it=${it} picker=${true} onClick=${() => pick(it.id)} />${it.id === value && html`<span class="income" style=${{ position: 'absolute', right: '14px', top: '14px', fontWeight: 800 }}>✓</span>`}</div>`)}</div>`
       : !q && html`<${Empty} title="Henüz yok">Yukarıdan yenisini ekle; bir kere ekleyince sonraki seferlerde listeden seçersin.<//>`}
   <//>`;
 }
