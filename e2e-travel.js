@@ -17,7 +17,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
     return route.abort(); });
   await page.goto('http://app.test/'); await page.waitForTimeout(900);
   const db = () => page.evaluate(() => JSON.parse(localStorage.getItem('lifezone.local.v1')));
-  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Seyahat")'); await page.waitForTimeout(200);
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Şehirlerarası seyahat")'); await page.waitForTimeout(200);
   const vis = async () => ['#f-company', '#f-km', '#tk-seat', '#tk-code', '#act-amount'].map(async (q) => await page.locator(q).count());
   const show = async () => (await Promise.all(await vis())).join('/');
   console.log('initial company/km/seat/code/cost', await show());
