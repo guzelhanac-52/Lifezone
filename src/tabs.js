@@ -41,7 +41,7 @@ function TlRow({ a, day, inPlace }) {
   const s = Q.signed(a);
   return html`<button class=${'tl-item' + (inPlace ? ' inplace' : '')} style=${{ '--c': t.color || '#475569' }} onClick=${() => Nav.push(ActivityDetail, { id: a.id })}>
     <span class="tl-time num">${tlTime(a.start, a.end, day)}</span>
-    <span class="tl-dot">${t.emoji || '⭐'}</span>
+    <span class="tl-dot">${Q.emoji(a, t)}</span>
     <span class="tl-card">
       <span class="tl-title"><b>${title}</b>${Q.planned(a) ? html` <span class="tag plan">Planlı</span>` : ''}${s !== null ? html`<span class=${'tl-cost num ' + (s < 0 ? 'expense' : 'income')}>${(s < 0 ? '−' : '+') + F.money(Math.abs(s))}</span>` : ''}</span>
       ${lines.map(([ic, txt]) => html`<span class="tl-line"><i>${ic}</i>${txt}</span>`)}
@@ -124,7 +124,7 @@ function StayEditor({ block }) {
     <p class="note">Örneğin evden kaçta çıktığını yaz. Bir sonraki mekâna kadar kalan süre yol olarak gösterilir (otomatik km + süre).</p>
     ${others.length > 0 && html`<div class="section-h">Burada yapılanlar</div>
       <div class="group">${others.map((a) => { const t = Store.get('types', a.typeId) || {}; return html`<button class="row tap" onClick=${() => Nav.push(ActivityDetail, { id: a.id })}>
-        <${Badge} emoji=${t.emoji || '⭐'} color=${t.color} size="sm" /><div class="main"><div class="title">${Q.title(a)}</div><div class="sub num">${F.time(a.start)}${a.end && a.end > a.start ? '–' + F.time(a.end) : ''}</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`; })}</div>`}
+        <${Badge} emoji=${Q.emoji(a, t)} color=${t.color} size="sm" /><div class="main"><div class="title">${Q.title(a)}</div><div class="sub num">${F.time(a.start)}${a.end && a.end > a.start ? '–' + F.time(a.end) : ''}</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`; })}</div>`}
     <div style=${{ marginTop: '20px' }}><button class="btn primary block" id="stay-save" onClick=${save}>Kaydet</button></div>
     <div style=${{ marginTop: '10px' }}><button class="btn block" id="stay-place" onClick=${() => Nav.push(PlaceSummary, { id: p.id })}>Mekân bilgileri</button></div>
     ${stay && html`<div style=${{ marginTop: '10px' }}><button class="btn block" onClick=${() => Nav.push(ActivityDetail, { id: stay.id })}>Ziyaret kaydını aç</button></div>`}
@@ -240,7 +240,7 @@ function DayGrid({ acts, day }) {
           const open = () => Nav.push(StayEditor, { block: b });
           return html`<div class=${'dg-b place' + (x.h < 46 ? ' short' : '')} style=${{ ...st, '--c': `hsl(${hashHue(p.name)} 52% 40%)` }} onClick=${open}>
             <div class="dg-t"><b>${placeEmoji(p) || '📍'} ${p.name}</b><span class="num">${range(x)}</span>${cost ? html`<span class="num"> · ${F.money(cost)}</span>` : ''}</div>
-            <div class="dg-acts">${rest.map((a) => { const t = Store.get('types', a.typeId) || {}; return html`<button class="dg-a" onClick=${(e) => { e.stopPropagation(); Nav.push(ActivityDetail, { id: a.id }); }}><span class="num">${F.time(a.start)}</span> ${t.emoji || '⭐'} ${Q.title(a)}</button>`; })}
+            <div class="dg-acts">${rest.map((a) => { const t = Store.get('types', a.typeId) || {}; return html`<button class="dg-a" onClick=${(e) => { e.stopPropagation(); Nav.push(ActivityDetail, { id: a.id }); }}><span class="num">${F.time(a.start)}</span> ${Q.emoji(a, t)} ${Q.title(a)}</button>`; })}
               ${note && html`<span class="dg-note">📝 ${note}</span>`}</div>
           </div>`;
         }
@@ -258,13 +258,13 @@ function DayGrid({ acts, day }) {
           const a = b.a, t = Store.get('types', a.typeId) || {};
           return html`<div class=${'dg-b place noplace' + (x.h < 46 ? ' short' : '')} style=${{ ...st, '--c': '#6b7280' }} onClick=${() => Nav.push(ActivityDetail, { id: a.id })}>
             <div class="dg-t"><b>${NOPLACE.emoji} ${NOPLACE.name}</b><span class="num">${range(x)}</span>${Q.planned(a) ? html` <span class="tag plan">Planlı</span>` : ''}</div>
-            <div class="dg-acts"><button class="dg-a" onClick=${(e) => { e.stopPropagation(); Nav.push(ActivityDetail, { id: a.id }); }}><span class="num">${F.time(a.start)}</span> ${t.emoji || '⭐'} ${Q.title(a)}</button></div>
+            <div class="dg-acts"><button class="dg-a" onClick=${(e) => { e.stopPropagation(); Nav.push(ActivityDetail, { id: a.id }); }}><span class="num">${F.time(a.start)}</span> ${Q.emoji(a, t)} ${Q.title(a)}</button></div>
           </div>`;
         }
         const a = b.a, { t, title, lines } = timelineInfo(a);
         const sub = lines.find(([ic]) => ic !== '⏱️');
         return html`<button class=${'dg-b ' + b.kind + (x.h < 46 ? ' short' : '')} style=${{ ...st, '--c': t.color || '#475569' }} onClick=${() => Nav.push(ActivityDetail, { id: a.id })}>
-          <div class="dg-t"><b>${t.emoji || '⭐'} ${title}</b><span class="num">${range(x)}</span>${Q.planned(a) ? html` <span class="tag plan">Planlı</span>` : ''}</div>
+          <div class="dg-t"><b>${Q.emoji(a, t)} ${title}</b><span class="num">${range(x)}</span>${Q.planned(a) ? html` <span class="tag plan">Planlı</span>` : ''}</div>
           ${sub && html`<div class="dg-acts"><span class="dg-note">${sub[0]} ${sub[1]}</span></div>`}
         </button>`;
       })}

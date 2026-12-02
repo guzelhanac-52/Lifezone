@@ -323,7 +323,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
 
     ${shownFields.length > 0 && html`
       <div class="section-h">Bilgiler</div>
-      <div class="group">${shownFields.map((f) => html`${type.episodes && f.kind === 'rating' && html`<${SeriesAvgRow} it=${epItem} f=${f} exceptId=${existing && existing.id} />`}<${FieldInput} f=${epField(f)} typeId=${typeId} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
+      <div class="group">${shownFields.filter((f) => !shownFields.some((g) => g.pair === f.id)).map((f) => f.pair ? html`<${PairInput} f=${f} g=${shownFields.find((x) => x.id === f.pair)} values=${s.values} setVal=${setVal} typeId=${typeId} />` : html`${type.episodes && f.kind === 'rating' && html`<${SeriesAvgRow} it=${epItem} f=${f} exceptId=${existing && existing.id} />`}<${FieldInput} f=${epField(f)} typeId=${typeId} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
     ${typeId === 'intimacy' && html`<div class="group" id="risk-row" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Gebelik riski</span><div class="ctl"><b id="risk-val">${Cycle.riskAt(s.start) || '–'}</b></div></div></div>
       <p class="note">${Cycle.has() ? '🌸 Eşinin adet takviminden kendiliğinden hesaplanır (Arşiv › Cinsel aktivite).' : html`Eşinin adet takvimi girilince kendiliğinden hesaplanır. <button class="linkbtn" id="risk-cycle" onClick=${() => Nav.push(CycleScreen)}>Adet takvimini aç</button>`}</p>`}
     ${type.transport && html`<${RouteSection} values=${s.values} route=${s.route}
@@ -427,6 +427,22 @@ function NamesInput({ f, value, onChange, typeId }) {
       <button type="button" class="btn small" id=${id + '-add'} onClick=${() => add(q)}>Ekle</button></div></div>
     ${open && sugg.length > 0 && html`<div class="sugg" id=${id + '-list'}>${sugg.map((o) => html`<button class="row tap" onPointerDown=${(e) => e.preventDefault()} onMouseDown=${(e) => e.preventDefault()} onClick=${() => add(o)}><span class="main">${o}</span></button>`)}</div>`}
     ${list.length > 0 && html`<div class="field names" id=${id + '-names'} style=${{ flexWrap: 'wrap', gap: '6px' }}>${list.map((n, i) => html`<span class="chip on" style=${{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>${n}<button type="button" aria-label=${n + ' sil'} style=${{ background: 'none', border: 0, color: 'inherit', fontSize: '15px', padding: 0 }} onClick=${() => del(i)}>×</button></span>`)}</div>`}`;
+}
+
+/** v0.46.1: iki alan yan yana tek satırda (spor müsabakasında Takımlar ve Skor). Metinde önceki takımlar öneride. */
+function PairInput({ f, g, values, setVal, typeId }) {
+  if (!g) return html`<${FieldInput} f=${f} typeId=${typeId} value=${values[f.id]} onChange=${(v) => setVal(f.id, v)} />`;
+  const one = (x) => {
+    if (x.kind === 'number') return html`<${NumInput} id=${'f-' + x.id} value=${values[x.id]} onChange=${(v) => setVal(x.id, v)} />`;
+    return html`<input class="in" id=${'f-' + x.id} list=${'dl-' + f.id} value=${values[x.id] || ''} placeholder=${x.name} autocomplete="off" style=${{ textAlign: 'center' }} onInput=${(e) => setVal(x.id, e.target.value)} />`;
+  };
+  let seen = [];
+  if (f.kind !== 'number') {
+    for (const a of Store.list('activities')) if (a.typeId === typeId) for (const k of [f.id, g.id]) { const v = ((a.values || {})[k] || '').trim(); if (v && !seen.includes(v)) seen.push(v); }
+    seen.sort((x, y) => x.localeCompare(y, 'tr'));
+  }
+  return html`<div class="field pair stack"><span class="lbl">${f.pairLabel || f.name}</span><div class="ctl" style=${{ gap: '8px', justifyContent: 'stretch' }}>${one(f)}<b>–</b>${one(g)}</div></div>
+    ${seen.length > 0 && html`<datalist id=${'dl-' + f.id}>${seen.map((o) => html`<option value=${o} />`)}</datalist>`}`;
 }
 
 function FieldInput({ f, value, onChange, typeId }) {

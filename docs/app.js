@@ -210,13 +210,21 @@ const STADIUM = 'Stadyum / salonda';
 // v0.46 (Ahmet): Evde / TV'de izlenince Kanal (hazır liste + elle yazılan hatırlanır).
 const TV_CHANNELS = ['beIN Sports 1', 'beIN Sports 2', 'beIN Sports 3', 'S Sport', 'S Sport 2', 'TRT Spor', 'TRT 1', 'ATV', 'TV8', 'Exxen', 'Tabii'];
 const MATCH_CHANNEL = fld('channel', 'Kanal', 'text', { suggest: TV_CHANNELS, showIf: ['where', 'Evde / TV'] });
+// v0.46.1 (Ahmet): branş en başta; futbol/basketbol/voleybolda iki takım yan yana ve skor; organizasyondan sonra Aşama.
+// Akışta "Fenerbahçe-Galatasaray Maçı (3-2)", simge branştan (⚽ 🏀 🏐).
+const TEAM_SPORTS = ['Futbol', 'Basketbol', 'Voleybol'];
+const MATCH_STAGES = ['Lig maçı', 'Hazırlık maçı', 'Grup aşaması', 'Play-off', 'Son 16', 'Çeyrek final', 'Yarı final', 'Final'];
 const MATCH = { name: 'Spor müsabakası', emoji: '🏟️', color: '#65a30d', usesDuration: true, durationInput: true, defaultDur: 120, quick: [90, 105, 120, 150, 180],
   usesCost: true, usesPlace: true, usesTicket: true, ticketAlways: true, placeBy: 'where', costIf: ['where', STADIUM], placeIf: ['where', STADIUM], ticketIf: ['where', STADIUM], defaultVals: { where: STADIUM },
   catBy: ['branch', { Futbol: ['Eğlence', 'Futbol Maç Bileti'], Basketbol: ['Eğlence', 'Basketbol Maç Bileti'] }, ['Eğlence']], category: 'Eğlence',
-  fields: [fld('name', 'Müsabaka adı', 'text'), fld('org', 'Organizasyon', 'text'), fld('branch', 'Branş', 'choice', opts('Futbol', 'Basketbol', 'Voleybol', 'Tenis', 'Formula 1', 'Diğer')),
+  teamTitle: true, emojiBy: ['branch', { Futbol: '⚽', Basketbol: '🏀', Voleybol: '🏐', Tenis: '🎾', 'Formula 1': '🏎️' }],
+  fields: [fld('branch', 'Branş', 'choice', opts('Futbol', 'Basketbol', 'Voleybol', 'Tenis', 'Formula 1', 'Diğer')), fld('name', 'Müsabaka adı', 'text'), fld('org', 'Organizasyon', 'text'),
+    fld('stage', 'Aşama', 'text', { suggest: MATCH_STAGES }),
+    fld('team1', 'Takım 1', 'text', { pair: 'team2', pairLabel: 'Takımlar', showIf: ['branch', TEAM_SPORTS] }), fld('team2', 'Takım 2', 'text', { showIf: ['branch', TEAM_SPORTS] }),
+    fld('score1', 'Skor · takım 1', 'number', { pair: 'score2', pairLabel: 'Skor', showIf: ['branch', TEAM_SPORTS] }), fld('score2', 'Skor · takım 2', 'number', { showIf: ['branch', TEAM_SPORTS] }),
     fld('where', 'Nerede izledim', 'choice', { options: [STADIUM, 'Evde / TV'], seg: true }), MATCH_CHANNEL] };
 /** Alan, başka bir alanın değerine göre görünür mü (showIf: eşitse, hideIf: eşitse gizle). */
-const fieldShown = (f, values) => (!f.showIf || (values || {})[f.showIf[0]] === f.showIf[1]) && (!f.hideIf || (Array.isArray(f.hideIf[1]) ? !f.hideIf[1].includes((values || {})[f.hideIf[0]]) : (values || {})[f.hideIf[0]] !== f.hideIf[1])) && itemIfOk(f, values);
+const fieldShown = (f, values) => (!f.showIf || (Array.isArray(f.showIf[1]) ? f.showIf[1].includes((values || {})[f.showIf[0]]) : (values || {})[f.showIf[0]] === f.showIf[1])) && (!f.hideIf || (Array.isArray(f.hideIf[1]) ? !f.hideIf[1].includes((values || {})[f.hideIf[0]]) : (values || {})[f.hideIf[0]] !== f.hideIf[1])) && itemIfOk(f, values);
 /** itemIf: [alan, öğe alanı, değer]: seçili arşiv öğesinin o alanı bu değer değilse gizle (manuel fırçada Başlık sorulmaz). Öğe seçilmemişse görünür. */
 function itemIfOk(f, values) {
   if (!f.itemIf) return true;
@@ -348,8 +356,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.46';
-const SEED_VERSION = 54;
+const APP_VERSION = 'v0.46.1';
+const SEED_VERSION = 55;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -917,6 +925,14 @@ const Store = {
         this.save('types', { ...mt, fields: fs });
       }
     }
+    if (v < 55 && v > 0) {
+      // v0.46.1: Spor müsabakası: branş başta, Aşama, iki takım ve skor; akış başlığı takımlardan, simge branştan.
+      const mt = this.get('types', 'match');
+      if (mt && !mt.teamTitle) {
+        const keep = (mt.fields || []).filter((f) => !MATCH.fields.some((x) => x.id === f.id));
+        this.save('types', { ...mt, teamTitle: true, emojiBy: MATCH.emojiBy, fields: [...MATCH.fields, ...keep] });
+      }
+    }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
 
@@ -1127,11 +1143,22 @@ const Q = {
     });
   },
   habitCount(habitId, d) { const day = Store.get('days', dayKey(d)); return (day && day.counts && day.counts[habitId]) || 0; },
+  /** Aktivitenin simgesi; emojiBy varsa seçilen değere göre (spor müsabakasında branş). */
+  emoji(a, t) {
+    t = t || Store.get('types', a.typeId) || {};
+    const e = t.emojiBy && t.emojiBy[1][(a.values || {})[t.emojiBy[0]]];
+    return e || t.emoji || '⭐';
+  },
   title(a) {
     if (a.title) return a.title;
     const t = Store.get('types', a.typeId);
     // plainTitle: akışta sadece tür adı (diş fırçalamada marka/model yazmaz).
     if (t && t.plainTitle) return t.name;
+    // v0.46.1: spor müsabakası "Fenerbahçe-Galatasaray Maçı (3-2)".
+    if (t && t.teamTitle && a.values && a.values.team1 && a.values.team2) {
+      const v = a.values;
+      return `${v.team1}-${v.team2} Maçı` + (typeof v.score1 === 'number' && typeof v.score2 === 'number' ? ` (${v.score1}-${v.score2})` : '');
+    }
     // v0.38.3: halısahada krampon yazmaz; "Halı Saha Maçı 3-2 (Galibiyet)".
     if (t && (t.scorePair || t.matchTitle)) {
       const v = a.values || {}, us = t.scorePair && v[t.scorePair[0]], them = t.scorePair && v[t.scorePair[1]];
@@ -2017,7 +2044,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
 
     ${shownFields.length > 0 && html`
       <div class="section-h">Bilgiler</div>
-      <div class="group">${shownFields.map((f) => html`${type.episodes && f.kind === 'rating' && html`<${SeriesAvgRow} it=${epItem} f=${f} exceptId=${existing && existing.id} />`}<${FieldInput} f=${epField(f)} typeId=${typeId} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
+      <div class="group">${shownFields.filter((f) => !shownFields.some((g) => g.pair === f.id)).map((f) => f.pair ? html`<${PairInput} f=${f} g=${shownFields.find((x) => x.id === f.pair)} values=${s.values} setVal=${setVal} typeId=${typeId} />` : html`${type.episodes && f.kind === 'rating' && html`<${SeriesAvgRow} it=${epItem} f=${f} exceptId=${existing && existing.id} />`}<${FieldInput} f=${epField(f)} typeId=${typeId} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
     ${typeId === 'intimacy' && html`<div class="group" id="risk-row" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Gebelik riski</span><div class="ctl"><b id="risk-val">${Cycle.riskAt(s.start) || '–'}</b></div></div></div>
       <p class="note">${Cycle.has() ? '🌸 Eşinin adet takviminden kendiliğinden hesaplanır (Arşiv › Cinsel aktivite).' : html`Eşinin adet takvimi girilince kendiliğinden hesaplanır. <button class="linkbtn" id="risk-cycle" onClick=${() => Nav.push(CycleScreen)}>Adet takvimini aç</button>`}</p>`}
     ${type.transport && html`<${RouteSection} values=${s.values} route=${s.route}
@@ -2121,6 +2148,22 @@ function NamesInput({ f, value, onChange, typeId }) {
       <button type="button" class="btn small" id=${id + '-add'} onClick=${() => add(q)}>Ekle</button></div></div>
     ${open && sugg.length > 0 && html`<div class="sugg" id=${id + '-list'}>${sugg.map((o) => html`<button class="row tap" onPointerDown=${(e) => e.preventDefault()} onMouseDown=${(e) => e.preventDefault()} onClick=${() => add(o)}><span class="main">${o}</span></button>`)}</div>`}
     ${list.length > 0 && html`<div class="field names" id=${id + '-names'} style=${{ flexWrap: 'wrap', gap: '6px' }}>${list.map((n, i) => html`<span class="chip on" style=${{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>${n}<button type="button" aria-label=${n + ' sil'} style=${{ background: 'none', border: 0, color: 'inherit', fontSize: '15px', padding: 0 }} onClick=${() => del(i)}>×</button></span>`)}</div>`}`;
+}
+
+/** v0.46.1: iki alan yan yana tek satırda (spor müsabakasında Takımlar ve Skor). Metinde önceki takımlar öneride. */
+function PairInput({ f, g, values, setVal, typeId }) {
+  if (!g) return html`<${FieldInput} f=${f} typeId=${typeId} value=${values[f.id]} onChange=${(v) => setVal(f.id, v)} />`;
+  const one = (x) => {
+    if (x.kind === 'number') return html`<${NumInput} id=${'f-' + x.id} value=${values[x.id]} onChange=${(v) => setVal(x.id, v)} />`;
+    return html`<input class="in" id=${'f-' + x.id} list=${'dl-' + f.id} value=${values[x.id] || ''} placeholder=${x.name} autocomplete="off" style=${{ textAlign: 'center' }} onInput=${(e) => setVal(x.id, e.target.value)} />`;
+  };
+  let seen = [];
+  if (f.kind !== 'number') {
+    for (const a of Store.list('activities')) if (a.typeId === typeId) for (const k of [f.id, g.id]) { const v = ((a.values || {})[k] || '').trim(); if (v && !seen.includes(v)) seen.push(v); }
+    seen.sort((x, y) => x.localeCompare(y, 'tr'));
+  }
+  return html`<div class="field pair stack"><span class="lbl">${f.pairLabel || f.name}</span><div class="ctl" style=${{ gap: '8px', justifyContent: 'stretch' }}>${one(f)}<b>–</b>${one(g)}</div></div>
+    ${seen.length > 0 && html`<datalist id=${'dl-' + f.id}>${seen.map((o) => html`<option value=${o} />`)}</datalist>`}`;
 }
 
 function FieldInput({ f, value, onChange, typeId }) {
@@ -5117,7 +5160,7 @@ function TlRow({ a, day, inPlace }) {
   const s = Q.signed(a);
   return html`<button class=${'tl-item' + (inPlace ? ' inplace' : '')} style=${{ '--c': t.color || '#475569' }} onClick=${() => Nav.push(ActivityDetail, { id: a.id })}>
     <span class="tl-time num">${tlTime(a.start, a.end, day)}</span>
-    <span class="tl-dot">${t.emoji || '⭐'}</span>
+    <span class="tl-dot">${Q.emoji(a, t)}</span>
     <span class="tl-card">
       <span class="tl-title"><b>${title}</b>${Q.planned(a) ? html` <span class="tag plan">Planlı</span>` : ''}${s !== null ? html`<span class=${'tl-cost num ' + (s < 0 ? 'expense' : 'income')}>${(s < 0 ? '−' : '+') + F.money(Math.abs(s))}</span>` : ''}</span>
       ${lines.map(([ic, txt]) => html`<span class="tl-line"><i>${ic}</i>${txt}</span>`)}
@@ -5200,7 +5243,7 @@ function StayEditor({ block }) {
     <p class="note">Örneğin evden kaçta çıktığını yaz. Bir sonraki mekâna kadar kalan süre yol olarak gösterilir (otomatik km + süre).</p>
     ${others.length > 0 && html`<div class="section-h">Burada yapılanlar</div>
       <div class="group">${others.map((a) => { const t = Store.get('types', a.typeId) || {}; return html`<button class="row tap" onClick=${() => Nav.push(ActivityDetail, { id: a.id })}>
-        <${Badge} emoji=${t.emoji || '⭐'} color=${t.color} size="sm" /><div class="main"><div class="title">${Q.title(a)}</div><div class="sub num">${F.time(a.start)}${a.end && a.end > a.start ? '–' + F.time(a.end) : ''}</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`; })}</div>`}
+        <${Badge} emoji=${Q.emoji(a, t)} color=${t.color} size="sm" /><div class="main"><div class="title">${Q.title(a)}</div><div class="sub num">${F.time(a.start)}${a.end && a.end > a.start ? '–' + F.time(a.end) : ''}</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`; })}</div>`}
     <div style=${{ marginTop: '20px' }}><button class="btn primary block" id="stay-save" onClick=${save}>Kaydet</button></div>
     <div style=${{ marginTop: '10px' }}><button class="btn block" id="stay-place" onClick=${() => Nav.push(PlaceSummary, { id: p.id })}>Mekân bilgileri</button></div>
     ${stay && html`<div style=${{ marginTop: '10px' }}><button class="btn block" onClick=${() => Nav.push(ActivityDetail, { id: stay.id })}>Ziyaret kaydını aç</button></div>`}
@@ -5316,7 +5359,7 @@ function DayGrid({ acts, day }) {
           const open = () => Nav.push(StayEditor, { block: b });
           return html`<div class=${'dg-b place' + (x.h < 46 ? ' short' : '')} style=${{ ...st, '--c': `hsl(${hashHue(p.name)} 52% 40%)` }} onClick=${open}>
             <div class="dg-t"><b>${placeEmoji(p) || '📍'} ${p.name}</b><span class="num">${range(x)}</span>${cost ? html`<span class="num"> · ${F.money(cost)}</span>` : ''}</div>
-            <div class="dg-acts">${rest.map((a) => { const t = Store.get('types', a.typeId) || {}; return html`<button class="dg-a" onClick=${(e) => { e.stopPropagation(); Nav.push(ActivityDetail, { id: a.id }); }}><span class="num">${F.time(a.start)}</span> ${t.emoji || '⭐'} ${Q.title(a)}</button>`; })}
+            <div class="dg-acts">${rest.map((a) => { const t = Store.get('types', a.typeId) || {}; return html`<button class="dg-a" onClick=${(e) => { e.stopPropagation(); Nav.push(ActivityDetail, { id: a.id }); }}><span class="num">${F.time(a.start)}</span> ${Q.emoji(a, t)} ${Q.title(a)}</button>`; })}
               ${note && html`<span class="dg-note">📝 ${note}</span>`}</div>
           </div>`;
         }
@@ -5334,13 +5377,13 @@ function DayGrid({ acts, day }) {
           const a = b.a, t = Store.get('types', a.typeId) || {};
           return html`<div class=${'dg-b place noplace' + (x.h < 46 ? ' short' : '')} style=${{ ...st, '--c': '#6b7280' }} onClick=${() => Nav.push(ActivityDetail, { id: a.id })}>
             <div class="dg-t"><b>${NOPLACE.emoji} ${NOPLACE.name}</b><span class="num">${range(x)}</span>${Q.planned(a) ? html` <span class="tag plan">Planlı</span>` : ''}</div>
-            <div class="dg-acts"><button class="dg-a" onClick=${(e) => { e.stopPropagation(); Nav.push(ActivityDetail, { id: a.id }); }}><span class="num">${F.time(a.start)}</span> ${t.emoji || '⭐'} ${Q.title(a)}</button></div>
+            <div class="dg-acts"><button class="dg-a" onClick=${(e) => { e.stopPropagation(); Nav.push(ActivityDetail, { id: a.id }); }}><span class="num">${F.time(a.start)}</span> ${Q.emoji(a, t)} ${Q.title(a)}</button></div>
           </div>`;
         }
         const a = b.a, { t, title, lines } = timelineInfo(a);
         const sub = lines.find(([ic]) => ic !== '⏱️');
         return html`<button class=${'dg-b ' + b.kind + (x.h < 46 ? ' short' : '')} style=${{ ...st, '--c': t.color || '#475569' }} onClick=${() => Nav.push(ActivityDetail, { id: a.id })}>
-          <div class="dg-t"><b>${t.emoji || '⭐'} ${title}</b><span class="num">${range(x)}</span>${Q.planned(a) ? html` <span class="tag plan">Planlı</span>` : ''}</div>
+          <div class="dg-t"><b>${Q.emoji(a, t)} ${title}</b><span class="num">${range(x)}</span>${Q.planned(a) ? html` <span class="tag plan">Planlı</span>` : ''}</div>
           ${sub && html`<div class="dg-acts"><span class="dg-note">${sub[0]} ${sub[1]}</span></div>`}
         </button>`;
       })}

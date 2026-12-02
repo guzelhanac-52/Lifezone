@@ -210,13 +210,21 @@ const STADIUM = 'Stadyum / salonda';
 // v0.46 (Ahmet): Evde / TV'de izlenince Kanal (hazır liste + elle yazılan hatırlanır).
 const TV_CHANNELS = ['beIN Sports 1', 'beIN Sports 2', 'beIN Sports 3', 'S Sport', 'S Sport 2', 'TRT Spor', 'TRT 1', 'ATV', 'TV8', 'Exxen', 'Tabii'];
 const MATCH_CHANNEL = fld('channel', 'Kanal', 'text', { suggest: TV_CHANNELS, showIf: ['where', 'Evde / TV'] });
+// v0.46.1 (Ahmet): branş en başta; futbol/basketbol/voleybolda iki takım yan yana ve skor; organizasyondan sonra Aşama.
+// Akışta "Fenerbahçe-Galatasaray Maçı (3-2)", simge branştan (⚽ 🏀 🏐).
+const TEAM_SPORTS = ['Futbol', 'Basketbol', 'Voleybol'];
+const MATCH_STAGES = ['Lig maçı', 'Hazırlık maçı', 'Grup aşaması', 'Play-off', 'Son 16', 'Çeyrek final', 'Yarı final', 'Final'];
 const MATCH = { name: 'Spor müsabakası', emoji: '🏟️', color: '#65a30d', usesDuration: true, durationInput: true, defaultDur: 120, quick: [90, 105, 120, 150, 180],
   usesCost: true, usesPlace: true, usesTicket: true, ticketAlways: true, placeBy: 'where', costIf: ['where', STADIUM], placeIf: ['where', STADIUM], ticketIf: ['where', STADIUM], defaultVals: { where: STADIUM },
   catBy: ['branch', { Futbol: ['Eğlence', 'Futbol Maç Bileti'], Basketbol: ['Eğlence', 'Basketbol Maç Bileti'] }, ['Eğlence']], category: 'Eğlence',
-  fields: [fld('name', 'Müsabaka adı', 'text'), fld('org', 'Organizasyon', 'text'), fld('branch', 'Branş', 'choice', opts('Futbol', 'Basketbol', 'Voleybol', 'Tenis', 'Formula 1', 'Diğer')),
+  teamTitle: true, emojiBy: ['branch', { Futbol: '⚽', Basketbol: '🏀', Voleybol: '🏐', Tenis: '🎾', 'Formula 1': '🏎️' }],
+  fields: [fld('branch', 'Branş', 'choice', opts('Futbol', 'Basketbol', 'Voleybol', 'Tenis', 'Formula 1', 'Diğer')), fld('name', 'Müsabaka adı', 'text'), fld('org', 'Organizasyon', 'text'),
+    fld('stage', 'Aşama', 'text', { suggest: MATCH_STAGES }),
+    fld('team1', 'Takım 1', 'text', { pair: 'team2', pairLabel: 'Takımlar', showIf: ['branch', TEAM_SPORTS] }), fld('team2', 'Takım 2', 'text', { showIf: ['branch', TEAM_SPORTS] }),
+    fld('score1', 'Skor · takım 1', 'number', { pair: 'score2', pairLabel: 'Skor', showIf: ['branch', TEAM_SPORTS] }), fld('score2', 'Skor · takım 2', 'number', { showIf: ['branch', TEAM_SPORTS] }),
     fld('where', 'Nerede izledim', 'choice', { options: [STADIUM, 'Evde / TV'], seg: true }), MATCH_CHANNEL] };
 /** Alan, başka bir alanın değerine göre görünür mü (showIf: eşitse, hideIf: eşitse gizle). */
-const fieldShown = (f, values) => (!f.showIf || (values || {})[f.showIf[0]] === f.showIf[1]) && (!f.hideIf || (Array.isArray(f.hideIf[1]) ? !f.hideIf[1].includes((values || {})[f.hideIf[0]]) : (values || {})[f.hideIf[0]] !== f.hideIf[1])) && itemIfOk(f, values);
+const fieldShown = (f, values) => (!f.showIf || (Array.isArray(f.showIf[1]) ? f.showIf[1].includes((values || {})[f.showIf[0]]) : (values || {})[f.showIf[0]] === f.showIf[1])) && (!f.hideIf || (Array.isArray(f.hideIf[1]) ? !f.hideIf[1].includes((values || {})[f.hideIf[0]]) : (values || {})[f.hideIf[0]] !== f.hideIf[1])) && itemIfOk(f, values);
 /** itemIf: [alan, öğe alanı, değer]: seçili arşiv öğesinin o alanı bu değer değilse gizle (manuel fırçada Başlık sorulmaz). Öğe seçilmemişse görünür. */
 function itemIfOk(f, values) {
   if (!f.itemIf) return true;
@@ -348,8 +356,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.46';
-const SEED_VERSION = 54;
+const APP_VERSION = 'v0.46.1';
+const SEED_VERSION = 55;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -917,6 +925,14 @@ const Store = {
         this.save('types', { ...mt, fields: fs });
       }
     }
+    if (v < 55 && v > 0) {
+      // v0.46.1: Spor müsabakası: branş başta, Aşama, iki takım ve skor; akış başlığı takımlardan, simge branştan.
+      const mt = this.get('types', 'match');
+      if (mt && !mt.teamTitle) {
+        const keep = (mt.fields || []).filter((f) => !MATCH.fields.some((x) => x.id === f.id));
+        this.save('types', { ...mt, teamTitle: true, emojiBy: MATCH.emojiBy, fields: [...MATCH.fields, ...keep] });
+      }
+    }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
 
@@ -1127,11 +1143,22 @@ const Q = {
     });
   },
   habitCount(habitId, d) { const day = Store.get('days', dayKey(d)); return (day && day.counts && day.counts[habitId]) || 0; },
+  /** Aktivitenin simgesi; emojiBy varsa seçilen değere göre (spor müsabakasında branş). */
+  emoji(a, t) {
+    t = t || Store.get('types', a.typeId) || {};
+    const e = t.emojiBy && t.emojiBy[1][(a.values || {})[t.emojiBy[0]]];
+    return e || t.emoji || '⭐';
+  },
   title(a) {
     if (a.title) return a.title;
     const t = Store.get('types', a.typeId);
     // plainTitle: akışta sadece tür adı (diş fırçalamada marka/model yazmaz).
     if (t && t.plainTitle) return t.name;
+    // v0.46.1: spor müsabakası "Fenerbahçe-Galatasaray Maçı (3-2)".
+    if (t && t.teamTitle && a.values && a.values.team1 && a.values.team2) {
+      const v = a.values;
+      return `${v.team1}-${v.team2} Maçı` + (typeof v.score1 === 'number' && typeof v.score2 === 'number' ? ` (${v.score1}-${v.score2})` : '');
+    }
     // v0.38.3: halısahada krampon yazmaz; "Halı Saha Maçı 3-2 (Galibiyet)".
     if (t && (t.scorePair || t.matchTitle)) {
       const v = a.values || {}, us = t.scorePair && v[t.scorePair[0]], them = t.scorePair && v[t.scorePair[1]];
