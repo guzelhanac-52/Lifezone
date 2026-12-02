@@ -109,6 +109,11 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
       const last = Store.list('activities').filter((a) => a.typeId === typeId && a.values && a.values[f.id]).sort((a, b) => b.start - a.start)[0];
       const it = last && Store.get('items', last.values[f.id]);
       if (it && it.status !== 'done') base.values[f.id] = it.id;
+      // Kitap (v0.41): son okunan bittiyse ya da hiç okuma yoksa, "Okuyorum" durumundaki en son kitap gelir.
+      if (!base.values[f.id] && !src && (f.itemTypes || []).includes('i_book')) {
+        const cur = Store.list('items').filter((i) => i.typeId === 'i_book' && i.status === 'active').sort((a, b) => (b.startedAt || b.createdAt || 0) - (a.startedAt || a.createdAt || 0))[0];
+        if (cur) base.values[f.id] = cur.id;
+      }
       // Hiç kayıt yoksa: tek kullanılan şeyin (krampon) kullanımdaki olanı gelir.
       if (!base.values[f.id] && !src) {
         const act = Store.list('items').filter((i) => (f.itemTypes || []).includes(i.typeId) && i.status === 'active' && Store.get('types', i.typeId)?.single);

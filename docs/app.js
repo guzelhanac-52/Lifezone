@@ -134,7 +134,7 @@ const vehicleOf = (name) => VEHICLES.find((x) => x[0] === name) || null;
 const TRANSPORT = { name: 'Ulaşım', emoji: '🚇', color: '#7c3aed', usesDuration: true, durationInput: true, defaultDur: 20, quick: [5, 10, 15, 20, 30, 45, 60], usesCost: true, transport: true, category: 'Ulaşım',
   fields: [fld('from', 'Nereden', 'place'), fld('to', 'Nereye', 'place'), fld('by', 'Araç', 'choice', { options: VEHICLES.map((v) => v[0]) }), fld('km', 'Mesafe', 'number', { unit: 'km' })] };
 // Kitap okuma: süreli; okunan sayfa kitabın sayfa sayısına göre % ilerleme verir, %100 olunca kitap "Bitti".
-const BOOK_READ = { name: 'Kitap okuma', emoji: '📖', color: '#d97706', usesDuration: true, durationInput: true, defaultDur: 30, quick: [15, 30, 45, 60, 90, 120], usesPlace: true, repeatLast: true, progress: ['book', 'pages'] };
+const BOOK_READ = { name: 'Kitap okuma', emoji: '📖', color: '#d97706', usesDuration: true, durationInput: true, defaultDur: 30, quick: [15, 30, 45, 60, 90, 120], usesPlace: true, atHome: true, progress: ['book', 'pages'] }; // v0.41: yer varsayılan Ev (önceki okumanın yeri gelmez)
 // Futbol: sonuç düğmeli; yer ve ücret son maçtan gelir.
 // v0.38.1: skor iki ayrı kutu (bizim takım / rakip takım; ikisi girilince sonuç kendiliğinden seçilir), halısaha puanı (rateBy: mekânın ortalaması gösterilir).
 const FOOTBALL_SCORE = [fld('scoreUs', 'Skor · bizim takım', 'number', { unit: 'gol' }), fld('scoreThem', 'Skor · rakip takım', 'number', { unit: 'gol' })];
@@ -239,7 +239,7 @@ const ADD_ORDER = [['sleep'], ['brush'], ['shower'],
   ['intimacy'],
   // v0.37.2 (Ahmet): şimdiye kadar ele alınanlar başta, yemekler cinsel aktiviteden hemen sonra. İleride liste dinamik olabilir (o gün yapılan aşağı kayar/yeşil) — ÇOK SONRA.
   ['food', { label: 'Kahvaltı', emoji: '🍳', init: { meal: 'Kahvaltı' } }], ['food', { label: 'Öğle yemeği', emoji: '🥗', init: { meal: 'Öğle yemeği' } }], ['food', { label: 'Akşam yemeği', emoji: '🍽️', init: { meal: 'Akşam yemeği' } }],
-  ['football'], ['basketball'], ['series_watch'], ['film'], ['theatre'], ['concert'], ['match'], ['travel'], ['visit'], ['hospital'], ['education'], ['exam'],
+  ['football'], ['basketball'], ['book'], ['series_watch'], ['film'], ['theatre'], ['concert'], ['match'], ['travel'], ['visit'], ['hospital'], ['education'], ['exam'],
   ['shopping']];
 // Gardırop: satın alınca (ya da hediye gelince) eklenir; durum "Gardıropta" / "Artık yok". Gider kategorisi giysi türüne göre.
 const CLOTHES_KINDS = { 'Tişört': 'Üst Giyim', 'Gömlek': 'Üst Giyim', 'Kazak': 'Üst Giyim', 'Sweatshirt': 'Üst Giyim', 'Mont / Ceket': 'Üst Giyim', 'Takım elbise': 'Üst Giyim', 'Spor forması': 'Üst Giyim',
@@ -274,6 +274,9 @@ const whenText = (a) => (a.approx ? approxLabel(a.approx) : F.shortDate(a.start)
 // Başlık yalnızca başlığı değişen (elektrikli) fırçada sorulur; manuel fırçanın başlığı olmaz.
 const HEAD_IF = ['brush', 'kind', 'Elektrikli'];
 /** Diş fırçası markası alanında hazır liste (Ahmet'in seçtikleri); başkası da yazılabilir. */
+// v0.41 (Ahmet): kitap türü ve yayınevi hazır listeleri (elle yazılanlar da öneride çıkar).
+const BOOK_GENRES = ['Hukuk', 'Roman', 'Biyografi', 'Kişisel Gelişim', 'Sağlık', 'Hobi', 'Gezi', 'Bulmaca', 'Din', 'Yemek', 'Tarih', 'Sanat', 'Felsefe'];
+const BOOK_PUBLISHERS = ['Türkiye İş Bankası Yayınları', 'Yapı Kredi Yayınları', 'Seçkin Kitabevi', 'Adalet Kitabevi', 'Ekin Kitabevi', 'Ötüken Neşriyat', 'Kronik Kitap', 'Can Yayınları', 'Timaş Yayıncılık'];
 const BRUSH_BRANDS = ['Oral-B', 'Colgate', 'Signal', 'Ipana', 'Parodontax'];
 const BRUSH_FIELDS = () => [fld('brush', 'Fırça', 'item', { itemTypes: ['i_toothbrush'] }), fld('head', 'Başlık', 'item', { itemTypes: ['i_brushhead'], itemIf: HEAD_IF })];
 const DEFAULT_TYPES = [
@@ -305,7 +308,7 @@ const DEFAULT_TYPES = [
   act({ id: 'food', ...FOOD }),
   act({ id: 'coffee', name: 'Kahve', emoji: '☕', color: '#92400e', usesDuration: false, usesCost: true, usesPlace: true, category: 'Kafe', fields: [fld('drink', 'İçecek', 'text')] }),
   // Arşiv türleri
-  itm({ id: 'i_book', name: 'Kitap', emoji: '📚', color: '#d97706', acquire: true, shelf: true, fields: [fld('author', 'Yazar', 'text'), fld('genre', 'Tür', 'text'), fld('publisher', 'Yayınevi', 'text'), fld('year', 'Yıl', 'number'), fld('printYear', 'Baskı yılı', 'number'), fld('printNo', 'Baskı sayısı', 'number'), fld('pages', 'Sayfa sayısı', 'number', { unit: 'sayfa' }), fld('rating', 'Puanım', 'rating')] }),
+  itm({ id: 'i_book', name: 'Kitap', emoji: '📚', color: '#d97706', acquire: true, shelf: true, fields: [fld('author', 'Yazar', 'text'), fld('genre', 'Tür', 'text', { suggest: BOOK_GENRES }), fld('publisher', 'Yayınevi', 'text', { suggest: BOOK_PUBLISHERS }), fld('year', 'Çıkış yılı', 'number'), fld('printYear', 'Baskı yılı', 'number'), fld('printNo', 'Baskı sayısı', 'number'), fld('pages', 'Sayfa sayısı', 'number', { unit: 'sayfa' }), fld('rating', 'Puanım', 'rating')] }),
   itm({ id: 'i_magazine', name: 'Dergi', emoji: '📰', color: '#0d9488', instant: true, defaultStatus: 'done', fields: [fld('issue', 'Sayı', 'number'), fld('year', 'Yıl', 'number'), fld('publisher', 'Yayınevi', 'text'), fld('pages', 'Sayfa sayısı', 'number', { unit: 'sayfa' })] }),
   itm({ id: 'i_newspaper', ...NEWSPAPER }),
   itm({ id: 'i_cleats', ...CLEATS }),
@@ -321,8 +324,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.40';
-const SEED_VERSION = 48;
+const APP_VERSION = 'v0.41';
+const SEED_VERSION = 49;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -833,6 +836,14 @@ const Store = {
           const { rating, ...rest } = vals; this.save('activities', { ...a, values: { ...rest, placeRate: rest.placeRate || rating } });
         }
       }
+    }
+    if (v < 49 && v > 0) {
+      // v0.41: Kitap okuma + ekranında kendi düğmesi; yer varsayılan Ev. Kitapta Tür/Yayınevi hazır liste, "Yıl" → "Çıkış yılı".
+      const br = this.get('types', 'book');
+      if (br) { const { repeatLast, ...rest } = br; this.save('types', { ...rest, atHome: true }); }
+      const ib = this.get('types', 'i_book');
+      if (ib) this.save('types', { ...ib, fields: (ib.fields || []).map((f) => (f.id === 'genre' && !f.suggest ? { ...f, suggest: BOOK_GENRES }
+        : f.id === 'publisher' && !f.suggest ? { ...f, suggest: BOOK_PUBLISHERS } : f.id === 'year' && f.name === 'Yıl' ? { ...f, name: 'Çıkış yılı' } : f)) });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -1717,6 +1728,11 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
       const last = Store.list('activities').filter((a) => a.typeId === typeId && a.values && a.values[f.id]).sort((a, b) => b.start - a.start)[0];
       const it = last && Store.get('items', last.values[f.id]);
       if (it && it.status !== 'done') base.values[f.id] = it.id;
+      // Kitap (v0.41): son okunan bittiyse ya da hiç okuma yoksa, "Okuyorum" durumundaki en son kitap gelir.
+      if (!base.values[f.id] && !src && (f.itemTypes || []).includes('i_book')) {
+        const cur = Store.list('items').filter((i) => i.typeId === 'i_book' && i.status === 'active').sort((a, b) => (b.startedAt || b.createdAt || 0) - (a.startedAt || a.createdAt || 0))[0];
+        if (cur) base.values[f.id] = cur.id;
+      }
       // Hiç kayıt yoksa: tek kullanılan şeyin (krampon) kullanımdaki olanı gelir.
       if (!base.values[f.id] && !src) {
         const act = Store.list('items').filter((i) => (f.itemTypes || []).includes(i.typeId) && i.status === 'active' && Store.get('types', i.typeId)?.single);
