@@ -150,10 +150,10 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     if (type && type.placeBy && !src) {
       const last = Store.list('activities').filter((a) => a.typeId === typeId && a.values && a.values[type.placeBy]).sort((a, b) => b.start - a.start)[0];
       if (last && !base.values[type.placeBy]) base.values[type.placeBy] = last.values[type.placeBy];
-      if (!base.placeId && base.values[type.placeBy]) base.placeId = lastPlaceFor(typeId, type.placeBy, base.values[type.placeBy]);
+      if (!base.placeId && base.values[type.placeBy]) base.placeId = type.homeUnless && base.values[type.placeBy] !== type.homeUnless[1] ? homeId() : lastPlaceFor(typeId, type.placeBy, base.values[type.placeBy]);
     }
     // Ev rutinleri (uyku, duş…): yer, Ayarlar › Ev'de seçilen ev olarak gelir (değiştirilebilir). Tıraşta yalnız "Evde" iken.
-    if (type && type.atHome && !src && !base.placeId && (!type.homeIf || base.values[type.homeIf[0]] === type.homeIf[1])) base.placeId = homeId();
+    if (type && type.atHome && !src && !base.placeId && (!type.homeIf || base.values[type.homeIf[0]] === type.homeIf[1]) && (!type.homeUnless || base.values[type.homeUnless[0]] !== type.homeUnless[1])) base.placeId = homeId();
     // Tiyatro: satın alma yeri ve tarihi her zaman sorulur; tarih, gösteri geçmişteyse gösteri günü.
     if (type && type.ticketAlways && !base.ticket) base.ticket = { boughtAt: Math.min(Date.now(), base.start), seller: '', seat: '', code: '' };
     // Seçime bağlı gider kategorisi (tıraşta Sakal → Sakal Tıraşı) baştan doğru gelir.
@@ -166,7 +166,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   const setVal = (fid, v) => setS((x) => {
     const n = { ...x, values: { ...x.values, [fid]: v } };
     // Evde/Berberde gibi seçim değişince yer, o seçimle son kullanılan yerden gelir.
-    if (type.placeBy === fid && !existing) n.placeId = lastPlaceFor(typeId, fid, v) || (type.atHome && type.homeIf && type.homeIf[0] === fid && v === type.homeIf[1] ? homeId() : null);
+    if (type.placeBy === fid && !existing) n.placeId = type.homeUnless && type.homeUnless[0] === fid && v !== type.homeUnless[1] ? homeId() // v0.44.1 Film: sinema dışında Ev
+      : lastPlaceFor(typeId, fid, v) || (type.atHome && type.homeIf && type.homeIf[0] === fid && v === type.homeIf[1] ? homeId() : null);
     // Branşa göre gider kategorisi (futbol → Futbol Maç Bileti).
     if (type.catBy && fid === type.catBy[0] && x.cost && !x.cost.income) n.cost = { ...x.cost, catId: M.byPath(false, type.catBy[1][v] || type.catBy[2]) || x.cost.catId };
     // Film: sinemada ücret "Sinema Bileti", evde/platformda "Eğlence".
@@ -222,6 +223,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   // Ücret bazı türlerde bir seçime bağlı (ör. tıraşta sadece "Berberde").
   const showCost = type.usesCost && (!type.costIf || s.values[type.costIf[0]] === type.costIf[1])
     && (!type.homeSrc || !atHomeNow || s.values[type.homeSrc[0]] !== type.homeSrc[1]) // Yemek: Ev yapımında ücret yok
+    && (!type.costHideIf || !type.costHideIf[1].includes(s.values[type.costHideIf[0]])) // v0.44.1 Film: TV/YouTube'da ücret yok
     && (!type.costUnless || s.values[type.costUnless[0]] !== type.costUnless[1] || !shownFields.some((f) => f.id === type.costUnless[0])); // v0.44 Film: Abonelikte ücret yok
   // Film: yer ve bilet yalnızca "Sinema" seçilince.
   const showPlace = (type.usesPlace || type.atHome) && (!type.placeIf || s.values[type.placeIf[0]] === type.placeIf[1]);

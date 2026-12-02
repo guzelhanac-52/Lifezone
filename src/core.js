@@ -183,13 +183,15 @@ function epLabel(s, e, n = 1, short = false) {
   return short ? `S${s} B${ep}` : `${s}. sezon ${ep}. bölüm`;
 }
 // v0.44 (Ahmet): sinema dışında Ödeme: Abonelik (ücret sorulmaz) / Ücretli. Gider Eğlence › Sinema Bileti (sinemada) / Film Ücreti (platformdan satın alma).
-const FILM_PAY_FIELD = fld('pay', 'Ödeme', 'choice', { options: ['Abonelik', 'Ücretli'], seg: true, hideIf: ['platform', 'Sinema'] });
+const FILM_PAY_FIELD = fld('pay', 'Ödeme', 'choice', { options: ['Abonelik', 'Ücretli'], seg: true, hideIf: ['platform', ['Sinema', 'TV', 'YouTube']] });
+// v0.44.1 (Ahmet): TV ve YouTube'da ücret sorulmaz; sinema dışında yer varsayılan Ev (sinemada son gidilen sinema).
+const FILM_HOME = { atHome: true, homeUnless: ['platform', 'Sinema'], costHideIf: ['platform', ['TV', 'YouTube']] };
 const FILM_PAY = { costUnless: ['pay', 'Abonelik'], defaultVals: { pay: 'Abonelik' }, catBy: ['platform', { Sinema: ['Eğlence', 'Sinema Bileti'] }, ['Eğlence', 'Film Ücreti']] };
 // Film: yer ve bilet yalnızca platform "Sinema" ise; sinema yeri son gidilen sinemadan gelir.
 // Film arşivden seçilir (bir kere eklenir); aynı filmi tekrar izleyince "2. izleyiş" sayılır.
 const FILM = { name: 'Film izleme', emoji: '🎬', color: '#dc2626', usesDuration: true, durationInput: true, defaultDur: 120, quick: [90, 100, 120, 135, 150, 180],
-  usesCost: true, usesPlace: true, usesTicket: true, placeBy: 'platform', placeIf: ['platform', 'Sinema'], ticketIf: ['platform', 'Sinema'], category: 'Eğlence',
-  ...FILM_PAY,
+  usesCost: true, usesPlace: true, usesTicket: true, placeBy: 'platform', ticketIf: ['platform', 'Sinema'], category: 'Eğlence',
+  ...FILM_PAY, ...FILM_HOME,
   fields: [fld('film', 'Film', 'item', { itemTypes: ['i_film'] }), fld('platform', 'Platform', 'choice', opts('Sinema', ...SERIES_PLATFORMS)), FILM_PAY_FIELD, fld('rating', 'Puanım', 'rating', { max: 10 })] }; // v0.44: 10 üzerinden
 // Arşivdeki film: izlenince arşive girer; durum sorulmaz, kartında izleyişler ve puanlar birikir.
 const FILM_ITEM = { name: 'Film', emoji: '🎬', color: '#dc2626', usesCost: false, noBuy: true, instant: true, noAutoDate: true, defaultStatus: 'done', doneLabel: 'İzlendi', useLabel: 'İzleme', category: 'Eğlence',
@@ -208,7 +210,7 @@ const MATCH = { name: 'Spor müsabakası', emoji: '🏟️', color: '#65a30d', u
   fields: [fld('name', 'Müsabaka adı', 'text'), fld('org', 'Organizasyon', 'text'), fld('branch', 'Branş', 'choice', opts('Futbol', 'Basketbol', 'Voleybol', 'Tenis', 'Formula 1', 'Diğer')),
     fld('where', 'Nerede izledim', 'choice', { options: [STADIUM, 'Evde / TV'], seg: true })] };
 /** Alan, başka bir alanın değerine göre görünür mü (showIf: eşitse, hideIf: eşitse gizle). */
-const fieldShown = (f, values) => (!f.showIf || (values || {})[f.showIf[0]] === f.showIf[1]) && (!f.hideIf || (values || {})[f.hideIf[0]] !== f.hideIf[1]) && itemIfOk(f, values);
+const fieldShown = (f, values) => (!f.showIf || (values || {})[f.showIf[0]] === f.showIf[1]) && (!f.hideIf || (Array.isArray(f.hideIf[1]) ? !f.hideIf[1].includes((values || {})[f.hideIf[0]]) : (values || {})[f.hideIf[0]] !== f.hideIf[1])) && itemIfOk(f, values);
 /** itemIf: [alan, öğe alanı, değer]: seçili arşiv öğesinin o alanı bu değer değilse gizle (manuel fırçada Başlık sorulmaz). Öğe seçilmemişse görünür. */
 function itemIfOk(f, values) {
   if (!f.itemIf) return true;
@@ -340,8 +342,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.44';
-const SEED_VERSION = 51;
+const APP_VERSION = 'v0.44.1';
+const SEED_VERSION = 52;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -889,6 +891,11 @@ const Store = {
           this.save('activities', { ...a, values: vals, cost });
         }
       }
+    }
+    if (v < 52 && v > 0) {
+      // v0.44.1: Film: TV/YouTube'da ücret ve Ödeme yok; yer her platformda sorulur, sinema dışında varsayılan Ev.
+      const fm = this.get('types', 'film');
+      if (fm && !fm.homeUnless) { const { placeIf, ...rest } = fm; this.save('types', { ...rest, ...FILM_HOME, fields: (rest.fields || []).map((f) => (f.id === 'pay' ? { ...f, hideIf: FILM_PAY_FIELD.hideIf } : f)) }); }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },

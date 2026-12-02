@@ -183,13 +183,15 @@ function epLabel(s, e, n = 1, short = false) {
   return short ? `S${s} B${ep}` : `${s}. sezon ${ep}. bölüm`;
 }
 // v0.44 (Ahmet): sinema dışında Ödeme: Abonelik (ücret sorulmaz) / Ücretli. Gider Eğlence › Sinema Bileti (sinemada) / Film Ücreti (platformdan satın alma).
-const FILM_PAY_FIELD = fld('pay', 'Ödeme', 'choice', { options: ['Abonelik', 'Ücretli'], seg: true, hideIf: ['platform', 'Sinema'] });
+const FILM_PAY_FIELD = fld('pay', 'Ödeme', 'choice', { options: ['Abonelik', 'Ücretli'], seg: true, hideIf: ['platform', ['Sinema', 'TV', 'YouTube']] });
+// v0.44.1 (Ahmet): TV ve YouTube'da ücret sorulmaz; sinema dışında yer varsayılan Ev (sinemada son gidilen sinema).
+const FILM_HOME = { atHome: true, homeUnless: ['platform', 'Sinema'], costHideIf: ['platform', ['TV', 'YouTube']] };
 const FILM_PAY = { costUnless: ['pay', 'Abonelik'], defaultVals: { pay: 'Abonelik' }, catBy: ['platform', { Sinema: ['Eğlence', 'Sinema Bileti'] }, ['Eğlence', 'Film Ücreti']] };
 // Film: yer ve bilet yalnızca platform "Sinema" ise; sinema yeri son gidilen sinemadan gelir.
 // Film arşivden seçilir (bir kere eklenir); aynı filmi tekrar izleyince "2. izleyiş" sayılır.
 const FILM = { name: 'Film izleme', emoji: '🎬', color: '#dc2626', usesDuration: true, durationInput: true, defaultDur: 120, quick: [90, 100, 120, 135, 150, 180],
-  usesCost: true, usesPlace: true, usesTicket: true, placeBy: 'platform', placeIf: ['platform', 'Sinema'], ticketIf: ['platform', 'Sinema'], category: 'Eğlence',
-  ...FILM_PAY,
+  usesCost: true, usesPlace: true, usesTicket: true, placeBy: 'platform', ticketIf: ['platform', 'Sinema'], category: 'Eğlence',
+  ...FILM_PAY, ...FILM_HOME,
   fields: [fld('film', 'Film', 'item', { itemTypes: ['i_film'] }), fld('platform', 'Platform', 'choice', opts('Sinema', ...SERIES_PLATFORMS)), FILM_PAY_FIELD, fld('rating', 'Puanım', 'rating', { max: 10 })] }; // v0.44: 10 üzerinden
 // Arşivdeki film: izlenince arşive girer; durum sorulmaz, kartında izleyişler ve puanlar birikir.
 const FILM_ITEM = { name: 'Film', emoji: '🎬', color: '#dc2626', usesCost: false, noBuy: true, instant: true, noAutoDate: true, defaultStatus: 'done', doneLabel: 'İzlendi', useLabel: 'İzleme', category: 'Eğlence',
@@ -208,7 +210,7 @@ const MATCH = { name: 'Spor müsabakası', emoji: '🏟️', color: '#65a30d', u
   fields: [fld('name', 'Müsabaka adı', 'text'), fld('org', 'Organizasyon', 'text'), fld('branch', 'Branş', 'choice', opts('Futbol', 'Basketbol', 'Voleybol', 'Tenis', 'Formula 1', 'Diğer')),
     fld('where', 'Nerede izledim', 'choice', { options: [STADIUM, 'Evde / TV'], seg: true })] };
 /** Alan, başka bir alanın değerine göre görünür mü (showIf: eşitse, hideIf: eşitse gizle). */
-const fieldShown = (f, values) => (!f.showIf || (values || {})[f.showIf[0]] === f.showIf[1]) && (!f.hideIf || (values || {})[f.hideIf[0]] !== f.hideIf[1]) && itemIfOk(f, values);
+const fieldShown = (f, values) => (!f.showIf || (values || {})[f.showIf[0]] === f.showIf[1]) && (!f.hideIf || (Array.isArray(f.hideIf[1]) ? !f.hideIf[1].includes((values || {})[f.hideIf[0]]) : (values || {})[f.hideIf[0]] !== f.hideIf[1])) && itemIfOk(f, values);
 /** itemIf: [alan, öğe alanı, değer]: seçili arşiv öğesinin o alanı bu değer değilse gizle (manuel fırçada Başlık sorulmaz). Öğe seçilmemişse görünür. */
 function itemIfOk(f, values) {
   if (!f.itemIf) return true;
@@ -340,8 +342,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.44';
-const SEED_VERSION = 51;
+const APP_VERSION = 'v0.44.1';
+const SEED_VERSION = 52;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -889,6 +891,11 @@ const Store = {
           this.save('activities', { ...a, values: vals, cost });
         }
       }
+    }
+    if (v < 52 && v > 0) {
+      // v0.44.1: Film: TV/YouTube'da ücret ve Ödeme yok; yer her platformda sorulur, sinema dışında varsayılan Ev.
+      const fm = this.get('types', 'film');
+      if (fm && !fm.homeUnless) { const { placeIf, ...rest } = fm; this.save('types', { ...rest, ...FILM_HOME, fields: (rest.fields || []).map((f) => (f.id === 'pay' ? { ...f, hideIf: FILM_PAY_FIELD.hideIf } : f)) }); }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -1817,10 +1824,10 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     if (type && type.placeBy && !src) {
       const last = Store.list('activities').filter((a) => a.typeId === typeId && a.values && a.values[type.placeBy]).sort((a, b) => b.start - a.start)[0];
       if (last && !base.values[type.placeBy]) base.values[type.placeBy] = last.values[type.placeBy];
-      if (!base.placeId && base.values[type.placeBy]) base.placeId = lastPlaceFor(typeId, type.placeBy, base.values[type.placeBy]);
+      if (!base.placeId && base.values[type.placeBy]) base.placeId = type.homeUnless && base.values[type.placeBy] !== type.homeUnless[1] ? homeId() : lastPlaceFor(typeId, type.placeBy, base.values[type.placeBy]);
     }
     // Ev rutinleri (uyku, duş…): yer, Ayarlar › Ev'de seçilen ev olarak gelir (değiştirilebilir). Tıraşta yalnız "Evde" iken.
-    if (type && type.atHome && !src && !base.placeId && (!type.homeIf || base.values[type.homeIf[0]] === type.homeIf[1])) base.placeId = homeId();
+    if (type && type.atHome && !src && !base.placeId && (!type.homeIf || base.values[type.homeIf[0]] === type.homeIf[1]) && (!type.homeUnless || base.values[type.homeUnless[0]] !== type.homeUnless[1])) base.placeId = homeId();
     // Tiyatro: satın alma yeri ve tarihi her zaman sorulur; tarih, gösteri geçmişteyse gösteri günü.
     if (type && type.ticketAlways && !base.ticket) base.ticket = { boughtAt: Math.min(Date.now(), base.start), seller: '', seat: '', code: '' };
     // Seçime bağlı gider kategorisi (tıraşta Sakal → Sakal Tıraşı) baştan doğru gelir.
@@ -1833,7 +1840,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   const setVal = (fid, v) => setS((x) => {
     const n = { ...x, values: { ...x.values, [fid]: v } };
     // Evde/Berberde gibi seçim değişince yer, o seçimle son kullanılan yerden gelir.
-    if (type.placeBy === fid && !existing) n.placeId = lastPlaceFor(typeId, fid, v) || (type.atHome && type.homeIf && type.homeIf[0] === fid && v === type.homeIf[1] ? homeId() : null);
+    if (type.placeBy === fid && !existing) n.placeId = type.homeUnless && type.homeUnless[0] === fid && v !== type.homeUnless[1] ? homeId() // v0.44.1 Film: sinema dışında Ev
+      : lastPlaceFor(typeId, fid, v) || (type.atHome && type.homeIf && type.homeIf[0] === fid && v === type.homeIf[1] ? homeId() : null);
     // Branşa göre gider kategorisi (futbol → Futbol Maç Bileti).
     if (type.catBy && fid === type.catBy[0] && x.cost && !x.cost.income) n.cost = { ...x.cost, catId: M.byPath(false, type.catBy[1][v] || type.catBy[2]) || x.cost.catId };
     // Film: sinemada ücret "Sinema Bileti", evde/platformda "Eğlence".
@@ -1889,6 +1897,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   // Ücret bazı türlerde bir seçime bağlı (ör. tıraşta sadece "Berberde").
   const showCost = type.usesCost && (!type.costIf || s.values[type.costIf[0]] === type.costIf[1])
     && (!type.homeSrc || !atHomeNow || s.values[type.homeSrc[0]] !== type.homeSrc[1]) // Yemek: Ev yapımında ücret yok
+    && (!type.costHideIf || !type.costHideIf[1].includes(s.values[type.costHideIf[0]])) // v0.44.1 Film: TV/YouTube'da ücret yok
     && (!type.costUnless || s.values[type.costUnless[0]] !== type.costUnless[1] || !shownFields.some((f) => f.id === type.costUnless[0])); // v0.44 Film: Abonelikte ücret yok
   // Film: yer ve bilet yalnızca "Sinema" seçilince.
   const showPlace = (type.usesPlace || type.atHome) && (!type.placeIf || s.values[type.placeIf[0]] === type.placeIf[1]);

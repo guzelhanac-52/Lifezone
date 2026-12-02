@@ -8,7 +8,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   acts.push({ id: 'f0', typeId: 'film', start: Date.now() - 20 * 86400e3, end: Date.now() - 20 * 86400e3 + 7200e3, values: { name: 'Eski', platform: 'Sinema', rating: 4 }, placeId: 'p1', cost: { amount: 300, income: false, category: 'Eğlence › Sinema Bileti' } });
   acts.push({ id: 'f1', typeId: 'film', start: Date.now() - 30 * 86400e3, end: Date.now() - 30 * 86400e3 + 7200e3, values: { name: 'Eski2', platform: 'Netflix', rating: 3 }, cost: { amount: 99, income: false, category: 'Eğlence' } });
   acts.push({ id: 'f2', typeId: 'film', start: Date.now() - 40 * 86400e3, end: Date.now() - 40 * 86400e3 + 7200e3, values: { name: 'Eski3', platform: 'Disney+' } });
-  const pre = { items, activities: acts, places: [{ id: 'p1', name: 'Cinemaximum Kanyon', lat: 41.08, lon: 29.01 }] };
+  const pre = { items, activities: acts, meta: [{ id: 'prefs', homeId: 'ph' }], places: [{ id: 'p1', name: 'Cinemaximum Kanyon', lat: 41.08, lon: 29.01 }, { id: 'ph', name: 'Evim', lat: 39.9, lon: 32.8 }] };
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
   await ctx.addInitScript((d) => { if (!sessionStorage.getItem('x')) { localStorage.setItem('lifezone.local.v1', d); sessionStorage.setItem('x', 1); } localStorage.setItem('lifezone.tab', 'timeline'); }, JSON.stringify(pre));
   const page = await ctx.newPage();
@@ -28,6 +28,11 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.click('.sheet >> nth=-1 >> .seg button:has-text("Ücretli")'); await page.waitForTimeout(100);
   console.log('ücretli: cost shown', await page.locator('#act-cat').count(), '| cat', await page.textContent('#act-cat'));
   await page.click('.sheet >> nth=-1 >> .seg button:has-text("Abonelik")'); await page.waitForTimeout(100);
+  console.log('netflix place:', (await page.locator('.sheet >> nth=-1').textContent()).includes('Evim') ? 'Evim' : 'yok');
+  await page.selectOption('#f-platform', 'YouTube'); await page.waitForTimeout(100);
+  console.log('youtube: pay seg', await page.locator('.sheet >> nth=-1 >> .seg button:has-text("Abonelik")').count(), '| cost', await page.locator('#act-cat').count());
+  await page.selectOption('#f-platform', 'TV'); await page.waitForTimeout(100);
+  console.log('tv: pay seg', await page.locator('.sheet >> nth=-1 >> .seg button:has-text("Abonelik")').count(), '| cost', await page.locator('#act-cat').count());
   // Film arşivden seçilir: arşivde yoksa aynı yerden yeni film eklenir.
   await page.click('#f-film'); await page.fill('#ip-q', 'Dune'); await page.click('button:has-text("+ Yeni film")'); await page.waitForTimeout(150);
   console.log('item editor title:', await page.inputValue('#item-title'), '| release empty:', (await page.inputValue('#f-release')) === '');
@@ -63,12 +68,12 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('lifezone.local.v1'));
     d.meta = d.meta.map((m) => (m.id === 'seed' ? { ...m, v: 50 } : m));
     d.cats = d.cats.filter((c) => c.name !== 'Film Ücreti');
-    d.types = d.types.map((t) => { if (t.id !== 'film') return t; const { costUnless, catBy, defaultVals, ...r } = t; return { ...r, fields: r.fields.filter((f) => f.id !== 'pay').map((f) => { const { max, ...x } = f; return x; }) }; });
+    d.types = d.types.map((t) => { if (t.id !== 'film') return t; const { costUnless, catBy, defaultVals, atHome, homeUnless, costHideIf, ...r } = t; return { ...r, placeIf: ['platform', 'Sinema'], fields: r.fields.filter((f) => f.id !== 'pay').map((f) => { const { max, ...x } = f; return x; }) }; });
     d.activities = d.activities.map((a) => (a.id === 'f0' ? { ...a, values: { ...a.values, rating: 4 } } : a));
     localStorage.setItem('lifezone.local.v1', JSON.stringify(d)); });
   await page.goto('http://app.test/'); await page.waitForTimeout(900);
   const d2 = await db(), fm = d2.types.find((t) => t.id === 'film'), A = (id) => d2.activities.find((a) => a.id === id);
-  console.log('v0.44 migration:', JSON.stringify({ seed: d2.meta.find((m) => m.id === 'seed').v, max: fm.fields.find((f) => f.id === 'rating').max, fields: fm.fields.map((f) => f.id), cat: d2.cats.some((c) => c.name === 'Film Ücreti'),
+  console.log('v0.44 migration:', JSON.stringify({ seed: d2.meta.find((m) => m.id === 'seed').v, max: fm.fields.find((f) => f.id === 'rating').max, fields: fm.fields.map((f) => f.id), placeIf: fm.placeIf, homeUnless: fm.homeUnless, payHide: fm.fields.find((f) => f.id === 'pay').hideIf, cat: d2.cats.some((c) => c.name === 'Film Ücreti'),
     f0: [A('f0').values.rating, A('f0').values.pay, A('f0').cost.category], f1: [A('f1').values.rating, A('f1').values.pay, A('f1').cost.category], f2: A('f2').values.pay }));
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();
 })();
