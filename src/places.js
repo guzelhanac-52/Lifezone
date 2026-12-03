@@ -124,6 +124,23 @@ function MiniMap({ lat, lon, emoji, color }) {
   return html`<div class="map mini" ref=${ref}></div>`;
 }
 
+/** v0.47.4 (Ahmet): seyahatte kuş uçuşu km. Uçakta havalimanları arası; diğerlerinde yazılan il merkezleri arası. */
+function cityByName(t) {
+  const n = String(t || '').trim().toLocaleLowerCase(TR); if (!n) return null;
+  const all = window.LZ_CITIES || [];
+  return all.find((c) => c[0].toLocaleLowerCase(TR) === n) || all.find((c) => n.startsWith(c[0].toLocaleLowerCase(TR) + ' ')) || null;
+}
+function tripKm(v) {
+  v = v || {};
+  if (v.by === 'Uçak') {
+    const a = Store.get('places', v.fromAp), b = Store.get('places', v.toAp);
+    if (hasLoc(a) && hasLoc(b) && a.id !== b.id) return { km: Math.round(distKm(a, b)), how: 'havalimanları arası' };
+  }
+  const a = cityByName(v.from), b = cityByName(v.to);
+  if (a && b && a !== b) return { km: Math.round(distKm({ lat: a[2], lon: a[3] }, { lat: b[2], lon: b[3] })), how: 'il merkezleri arası' };
+  return null;
+}
+
 function nearestCity(lat, lon) {
   let best = null, bd = Infinity;
   for (const c of window.LZ_CITIES) {

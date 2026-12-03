@@ -53,6 +53,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.fill('#f-seller', 'Benim acentem');
   for (const [q, v] of [['#tk-gate', '204'], ['#tk-flight', 'PC2661'], ['#tk-ticketno', '624-123'], ['#tk-seat', '14C'], ['#tk-code', 'XYZ789'], ['#act-amount', '1500']]) await page.fill(q, v);
   const cat = await page.textContent('.sheet >> nth=-1 >> .field:has-text("Kategori")');
+  F(/Kuş uçuşu 1?\d\d\d? km \(havalimanları arası\)/.test(await page.textContent('#trip-km')), 'uçuşta kuş uçuşu km: ' + await page.textContent('#trip-km'));
   F(cat.includes('Uçak Bileti'), 'gider kategorisi: ' + cat.replace(/\s+/g, ' '));
   await page.screenshot({ path: S + 'tv4-flight.png', fullPage: true });
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(300);
@@ -90,7 +91,9 @@ const { chromium } = require('playwright'); const fs = require('fs');
   const rows = await page.$$eval('.travel-list .row', (x) => x.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
   console.log('arşiv seyahat:', JSON.stringify(rows));
   F(rows.length === 6 && rows.some((r) => r.includes('Ankara → Ordu') && r.includes('Özel Araç') && r.includes('450 km')), 'arşiv listesi');
-  F((await page.textContent('.tiles')).includes('450 km'), 'toplam km');
+  const tiles = await page.textContent('.tiles'); console.log('tiles', tiles.replace(/\s+/g, ' '));
+  F(/Kuş uçuşu toplam/.test(tiles), 'kuş uçuşu toplam');
+  F(rows.some((r) => r.includes('Ankara → İzmir') && /≈\d+ km kuş uçuşu/.test(r)), 'satırda kuş uçuşu km');
   await page.screenshot({ path: S + 'tv3-archive.png', fullPage: true });
   // Eski kaydı düzenle: km ve ücret görünür; Diğer seçili kalır.
   await page.click('.travel-list .row:has-text("Ankara → Ordu")'); await page.waitForTimeout(300);

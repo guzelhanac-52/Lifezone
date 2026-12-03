@@ -374,7 +374,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.47.3';
+const APP_VERSION = 'v0.47.4';
 const SEED_VERSION = 58;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -2122,6 +2122,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     ${shownFields.length > 0 && html`
       <div class="section-h">Bilgiler</div>
       <div class="group">${shownFields.filter((f) => !shownFields.some((g) => g.pair === f.id)).map((f) => f.pair ? html`<${PairInput} f=${f} g=${shownFields.find((x) => x.id === f.pair)} values=${s.values} setVal=${setVal} typeId=${typeId} />` : html`${type.episodes && f.kind === 'rating' && html`<${SeriesAvgRow} it=${epItem} f=${f} exceptId=${existing && existing.id} />`}<${FieldInput} f=${epField(f)} typeId=${typeId} values=${s.values} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
+    ${type.tripTitle && (() => { const tk = tripKm(s.values); return tk && html`<p class="note" id="trip-km">📏 Kuş uçuşu ${F.num(tk.km)} km (${tk.how})</p>`; })()}
     ${typeId === 'intimacy' && html`<div class="group" id="risk-row" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Gebelik riski</span><div class="ctl"><b id="risk-val">${Cycle.riskAt(s.start) || '–'}</b></div></div></div>
       <p class="note">${Cycle.has() ? '🌸 Eşinin adet takviminden kendiliğinden hesaplanır (Arşiv › Cinsel aktivite).' : html`Eşinin adet takvimi girilince kendiliğinden hesaplanır. <button class="linkbtn" id="risk-cycle" onClick=${() => Nav.push(CycleScreen)}>Adet takvimini aç</button>`}</p>`}
     ${type.transport && html`<${RouteSection} values=${s.values} route=${s.route}
@@ -2341,6 +2342,7 @@ function ActivityDetail({ id }) {
       return html`<div class="section-h">Rota <span class="right muted">${fits ? (a.route.mode === 'road' ? 'Yola oturan rota' : 'Elle çizilen rota') : 'Düz çizgi'}</span></div>
         <${RouteMini} pts=${routePts(a, f, to)} color=${veh ? veh[2] : null} dash=${veh ? veh[3] : null} />`;
     })()}
+    ${t && t.tripTitle && (() => { const tk = tripKm(a.values); return tk && html`<div class="group" id="det-tripkm" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Kuş uçuşu</span><div class="ctl num">${F.num(tk.km)} km <span class="muted small">${tk.how}</span></div></div></div>`; })()}
     ${a.ticket && html`<div class="section-h">Bilet</div><div class="group">
       <div class="field"><span class="lbl">Satın alındı</span><div class="ctl">${F.dateTime(a.ticket.boughtAt)}</div></div>
       ${a.ticket.seller && html`<div class="field"><span class="lbl">Satın alma yeri</span><div class="ctl">${a.ticket.seller}</div></div>`}
@@ -3941,7 +3943,8 @@ function TravelStats() {
   const all = Store.list('activities').filter((a) => a.typeId === 'travel' && (a.approx || a.start <= Date.now())).sort((a, b) => (a.approx ? 1 : 0) - (b.approx ? 1 : 0) || b.start - a.start);
   if (!all.length) return html`<div class="group" style=${{ marginTop: '12px' }}><button class="row tap" id="travel-add" onClick=${() => Nav.push(ActivityEditor, { typeId: 'travel' })}><${Badge} emoji="✈️" color="#0284c7" size="sm" /><div class="main"><div class="title">Seyahat ekle</div><div class="sub">Şehirlerarası yolculukların burada listelenir</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`;
   const v = (a) => a.values || {};
-  const km = all.reduce((t, a) => t + (typeof v(a).km === 'number' ? v(a).km : 0), 0);
+  const bird = (a) => { const tk = tripKm(v(a)); return tk ? tk.km : 0; };
+  const km = all.reduce((t, a) => t + bird(a), 0); // v0.47.4: kuş uçuşu toplam
   const cost = all.reduce((t, a) => t + (a.cost && a.cost.amount && !a.cost.income ? a.cost.amount : 0), 0);
   const count = (f) => { const m = {}; for (const a of all) { const k = (f(a) || '').trim(); if (k) m[k] = (m[k] || 0) + 1; } return Object.entries(m).sort((x, y) => y[1] - x[1]).map(([name, value]) => ({ name, value })); };
   const ap = (id) => Store.get('places', id);
@@ -3952,14 +3955,14 @@ function TravelStats() {
   return html`
     <div class="tiles" style=${{ marginTop: '12px' }}>
       <${Tile} k="Yolculuk" v=${all.length} />
-      <${Tile} k="Toplam km" v=${km ? F.num(km) + ' km' : '–'} />
+      <${Tile} k="Kuş uçuşu toplam" v=${km ? F.num(km) + ' km' : '–'} />
       <${Tile} k="Toplam ücret" v=${cost ? F.money(cost) : '–'} />
     </div>
     ${byVeh.length > 0 && html`<div class="section-h">Araç türü</div><${HBars} rows=${byVeh.map((r) => ({ ...r, name: (VE[r.name] || '🧳') + ' ' + r.name }))} fmt=${(x) => x + ' kez'} />`}
     ${byCity.length > 0 && html`<div class="section-h">En çok gittiğim şehirler</div><${HBars} rows=${byCity.slice(0, 8)} fmt=${(x) => x + ' kez'} />`}
     ${years.map((g) => html`<div class="section-h"><span>${g.k}</span><span class="right muted">${g.list.length} yolculuk</span></div>
       <div class="group travel-list">${g.list.map((a) => { const x = v(a), s = Q.signed(a);
-        const [fr, to] = ends(a), sub = [a.approx ? approxLabel(a.approx) : F.shortDate(a.start), x.by && ((VE[x.by] || '🧳') + ' ' + x.by), x.airline, x.company, typeof x.km === 'number' && x.km + ' km'].filter(Boolean).join(' · ');
+        const [fr, to] = ends(a), sub = [a.approx ? approxLabel(a.approx) : F.shortDate(a.start), x.by && ((VE[x.by] || '🧳') + ' ' + x.by), x.airline, x.company, typeof x.km === 'number' ? x.km + ' km' : bird(a) ? '≈' + F.num(bird(a)) + ' km kuş uçuşu' : ''].filter(Boolean).join(' · ');
         return html`<button class="row tap" onClick=${() => Nav.push(ActivityDetail, { id: a.id })}><${Badge} emoji="✈️" color="#0284c7" />
           <div class="main"><div class="title">${(fr || '?') + ' → ' + (to || '?')}</div><div class="sub">${sub}</div></div>
           ${s !== null && html`<div class=${'end ' + (s < 0 ? 'expense' : 'income')}>${(s < 0 ? '−' : '+') + F.money(Math.abs(s))}</div>`}</button>`; })}</div>`)}`;
@@ -4670,6 +4673,23 @@ function MiniMap({ lat, lon, emoji, color }) {
     return () => map.remove();
   }, [lat, lon, emoji, color]);
   return html`<div class="map mini" ref=${ref}></div>`;
+}
+
+/** v0.47.4 (Ahmet): seyahatte kuş uçuşu km. Uçakta havalimanları arası; diğerlerinde yazılan il merkezleri arası. */
+function cityByName(t) {
+  const n = String(t || '').trim().toLocaleLowerCase(TR); if (!n) return null;
+  const all = window.LZ_CITIES || [];
+  return all.find((c) => c[0].toLocaleLowerCase(TR) === n) || all.find((c) => n.startsWith(c[0].toLocaleLowerCase(TR) + ' ')) || null;
+}
+function tripKm(v) {
+  v = v || {};
+  if (v.by === 'Uçak') {
+    const a = Store.get('places', v.fromAp), b = Store.get('places', v.toAp);
+    if (hasLoc(a) && hasLoc(b) && a.id !== b.id) return { km: Math.round(distKm(a, b)), how: 'havalimanları arası' };
+  }
+  const a = cityByName(v.from), b = cityByName(v.to);
+  if (a && b && a !== b) return { km: Math.round(distKm({ lat: a[2], lon: a[3] }, { lat: b[2], lon: b[3] })), how: 'il merkezleri arası' };
+  return null;
 }
 
 function nearestCity(lat, lon) {
