@@ -145,7 +145,12 @@ const BUS_STATIONS = [[null, 'AŞTİ (Ankara Otogarı)', 'Ankara', 39.9187, 32.8
 // v0.47.8: tren garları (yaklaşık konum; yanlışsa Mekânlarım'dan düzeltilir).
 const TRAIN_STATIONS = [[null, 'Ankara YHT Garı', 'Ankara', 39.9360, 32.8430], [null, 'Söğütlüçeşme Garı', 'İstanbul', 40.9930, 29.0370],
   [null, 'Pendik Garı', 'İstanbul', 40.8776, 29.2340], [null, 'Eskişehir Garı', 'Eskişehir', 39.7770, 30.5160]];
-const HUB = { train: { list: TRAIN_STATIONS, kind: 'Tren garı', ph: 'Gar adı ya da il' }, air: { list: AIRPORTS, kind: 'Havalimanı', ph: 'Kod ya da ad (ESB, SAW…)' }, bus: { list: BUS_STATIONS, kind: 'Otogar', ph: 'Otogar adı ya da il' } };
+// v0.47.9: iskeleler (yaklaşık konum; yanlışsa Mekânlarım'dan düzeltilir).
+const PIERS = [[null, 'Yenikapı İskelesi', 'İstanbul', 41.0035, 28.9530], [null, 'Kabataş İskelesi', 'İstanbul', 41.0330, 28.9940],
+  [null, 'Kadıköy İskelesi', 'İstanbul', 40.9920, 29.0230], [null, 'Eminönü İskelesi', 'İstanbul', 41.0170, 28.9740],
+  [null, 'Bostancı İskelesi', 'İstanbul', 40.9520, 29.0950], [null, 'Yalova İskelesi', 'Yalova', 40.6560, 29.2750],
+  [null, 'Mudanya İskelesi', 'Bursa', 40.3760, 28.8830]];
+const HUB = { sea: { list: PIERS, kind: 'İskele', ph: 'İskele adı ya da il' }, train: { list: TRAIN_STATIONS, kind: 'Tren garı', ph: 'Gar adı ya da il' }, air: { list: AIRPORTS, kind: 'Havalimanı', ph: 'Kod ya da ad (ESB, SAW…)' }, bus: { list: BUS_STATIONS, kind: 'Otogar', ph: 'Otogar adı ya da il' } };
 const apLabel = (a) => (a[0] ? `${a[1]} (${a[0]})` : a[1]);
 /** Hazır havalimanını mekân olarak bulur ya da kaydeder; mekân kimliğini döndürür. */
 function hubSaved(a) { const re = a[0] && new RegExp('\\(' + a[0] + '\\)'); return Store.list('places').find((p) => (re ? re.test(p.name || '') : p.name === a[1])); }
@@ -234,7 +239,7 @@ function placeStats(pid) {
 const PLACE_KINDS = [['Ev', '🏠'], ['Arkadaş / akraba evi', '🏡'], ['İş', '💼'], ['Okul', '🏫'], ['Restoran', '🍽️'], ['Kafe', '☕'], ['Bar', '🍺'], ['Market', '🛒'],
   ['AVM', '🛍️'], ['Mağaza', '🏬'], ['Berber / kuaför', '💈'], ['Halısaha', '🥅'], ['Basketbol sahası', '🏀'], ['Spor salonu', '🏋️'], ['Stadyum', '🏟️'], ['Sinema', '🎬'], ['Tiyatro', '🎭'],
   ['Konser salonu', '🎵'], ['Hastane', '🏥'], ['Eczane', '💊'], ['Park', '🌳'], ['Plaj', '🏖️'], ['Cami', '🕌'], ['Müze', '🏛️'], ['Otel', '🏨'],
-  ['Havalimanı', '✈️'], ['Otogar', '🚏'], ['Tren garı', '🚉'], ['İstasyon / durak', '🚉'], ['İskele', '⛴️'], ['Benzinlik', '⛽'], ['Banka', '🏦'], ['Diğer', '📍']];
+  ['Havalimanı', '✈️'], ['Otogar', '🚏'], ['Tren garı', '🚉'], ['İskele', '⛴️'], ['İstasyon / durak', '🚉'], ['İskele', '⛴️'], ['Benzinlik', '⛽'], ['Banka', '🏦'], ['Diğer', '📍']];
 /** Konumu girilmiş mi? Acele kaydedilen (yalnız adı olan) mekânlarda konum yoktur. */
 const hasLoc = (p) => !!p && typeof p.lat === 'number' && typeof p.lon === 'number';
 /** Bilgisi eksik mekân: yalnızca adla kaydedilmiş, konumu/türü sonra girilecek. */

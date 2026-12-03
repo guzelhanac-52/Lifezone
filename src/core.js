@@ -133,7 +133,8 @@ const VEHICLES = [['Yaya', '🚶', '#64748b', '2 8'], ['Bisiklet', '🚲', '#16a
   ['Marmaray / Tren', '🚆', '#0f766e', null], ['Vapur', '⛴️', '#0284c7', '10 6'], ['Dolmuş / Minibüs', '🚐', '#9333ea', null], ['Uçak', '✈️', '#0369a1', '1 9']];
 /** v0.47.5: haritada iki nokta arası yolculuk: ulaşım kaydı ya da uçuş (kalkış → varış havalimanı, düz çizgi). */
 // v0.47.6: seyahat türüne göre kalkış/varış mekân alanları (uçak: havalimanı, otobüs: otogar).
-const TRIP_HUBS = { 'Uçak': ['fromAp', 'toAp', 'havalimanları'], 'Otobüs': ['fromBus', 'toBus', 'otogarlar', 'road'], 'Tren': ['fromSt', 'toSt', 'garlar', 'free'], 'Hızlı Tren': ['fromSt', 'toSt', 'garlar', 'free'] }; // v0.47.8 tren: kuş uçuşu, istersen raylara elle çizersin // 4.: yola oturan rota (v0.47.7, Ahmet: otobüste kuş uçuşu değil)
+const TRIP_HUBS = { 'Uçak': ['fromAp', 'toAp', 'havalimanları'], 'Otobüs': ['fromBus', 'toBus', 'otogarlar', 'road'], 'Tren': ['fromSt', 'toSt', 'garlar', 'free'], 'Hızlı Tren': ['fromSt', 'toSt', 'garlar', 'free'],
+  'Deniz Otobüsü': ['fromPier', 'toPier', 'iskeleler'], 'Vapur': ['fromPier', 'toPier', 'iskeleler'], 'Arabalı Vapur': ['fromPier', 'toPier', 'iskeleler'] }; // v0.47.9 deniz: düz çizgi, kuş uçuşu // v0.47.8 tren: kuş uçuşu, istersen raylara elle çizersin // 4.: yola oturan rota (v0.47.7, Ahmet: otobüste kuş uçuşu değil)
 /** Seyahatin rota değerleri (ulaşım gibi): { from, to, by, road }. */
 const tripMove = (v) => { const h = TRIP_HUBS[(v || {}).by]; return h ? { from: v[h[0]], to: v[h[1]], by: v.by, road: h[3] === 'road', draw: !!h[3] } : null; };
 function moveOf(a) {
@@ -144,7 +145,7 @@ function moveOf(a) {
   return null;
 }
 // v0.47.8: şehirlerarası türlerin çizgi rengi (ulaşım araç listesine girmez).
-const TRIP_VEH = { 'Tren': ['Tren', '🚆', '#0f766e', null], 'Hızlı Tren': ['Hızlı Tren', '🚄', '#be123c', null] };
+const TRIP_VEH = { 'Tren': ['Tren', '🚆', '#0f766e', null], 'Hızlı Tren': ['Hızlı Tren', '🚄', '#be123c', null], 'Deniz Otobüsü': ['Deniz Otobüsü', '🛥️', '#0369a1', '10 6'], 'Arabalı Vapur': ['Arabalı Vapur', '🚢', '#0e7490', '10 6'] };
 const vehicleOf = (name) => VEHICLES.find((x) => x[0] === name) || TRIP_VEH[name] || null;
 const TRANSPORT = { name: 'Ulaşım', emoji: '🚇', color: '#7c3aed', usesDuration: true, durationInput: true, defaultDur: 20, quick: [5, 10, 15, 20, 30, 45, 60], usesCost: true, transport: true, category: 'Ulaşım',
   fields: [fld('from', 'Nereden', 'place'), fld('to', 'Nereye', 'place'), fld('by', 'Araç', 'choice', { options: VEHICLES.map((v) => v[0]) }), fld('km', 'Mesafe', 'number', { unit: 'km' })] };
@@ -258,6 +259,8 @@ function itemIfOk(f, values) {
 const OWN_CAR = 'Özel Araç'; // v0.47.2: eskiden 'Özel araç'
 const BUS_COS = ['Pamukkale', 'Ali Osman Ulusoy'];
 const RAIL_COS = ['TCDD'];
+const SEA_COS = ['İDO', 'BUDO'];
+const SEA = ['Deniz Otobüsü', 'Vapur', 'Arabalı Vapur'];
 const TRAINS = ['Tren', 'Hızlı Tren'];
 const AIRLINES = ['Türk Hava Yolları', 'AJet', 'Pegasus', 'SunExpress'];
 const TRAVEL_KINDS = [OWN_CAR, 'Uçak', 'Otobüs', 'Hızlı Tren', 'Tren', 'Deniz Otobüsü', 'Vapur', 'Arabalı Vapur'];
@@ -266,15 +269,17 @@ const TRAVEL = { name: 'Seyahat', emoji: '✈️', color: '#0284c7', usesDuratio
   // v0.47.3 (Ahmet): Uçakta kalkış/varış havalimanı haritadan (mekân), Havayolu firması hazır liste, bilette kapı/uçuş/bilet/koltuk/PNR, gider Ulaşım ve Seyahat › Uçak Bileti.
   tripTitle: true, flightIf: ['by', 'Uçak'],
   catBy: ['by', { 'Uçak': ['Seyahat', 'Uçak Bileti'], 'Otobüs': ['Seyahat', 'Otobüs Bileti'], 'Tren': ['Seyahat', 'Tren Bileti'], 'Hızlı Tren': ['Seyahat', 'Tren Bileti'] }, ['Seyahat']],
-  fields: [fld('by', 'Seyahat türü', 'choice', { options: TRAVEL_KINDS }), fld('from', 'Nereden', 'text', { hideIf: ['by', ['Uçak', 'Otobüs', 'Tren', 'Hızlı Tren']], keepOld: true }), fld('to', 'Nereye', 'text', { hideIf: ['by', ['Uçak', 'Otobüs', 'Tren', 'Hızlı Tren']], keepOld: true }),
+  fields: [fld('by', 'Seyahat türü', 'choice', { options: TRAVEL_KINDS }), fld('from', 'Nereden', 'text', { hideIf: ['by', ['Uçak', 'Otobüs', 'Tren', 'Hızlı Tren', ...SEA]], keepOld: true }), fld('to', 'Nereye', 'text', { hideIf: ['by', ['Uçak', 'Otobüs', 'Tren', 'Hızlı Tren', ...SEA]], keepOld: true }),
     fld('fromAp', 'Kalkış havalimanı', 'place', { showIf: ['by', 'Uçak'], airport: true }), fld('toAp', 'Varış havalimanı', 'place', { showIf: ['by', 'Uçak'], airport: true }),
     fld('fromBus', 'Kalkış otogarı', 'place', { showIf: ['by', 'Otobüs'], hub: 'bus', airport: true }), fld('toBus', 'Varış otogarı', 'place', { showIf: ['by', 'Otobüs'], hub: 'bus', airport: true }),
     fld('airline', 'Havayolu firması', 'text', { showIf: ['by', 'Uçak'], suggest: AIRLINES }), fld('busCo', 'Otobüs firması', 'text', { showIf: ['by', 'Otobüs'], suggest: BUS_COS }),
     fld('fromSt', 'Kalkış garı', 'place', { showIf: ['by', ['Tren', 'Hızlı Tren']], hub: 'train', airport: true }), fld('toSt', 'Varış garı', 'place', { showIf: ['by', ['Tren', 'Hızlı Tren']], hub: 'train', airport: true }),
     fld('rail', 'Demiryolu firması', 'text', { showIf: ['by', ['Tren', 'Hızlı Tren']], suggest: RAIL_COS }),
-    fld('company', 'Firma', 'text', { hideIf: ['by', [OWN_CAR, 'Uçak', 'Otobüs', 'Tren', 'Hızlı Tren']], keepOld: true }), fld('km', 'Mesafe', 'number', { unit: 'km', oldOnly: true })] };
+    fld('fromPier', 'Kalkış iskelesi', 'place', { showIf: ['by', SEA], hub: 'sea', airport: true }), fld('toPier', 'Varış iskelesi', 'place', { showIf: ['by', SEA], hub: 'sea', airport: true }),
+    fld('seaCo', 'Firma', 'text', { showIf: ['by', SEA], suggest: SEA_COS }),
+    fld('company', 'Firma', 'text', { hideIf: ['by', [OWN_CAR, 'Uçak', 'Otobüs', 'Tren', 'Hızlı Tren', ...SEA]], keepOld: true }), fld('km', 'Mesafe', 'number', { unit: 'km', oldOnly: true })] };
 const AIR_SELLERS = ['THY mobil', 'AJet mobil', 'enuygun.com', 'ucuzabilet.com', 'flypgs.com'];
-const TRIP_SELLERS = { 'Uçak': AIR_SELLERS, 'Otobüs': ['obilet.com', 'Firma gişesi'], 'Tren': ['TCDD mobil'], 'Hızlı Tren': ['TCDD mobil'] };
+const TRIP_SELLERS = { 'Uçak': AIR_SELLERS, 'Otobüs': ['obilet.com', 'Firma gişesi'], 'Tren': ['TCDD mobil'], 'Hızlı Tren': ['TCDD mobil'], 'Deniz Otobüsü': ['İDO mobil', 'BUDO mobil'], 'Vapur': ['İDO mobil', 'BUDO mobil'], 'Arabalı Vapur': ['İDO mobil', 'BUDO mobil'] };
 // Bilette türe göre ek alanlar (Koltuk ve PNR hep var).
 const TICKET_EXTRA = { 'Uçak': [['gate', 'Kapı no', 'ör. 204'], ['flight', 'Uçuş no', 'ör. TK2160'], ['ticketNo', 'Bilet no', '']], 'Tren': [['tripNo', 'Sefer no', 'ör. 81002'], ['wagon', 'Vagon no', 'ör. 3']], 'Hızlı Tren': [['tripNo', 'Sefer no', 'ör. 81002'], ['wagon', 'Vagon no', 'ör. 3']] };
 const TICKET_KEYS = [['gate', 'Kapı no'], ['flight', 'Uçuş no'], ['tripNo', 'Sefer no'], ['wagon', 'Vagon no'], ['ticketNo', 'Bilet no']];
@@ -398,8 +403,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.47.8';
-const SEED_VERSION = 61;
+const APP_VERSION = 'v0.47.9';
+const SEED_VERSION = 62;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1038,6 +1043,12 @@ const Store = {
       const tv = this.get('types', 'travel');
       if (tv) { const keep = (tv.fields || []).filter((f) => !TRAVEL.fields.some((x) => x.id === f.id)); this.save('types', { ...tv, fields: [...TRAVEL.fields, ...keep] }); }
       for (const a of this.list('activities')) if (a.typeId === 'travel' && a.values && TRAINS.includes(a.values.by) && a.values.company && !a.values.rail) { const { company, ...rest } = a.values; this.save('activities', { ...a, values: { ...rest, rail: company } }); }
+    }
+    if (v < 62 && v > 0) {
+      // v0.47.9 (Ahmet): deniz otobüsü / vapur / arabalı vapurda kalkış/varış iskelesi, firma İDO/BUDO (eski Firma → seaCo).
+      const tv = this.get('types', 'travel');
+      if (tv) { const keep = (tv.fields || []).filter((f) => !TRAVEL.fields.some((x) => x.id === f.id)); this.save('types', { ...tv, fields: [...TRAVEL.fields, ...keep] }); }
+      for (const a of this.list('activities')) if (a.typeId === 'travel' && a.values && SEA.includes(a.values.by) && a.values.company && !a.values.seaCo) { const { company, ...rest } = a.values; this.save('activities', { ...a, values: { ...rest, seaCo: company } }); }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
