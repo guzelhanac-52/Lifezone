@@ -383,7 +383,7 @@ const DEFAULT_TYPES = [
   act({ id: 'measure', ...MEASURE }),
   act({ id: 'hospital', ...HOSPITAL }),
   act({ id: 'education', name: 'Eğitim', emoji: '🎓', color: '#2563eb', durationInput: true, defaultDur: 60, quick: [30, 45, 60, 90, 120, 180, 240], placeLabel: 'Eğitim yeri', usesCost: true, usesPlace: true, category: 'Eğitim', fields: [fld('name', 'Ad', 'text'), fld('inst', 'Kurum', 'text')] }),
-  act({ id: 'exam', name: 'Sınav', emoji: '✏️', color: '#ca8a04', durationInput: true, defaultDur: 60, quick: [45, 60, 90, 120, 150, 180], placeLabel: 'Sınav yeri', usesCost: true, usesPlace: true, category: 'Eğitim', fields: [fld('name', 'Ad', 'text'), fld('inst', 'Kurum', 'text'), fld('score', 'Sonuç puanı', 'number'), fld('rank', 'Sonuç sıralama', 'number')] }),
+  act({ id: 'exam', name: 'Sınav', emoji: '✏️', color: '#ca8a04', durationInput: true, defaultDur: 60, quick: [45, 60, 90, 120, 150, 180], placeLabel: 'Sınav yeri', usesCost: true, usesPlace: true, category: 'Eğitim', fields: [fld('name', 'Ad', 'text'), fld('inst', 'Sınavı Düzenleyen Kurum', 'text', { suggest: [] }), fld('reqInst', 'Sınav Talep Eden Kurum', 'text', { suggest: [] }), fld('score', 'Sonuç puanı', 'number'), fld('rank', 'Sonuç sıralama', 'number')] }),
   act(SHOPPING),
   act({ id: 'food', ...FOOD }),
   act({ id: 'coffee', name: 'Kahve', emoji: '☕', color: '#92400e', usesDuration: false, usesCost: true, usesPlace: true, category: 'Kafe', fields: [fld('drink', 'İçecek', 'text')] }),
@@ -404,8 +404,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.47.10';
-const SEED_VERSION = 63;
+const APP_VERSION = 'v0.48';
+const SEED_VERSION = 64;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1054,6 +1054,21 @@ const Store = {
     if (v < 63 && v > 0) {
       const tv = this.get('types', 'travel');
       if (tv) { const keep = (tv.fields || []).filter((f) => !TRAVEL.fields.some((x) => x.id === f.id)); this.save('types', { ...tv, fields: [...TRAVEL.fields, ...keep] }); }
+    }
+    if (v < 64 && v > 0) {
+      // v0.48 SINAV (Ahmet): Kurum → Sınavı Düzenleyen Kurum, yeni Sınav Talep Eden Kurum (elle yazılan hatırlanır); gider Eğitim › Sınav Ücreti (eski Eğitim sınav giderleri taşınır).
+      const ex = this.get('types', 'exam'), def = DEFAULT_TYPES.find((t) => t.id === 'exam');
+      if (ex) {
+        const fl = (ex.fields || []).map((f) => (f.id === 'inst' ? { ...f, name: 'Sınavı Düzenleyen Kurum', suggest: f.suggest || [] } : f));
+        if (!fl.some((f) => f.id === 'reqInst')) { const i = fl.findIndex((f) => f.id === 'inst'); fl.splice(i >= 0 ? i + 1 : fl.length, 0, def.fields.find((f) => f.id === 'reqInst')); }
+        this.save('types', { ...ex, fields: fl });
+      }
+      const ed = M.byPath(false, ['Eğitim']), sid = catId(false, 'Eğitim', 'Sınav Ücreti');
+      if (ed) {
+        if (!this.get('cats', sid)) this.save('cats', { id: sid, name: 'Sınav Ücreti', income: false, parentId: ed, order: M.subs(ed).length });
+        for (const a of this.list('activities')) if (a.typeId === 'exam' && a.cost && !a.cost.income && (!a.cost.catId || a.cost.catId === ed))
+          this.save('activities', { ...a, cost: { ...a.cost, catId: sid, category: M.path(sid) } });
+      }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -2894,7 +2909,7 @@ const DEFAULT_CATS = {
     ['Spor', '⚽', ['Halı Saha Ücreti', 'Basketbol Sahası Ücreti']],
     ['Kişisel Bakım', '💈', ['Sakal Tıraşı']],
     ['Sağlık', '🏥', []],
-    ['Eğitim', '🎓', ['Kitap']],
+    ['Eğitim', '🎓', ['Kitap', 'Sınav Ücreti']],
     ['Kitap ve Oyun', '📚', ['PS5 Oyunu', 'PC Oyunu']],
     ['Diğer', '📦', []],
   ],
@@ -2920,7 +2935,7 @@ const DEFAULT_ACCOUNTS = [
 // Hazır türlerin varsayılan kategorisi.
 const TYPE_CAT = {
   haircut: ['Kişisel Bakım'], football: ['Spor', 'Halı Saha Ücreti'], basketball: ['Spor', 'Basketbol Sahası Ücreti'], gym: ['Spor'], film: ['Eğlence', 'Sinema Bileti'], theatre: ['Eğlence', 'Tiyatro Bileti'],
-  concert: ['Eğlence', 'Konser Bileti'], match: ['Eğlence'], travel: ['Seyahat'], hospital: ['Sağlık'], education: ['Eğitim'], exam: ['Eğitim'], shopping: ['Diğer'],
+  concert: ['Eğlence', 'Konser Bileti'], match: ['Eğlence'], travel: ['Seyahat'], hospital: ['Sağlık'], education: ['Eğitim'], exam: ['Eğitim', 'Sınav Ücreti'], shopping: ['Diğer'],
   food: ['Yeme-İçme'], coffee: ['Yeme-İçme', 'İçecekler'], i_book: ['Eğitim', 'Kitap'], i_magazine: ['Eğlence', 'Dergi'], i_newspaper: ['Eğlence', 'Gazete'],
   i_ps5: ['Kitap ve Oyun', 'PS5 Oyunu'], i_pc: ['Kitap ve Oyun', 'PC Oyunu'], i_series: ['Eğlence'], i_clothes: ['Giyim'],
   i_toothbrush: ['Kişisel Bakım'], i_cleats: ['Giyim', 'Ayakkabı'], transport: ['Seyahat'], i_brushhead: ['Kişisel Bakım'],
