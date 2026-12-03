@@ -294,10 +294,18 @@ const HOSPITAL_DONE = ['Tahlil', 'Görüntüleme', 'Tedavi / işlem', 'Reçete',
 const LAB_TESTS = [['Hemoglobin', 'g/dL'], ['Lökosit (WBC)', '10³/µL'], ['Trombosit', '10³/µL'], ['Açlık kan şekeri', 'mg/dL'], ['HbA1c', '%'],
   ['Total kolesterol', 'mg/dL'], ['LDL kolesterol', 'mg/dL'], ['HDL kolesterol', 'mg/dL'], ['Trigliserit', 'mg/dL'], ['Kreatinin', 'mg/dL'], ['Ürik asit', 'mg/dL'],
   ['ALT', 'U/L'], ['AST', 'U/L'], ['TSH', 'mIU/L'], ['B12 vitamini', 'pg/mL'], ['D vitamini', 'ng/mL'], ['Ferritin', 'ng/mL'], ['Demir', 'µg/dL'], ['CRP', 'mg/L'], ['Sedimantasyon', 'mm/sa']];
+// v0.49.1 (Ahmet): hazır listeler (elle yazılan da hatırlanır); doktor = akademik unvan + isim ('Uzm. Dr. Ali KOÇ').
+const DIAGS = ['Soğuk Algınlığı', 'Baş Ağrısı', 'Diş Ağrısı'];
+const INST_TYPES = ['Devlet Hastanesi', 'Şehir Hastanesi', 'Eğitim ve Araştırma Hastanesi', 'Üniversite Hastanesi', 'Ağız ve Diş Sağlığı Merkezi', 'Aile Hekimliği', 'Özel Hastane', 'Özel Tıp Merkezi', 'Özel Muayenehane'];
+const INST_TYPE_RN = { 'Devlet hastanesi': 'Devlet Hastanesi', 'Şehir hastanesi': 'Şehir Hastanesi', 'Eğitim ve araştırma hastanesi': 'Eğitim ve Araştırma Hastanesi', 'Üniversite hastanesi': 'Üniversite Hastanesi', 'Özel hastane': 'Özel Hastane', 'Aile sağlığı merkezi': 'Aile Hekimliği', 'Özel muayenehane': 'Özel Muayenehane' };
+const BRANCHES = ['Acil Tıp', 'Göğüs Hastalıkları', 'Göz Hastalıkları', 'İç Hastalıkları', 'Nöroloji', 'Ağız ve Diş Sağlığı', 'Deri ve Zührevi Hastalıkları', 'Üroloji'];
+const DOC_TITLES = ['Dr.', 'Uzm. Dr.', 'Doç. Dr.', 'Prof. Dr.', 'Dt.'];
+/** 'Uzm. Dr. Ali KOÇ' → ['Uzm. Dr.', 'Ali KOÇ'] (en uzun eşleşen unvan). */
+const splitDocTitle = (v) => { const s = String(v || '').replace(/^\s+/, ''), t = [...DOC_TITLES].sort((a, b) => b.length - a.length).find((x) => s.toLocaleLowerCase('tr').startsWith(x.toLocaleLowerCase('tr') + ' ') || s.toLocaleLowerCase('tr') === x.toLocaleLowerCase('tr')); return t ? [t, s.slice(t.length).replace(/^\s+/, '')] : ['', s]; };
 const HOSPITAL = { name: 'Hastane ziyareti', emoji: '🏥', color: '#e11d48', usesDuration: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30, 45, 60], usesCost: true, usesPlace: true, category: 'Sağlık',
-  fields: [fld('diag', 'Hastalık / tanı', 'text'), fld('inst', 'Kurum', 'text'),
-    fld('instType', 'Kurum türü', 'choice', opts('Devlet hastanesi', 'Şehir hastanesi', 'Eğitim ve araştırma hastanesi', 'Üniversite hastanesi', 'Özel hastane', 'Aile sağlığı merkezi', 'Özel muayenehane', 'Diğer')),
-    fld('branch', 'Branş', 'text'), fld('doctor', 'Doktor', 'text'),
+  fields: [fld('diag', 'Hastalık / tanı', 'text', { suggest: DIAGS }), fld('inst', 'Kurum', 'text'),
+    fld('instType', 'Kurum türü', 'choice', { options: INST_TYPES }),
+    fld('branch', 'Branş', 'text', { suggest: BRANCHES }), fld('doctor', 'Doktor', 'text', { titles: DOC_TITLES }),
     fld('visit', 'Ziyaret türü', 'choice', opts('Muayene', 'Kontrol', 'Acil', 'Sadece rapor', 'Diğer')),
     fld('done', 'Neler yapıldı', 'multi', { options: HOSPITAL_DONE }),
     fld('labs', 'Tahlil sonuçları', 'labs', { showIf: ['done', 'Tahlil'], keepOld: true }),
@@ -423,8 +431,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.49';
-const SEED_VERSION = 66;
+const APP_VERSION = 'v0.49.1';
+const SEED_VERSION = 67;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1106,6 +1114,12 @@ const Store = {
         if (x.meds && String(x.meds).trim() && !done.includes('Reçete')) done.push('Reçete');
         if (done.length) { x.done = HOSPITAL_DONE.filter((d) => done.includes(d)); this.save('activities', { ...a, values: x }); }
       }
+    }
+    if (v < 67 && v > 0) {
+      // v0.49.1 (Ahmet): tanı/branş hazır liste, yeni kurum türleri (eski adlar yeni yazılışa; Aile sağlığı merkezi → Aile Hekimliği), doktor unvanı.
+      const hp = this.get('types', 'hospital');
+      if (hp) this.save('types', { ...hp, fields: (hp.fields || []).map((f) => HOSPITAL.fields.find((x) => x.id === f.id && ['diag', 'instType', 'branch', 'doctor'].includes(x.id)) || f) });
+      for (const a of this.list('activities')) if (a.typeId === 'hospital' && a.values && INST_TYPE_RN[a.values.instType]) this.save('activities', { ...a, values: { ...a.values, instType: INST_TYPE_RN[a.values.instType] } });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -2399,6 +2413,12 @@ function FieldInput({ f, value, onChange, typeId, values }) {
   const [open, setOpen] = useState(false);
   if (f.kind === 'place' && f.airport) return html`<${AirportInput} f=${f} value=${value} onChange=${onChange} />`;
   if (f.kind === 'names') return html`<${NamesInput} f=${f} value=${value} onChange=${onChange} typeId=${typeId} />`;
+  if (f.titles) { // v0.49.1: doktor: solda akademik unvan, sağda isim; 'Uzm. Dr. Ali KOÇ' olarak saklanır
+    const [t, n] = splitDocTitle(value), put = (tt, nn) => onChange([tt, nn].filter(Boolean).join(' ') || null);
+    return html`<div class="field"><label for=${id}>${f.name}</label><div class="ctl" style=${{ display: 'flex', gap: '6px' }}>
+      <select class="in" id=${id + '-title'} value=${t} style=${{ flex: '0 0 auto', width: 'auto' }} onChange=${(e) => put(e.target.value, n)}><option value="">Unvan</option>${f.titles.map((o) => html`<option value=${o}>${o}</option>`)}</select>
+      <input class="in" id=${id} value=${n} placeholder="Ad Soyad" autocomplete="off" onInput=${(e) => put(t, e.target.value)} /></div></div>`;
+  }
   if (f.kind === 'labs') return html`<${LabsInput} f=${f} value=${value} onChange=${onChange} />`;
   if (f.kind === 'multi') { // v0.49: çoklu seçim (dokun: seç / kaldır)
     const cur = Array.isArray(value) ? value : (value ? [value] : []);
