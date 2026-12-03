@@ -242,11 +242,18 @@ function itemIfOk(f, values) {
 }
 // Seyahat: özel araçta firma ve bilet (koltuk, numara) sorulmaz, mesafe sorulur.
 const OWN_CAR = 'Özel Araç'; // v0.47.2: eskiden 'Özel araç'
+const AIRLINES = ['Türk Hava Yolları', 'AJet', 'Pegasus', 'SunExpress'];
 const TRAVEL_KINDS = [OWN_CAR, 'Uçak', 'Otobüs', 'Hızlı Tren', 'Tren', 'Deniz Otobüsü', 'Vapur', 'Arabalı Vapur'];
 const TRAVEL = { name: 'Seyahat', emoji: '✈️', color: '#0284c7', usesDuration: true, durationInput: true, defaultDur: 60, quick: [30, 60, 90, 120, 180, 240, 360, 480], usesCost: true, usesPlace: false, usesTicket: true, ticketAlways: true, ticketUnless: ['by', OWN_CAR], category: 'Seyahat',
   costHideIf: ['by', [OWN_CAR]], // v0.47.2 (Ahmet): Seyahat türü en üstte; özel araçta ücret ve km sorulmaz (eski km/ücret kayıtta kalır, düzenlerken görünür)
-  fields: [fld('by', 'Seyahat türü', 'choice', { options: TRAVEL_KINDS }), fld('from', 'Nereden', 'text'), fld('to', 'Nereye', 'text'),
-    fld('company', 'Firma', 'text', { hideIf: ['by', OWN_CAR] }), fld('km', 'Mesafe', 'number', { unit: 'km', oldOnly: true })] };
+  // v0.47.3 (Ahmet): Uçakta kalkış/varış havalimanı haritadan (mekân), Havayolu firması hazır liste, bilette kapı/uçuş/bilet/koltuk/PNR, gider Ulaşım ve Seyahat › Uçak Bileti.
+  tripTitle: true, flightIf: ['by', 'Uçak'],
+  catBy: ['by', { 'Uçak': ['Seyahat', 'Uçak Bileti'], 'Otobüs': ['Seyahat', 'Otobüs Bileti'], 'Tren': ['Seyahat', 'Tren Bileti'], 'Hızlı Tren': ['Seyahat', 'Tren Bileti'] }, ['Seyahat']],
+  fields: [fld('by', 'Seyahat türü', 'choice', { options: TRAVEL_KINDS }), fld('from', 'Nereden', 'text', { hideIf: ['by', 'Uçak'], keepOld: true }), fld('to', 'Nereye', 'text', { hideIf: ['by', 'Uçak'], keepOld: true }),
+    fld('fromAp', 'Kalkış havalimanı', 'place', { showIf: ['by', 'Uçak'] }), fld('toAp', 'Varış havalimanı', 'place', { showIf: ['by', 'Uçak'] }),
+    fld('airline', 'Havayolu firması', 'text', { showIf: ['by', 'Uçak'], suggest: AIRLINES }),
+    fld('company', 'Firma', 'text', { hideIf: ['by', [OWN_CAR, 'Uçak']], keepOld: true }), fld('km', 'Mesafe', 'number', { unit: 'km', oldOnly: true })] };
+const AIR_SELLERS = ['THY mobil', 'AJet mobil', 'enuygun.com', 'ucuzabilet.com', 'flypgs.com'];
 // Hastane randevusu: tarih + saat (başlangıç), kurum ve türü, branş, doktor, randevu türü, reçete, sonraki kontrol.
 const HOSPITAL = { name: 'Hastane randevusu', emoji: '🏥', color: '#e11d48', usesDuration: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30, 45, 60], usesCost: true, usesPlace: true, category: 'Sağlık',
   fields: [fld('diag', 'Hastalık / tanı', 'text'), fld('inst', 'Kurum', 'text'),
@@ -367,8 +374,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.47.2';
-const SEED_VERSION = 57;
+const APP_VERSION = 'v0.47.3';
+const SEED_VERSION = 58;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -970,6 +977,27 @@ const Store = {
       const RN = { 'Özel araç': OWN_CAR, 'Gemi / Feribot': 'Vapur' };
       for (const a of this.list('activities')) if (a.typeId === 'travel' && a.values && RN[a.values.by]) this.save('activities', { ...a, values: { ...a.values, by: RN[a.values.by] } });
     }
+    if (v < 58) {
+      // v0.47.3 (Ahmet): Gider ana kategorisi "Seyahat" → "Ulaşım ve Seyahat" (kimlik aynı kalır).
+      const sc = this.get('cats', 'ce-seyahat');
+      if (sc && sc.name === 'Seyahat') this.save('cats', { ...sc, name: 'Ulaşım ve Seyahat' });
+    }
+    if (v < 58 && v > 0) {
+      // v0.47.3: Seyahat türüne havalimanları, havayolu, bilet ayrıntıları; eski uçak kayıtlarında Firma → Havayolu firması, gider → Uçak Bileti vb.
+      const tv = this.get('types', 'travel');
+      if (tv) {
+        const keep = (tv.fields || []).filter((f) => !TRAVEL.fields.some((x) => x.id === f.id));
+        this.save('types', { ...tv, tripTitle: true, flightIf: TRAVEL.flightIf, catBy: TRAVEL.catBy, costHideIf: TRAVEL.costHideIf, ticketUnless: TRAVEL.ticketUnless, fields: [...TRAVEL.fields, ...keep] });
+      }
+      for (const a of this.list('activities')) {
+        if (a.typeId !== 'travel' || !a.values) continue;
+        let n = a;
+        if (a.values.by === 'Uçak' && a.values.company && !a.values.airline) { const { company, ...rest } = a.values; n = { ...n, values: { ...rest, airline: company } }; }
+        const path = TRAVEL.catBy[1][a.values.by], cid = path && M.byPath(false, path);
+        if (cid && n.cost && !n.cost.income && (!n.cost.catId || n.cost.catId === 'ce-seyahat')) n = { ...n, cost: { ...n.cost, catId: cid, category: M.path(cid) } };
+        if (n !== a) this.save('activities', n);
+      }
+    }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
 
@@ -1202,6 +1230,12 @@ const Q = {
     if (t && (t.scorePair || t.matchTitle)) {
       const v = a.values || {}, us = t.scorePair && v[t.scorePair[0]], them = t.scorePair && v[t.scorePair[1]];
       return (t.matchTitle || 'Halı Saha Maçı') + (typeof us === 'number' && typeof them === 'number' ? ` ${us}-${them}` : '') + (v.result ? ` (${v.result})` : '');
+    }
+    // v0.47.3: seyahat "Ankara → Ordu"; uçakta havalimanı kodu "ESB → SAW" (yoksa adı).
+    if (t && t.tripTitle && a.values) {
+      const v = a.values, ap = (id) => { const p = Store.get('places', id); if (!p) return ''; const m = /\(([A-Z]{3})\)/.exec(p.name || ''); return m ? m[1] : p.name; };
+      const f = (v.by === 'Uçak' && ap(v.fromAp)) || v.from, to = (v.by === 'Uçak' && ap(v.toAp)) || v.to;
+      if (f || to) return `${f || '?'} → ${to || '?'}` + (v.by ? ` (${v.by})` : '');
     }
     if (t) {
       if (t.titleBy && a.values && a.values[t.titleBy]) { const tx = (t.fields || []).find((x) => x.kind === 'text'), tv = tx && a.values[tx.id]; return a.values[t.titleBy] + (t.titleSuffix || '') + (tv ? ': ' + tv : ''); }
@@ -1962,7 +1996,9 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   // Ev yapımı yemekte puan sorulmaz (yalnız yer Ev iken; başka yerde puan açık).
   const homeHidden = (f) => (f.atHomeOnly && !atHomeNow) || (f.notHomeMade && type.homeSrc && atHomeNow && s.values[type.homeSrc[0]] === type.homeSrc[1]);
   // v0.42.1 (Ahmet): "Kaç bölüm" sorulmaz (her kayıt 1 bölüm); eski çok bölümlü kayıt düzenlenirken görünür.
-  const shownFields = (type.fields || []).filter((f) => !(type.episodes && f.id === type.episodes[1] && isFlat(epItem)) && !(type.episodes && f.id === type.episodes[3] && !(existing && existing.values && existing.values[f.id] > 1)) && fieldShown(f, s.values) && !homeHidden(f) && !(f.oldOnly && !(existing && existing.values && existing.values[f.id] != null))); // oldOnly: yalnız eski kayıtta değer varsa görünür
+  // keepOld: gizlenen alan eski kayıtta doluysa görünür kalır (veri kaybolmasın).
+  const keptOld = (f) => !!(f.keepOld && existing && existing.values && existing.values[f.id] != null && existing.values[f.id] !== '');
+  const shownFields = (type.fields || []).filter((f) => !(type.episodes && f.id === type.episodes[1] && isFlat(epItem)) && !(type.episodes && f.id === type.episodes[3] && !(existing && existing.values && existing.values[f.id] > 1)) && (fieldShown(f, s.values) || keptOld(f)) && !homeHidden(f) && !(f.oldOnly && !(existing && existing.values && existing.values[f.id] != null))); // oldOnly: yalnız eski kayıtta değer varsa görünür
   // v0.42: sezon/bölüm seçim listesi; sayıları bilinmiyorsa eskisi gibi elle yazılır.
   const epField = (f) => {
     if (!type.episodes || !epItem || (f.id !== type.episodes[1] && f.id !== type.episodes[2])) return f;
@@ -1987,6 +2023,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     && (!type.costUnless || s.values[type.costUnless[0]] !== type.costUnless[1] || !shownFields.some((f) => f.id === type.costUnless[0])); // v0.44 Film: Abonelikte ücret yok
   // Film: yer ve bilet yalnızca "Sinema" seçilince.
   const showPlace = (type.usesPlace || type.atHome) && (!type.placeIf || s.values[type.placeIf[0]] === type.placeIf[1]);
+  // v0.47.3: uçak bileti: kapı, uçuş, bilet no; satın alma yeri hazır liste + daha önce yazılanlar.
+  const isFlight = !!(type.flightIf && s.values[type.flightIf[0]] === type.flightIf[1]);
   const showTicket = type.usesTicket && (!type.ticketIf || s.values[type.ticketIf[0]] === type.ticketIf[1]) && (!type.ticketUnless || s.values[type.ticketUnless[0]] !== type.ticketUnless[1]);
   // Bitiş saati seçilirse süre ondan hesaplanır (başlangıçtan önceyse ertesi gün sayılır).
   // Gün ayrıca seçilebildiği için: saat değişince bitişin kendi günü korunur (yoksa başlangıç günü).
@@ -2004,7 +2042,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
 
   function save() {
     const values = {};
-    for (const [k, v] of Object.entries(s.values)) if (v !== null && v !== undefined && v !== '' && !((type.fields || []).some((f) => f.id === k && (!fieldShown(f, s.values) || homeHidden(f))))) values[k] = v;
+    for (const [k, v] of Object.entries(s.values)) if (v !== null && v !== undefined && v !== '' && !((type.fields || []).some((f) => f.id === k && ((!fieldShown(f, s.values) && !keptOld(f)) || homeHidden(f))))) values[k] = v;
     // Mekân puanı yalnız Ev dışındaki bir mekân seçiliyken saklanır.
     if (!(showPlace && placeRatable(place))) delete values.placeRate;
     const rec = {
@@ -2015,7 +2053,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
       placeId: showPlace ? s.placeId || null : null,
       cost: showCost && s.cost && s.cost.amount > 0 ? { amount: s.cost.amount, income: !!s.cost.income, catId: s.cost.catId || M.other(!!s.cost.income), category: M.path(s.cost.catId), accountId: s.cost.accountId || null } : null,
       route: type.transport && s.route && routeFits(s.route, values) ? s.route : null,
-      ticket: showTicket && s.ticket ? { boughtAt: s.ticket.boughtAt || Date.now(), seller: (s.ticket.seller || '').trim(), seat: (s.ticket.seat || '').trim(), code: (s.ticket.code || '').trim() } : null,
+      ticket: showTicket && s.ticket ? { boughtAt: s.ticket.boughtAt || Date.now(), seller: (s.ticket.seller || '').trim(), seat: (s.ticket.seat || '').trim(), code: (s.ticket.code || '').trim(), ...Object.fromEntries(['gate', 'flight', 'ticketNo'].map((k) => [k, (s.ticket[k] || '').trim()]).filter((x) => x[1])) } : null,
       createdAt: existing ? existing.createdAt || Date.now() : Date.now(),
     };
     if (clashBlock(rec)) return;
@@ -2114,9 +2152,13 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
         ${s.ticket && html`
           <div class="field"><label for="tk-date">Satın alma tarihi</label><div class="ctl">
             <input class="in" id="tk-date" type="datetime-local" value=${toLocalInput(s.ticket.boughtAt)} onInput=${(e) => setTicket({ boughtAt: fromLocalInput(e.target.value) })} onChange=${(e) => setTicket({ boughtAt: fromLocalInput(e.target.value) })} /></div></div>
-          <div class="field"><label for="tk-seller">Satın alma yeri</label><div class="ctl"><input class="in" id="tk-seller" placeholder="Biletix, gişe, uygulama…" value=${s.ticket.seller} onInput=${(e) => setTicket({ seller: e.target.value })} /></div></div>
-          <div class="field"><label for="tk-seat">Koltuk</label><div class="ctl"><input class="in" id="tk-seat" placeholder="ör. F12" value=${s.ticket.seat} onInput=${(e) => setTicket({ seat: e.target.value })} /></div></div>
-          <div class="field"><label for="tk-code">Bilet / PNR no</label><div class="ctl"><input class="in" id="tk-code" value=${s.ticket.code} onInput=${(e) => setTicket({ code: e.target.value })} /></div></div>`}
+          ${isFlight ? html`<${FieldInput} f=${{ id: 'seller', name: 'Satın alma yeri', kind: 'text', suggest: flightSellers() }} value=${s.ticket.seller} onChange=${(v) => setTicket({ seller: v })} />`
+            : html`<div class="field"><label for="tk-seller">Satın alma yeri</label><div class="ctl"><input class="in" id="tk-seller" placeholder="Biletix, gişe, uygulama…" value=${s.ticket.seller} onInput=${(e) => setTicket({ seller: e.target.value })} /></div></div>`}
+          ${isFlight && html`<div class="field"><label for="tk-gate">Kapı no</label><div class="ctl"><input class="in" id="tk-gate" placeholder="ör. 204" value=${s.ticket.gate || ''} onInput=${(e) => setTicket({ gate: e.target.value })} /></div></div>
+          <div class="field"><label for="tk-flight">Uçuş no</label><div class="ctl"><input class="in" id="tk-flight" placeholder="ör. TK2160" value=${s.ticket.flight || ''} onInput=${(e) => setTicket({ flight: e.target.value })} /></div></div>
+          <div class="field"><label for="tk-ticketno">Bilet no</label><div class="ctl"><input class="in" id="tk-ticketno" value=${s.ticket.ticketNo || ''} onInput=${(e) => setTicket({ ticketNo: e.target.value })} /></div></div>`}
+          <div class="field"><label for="tk-seat">Koltuk${isFlight ? ' no' : ''}</label><div class="ctl"><input class="in" id="tk-seat" placeholder="ör. F12" value=${s.ticket.seat} onInput=${(e) => setTicket({ seat: e.target.value })} /></div></div>
+          <div class="field"><label for="tk-code">${isFlight ? 'PNR no' : 'Bilet / PNR no'}</label><div class="ctl"><input class="in" id="tk-code" value=${s.ticket.code} onInput=${(e) => setTicket({ code: e.target.value })} /></div></div>`}
       </div>
       ${s.ticket && type.usesCost && html`<p class="note">Ücret, Para sekmesine bileti aldığın gün yazılır.</p>`}`}
 
@@ -2203,6 +2245,13 @@ function PairInput({ f, g, values, setVal, typeId }) {
   }
   return html`<div class="field pair stack"><span class="lbl">${f.pairLabel || f.name}</span><div class="ctl" style=${{ gap: '8px', justifyContent: 'stretch' }}>${one(f)}<b>–</b>${one(g)}</div></div>
     ${seen.length > 0 && html`<datalist id=${'dl-' + f.id}>${seen.map((o) => html`<option value=${o} />`)}</datalist>`}`;
+}
+
+/** v0.47.3: uçak bileti satın alma yerleri: hazır liste + daha önce yazılanlar. */
+function flightSellers() {
+  const out = [...AIR_SELLERS];
+  for (const a of Store.list('activities')) { const x = a.ticket && a.ticket.seller; if (a.typeId === 'travel' && a.values && a.values.by === 'Uçak' && x && !out.some((o) => suggestNorm(o) === suggestNorm(x))) out.push(x); }
+  return out;
 }
 
 function FieldInput({ f, value, onChange, typeId, values }) {
@@ -2295,8 +2344,11 @@ function ActivityDetail({ id }) {
     ${a.ticket && html`<div class="section-h">Bilet</div><div class="group">
       <div class="field"><span class="lbl">Satın alındı</span><div class="ctl">${F.dateTime(a.ticket.boughtAt)}</div></div>
       ${a.ticket.seller && html`<div class="field"><span class="lbl">Satın alma yeri</span><div class="ctl">${a.ticket.seller}</div></div>`}
+      ${a.ticket.gate && html`<div class="field"><span class="lbl">Kapı no</span><div class="ctl">${a.ticket.gate}</div></div>`}
+      ${a.ticket.flight && html`<div class="field"><span class="lbl">Uçuş no</span><div class="ctl">${a.ticket.flight}</div></div>`}
+      ${a.ticket.ticketNo && html`<div class="field"><span class="lbl">Bilet no</span><div class="ctl">${a.ticket.ticketNo}</div></div>`}
       ${a.ticket.seat && html`<div class="field"><span class="lbl">Koltuk</span><div class="ctl">${a.ticket.seat}</div></div>`}
-      ${a.ticket.code && html`<div class="field"><span class="lbl">Bilet / PNR no</span><div class="ctl">${a.ticket.code}</div></div>`}</div>`}
+      ${a.ticket.code && html`<div class="field"><span class="lbl">${a.values && a.values.by === 'Uçak' ? 'PNR no' : 'Bilet / PNR no'}</span><div class="ctl">${a.ticket.code}</div></div>`}</div>`}
     ${a.cost && html`<div class="section-h">Ücret</div><div class="group">
       <div class="field"><span class="lbl">${a.cost.income ? 'Gelir' : 'Gider'}</span><div class=${'ctl num ' + (a.cost.income ? 'income' : 'expense')}>${F.money(a.cost.amount)}</div></div>
       <div class="field"><span class="lbl">Kategori</span><div class="ctl">${M.path(M.resolve(a.cost, !!a.cost.income))}</div></div>
@@ -3892,7 +3944,9 @@ function TravelStats() {
   const km = all.reduce((t, a) => t + (typeof v(a).km === 'number' ? v(a).km : 0), 0);
   const cost = all.reduce((t, a) => t + (a.cost && a.cost.amount && !a.cost.income ? a.cost.amount : 0), 0);
   const count = (f) => { const m = {}; for (const a of all) { const k = (f(a) || '').trim(); if (k) m[k] = (m[k] || 0) + 1; } return Object.entries(m).sort((x, y) => y[1] - x[1]).map(([name, value]) => ({ name, value })); };
-  const byVeh = count((a) => v(a).by), byCity = count((a) => v(a).to);
+  const ap = (id) => Store.get('places', id);
+  const ends = (a) => { const x = v(a), f = x.by === 'Uçak' && ap(x.fromAp), t = x.by === 'Uçak' && ap(x.toAp); return [f ? f.name : x.from, t ? t.name : x.to, t ? t.city || t.name : x.to]; };
+  const byVeh = count((a) => v(a).by), byCity = count((a) => ends(a)[2]);
   const years = []; for (const a of all) { const k = a.approx ? 'Tarihi belirsiz' : String(new Date(a.start).getFullYear()); if (!years.length || years[years.length - 1].k !== k) years.push({ k, list: [] }); years[years.length - 1].list.push(a); }
   const VE = { 'Uçak': '✈️', 'Otobüs': '🚌', 'Hızlı Tren': '🚄', 'Tren': '🚆', 'Deniz Otobüsü': '🛥️', 'Vapur': '⛴️', 'Arabalı Vapur': '🚢', 'Gemi / Feribot': '⛴️', [OWN_CAR]: '🚗' };
   return html`
@@ -3905,9 +3959,9 @@ function TravelStats() {
     ${byCity.length > 0 && html`<div class="section-h">En çok gittiğim şehirler</div><${HBars} rows=${byCity.slice(0, 8)} fmt=${(x) => x + ' kez'} />`}
     ${years.map((g) => html`<div class="section-h"><span>${g.k}</span><span class="right muted">${g.list.length} yolculuk</span></div>
       <div class="group travel-list">${g.list.map((a) => { const x = v(a), s = Q.signed(a);
-        const sub = [a.approx ? approxLabel(a.approx) : F.shortDate(a.start), x.by && ((VE[x.by] || '🧳') + ' ' + x.by), x.company, typeof x.km === 'number' && x.km + ' km'].filter(Boolean).join(' · ');
+        const [fr, to] = ends(a), sub = [a.approx ? approxLabel(a.approx) : F.shortDate(a.start), x.by && ((VE[x.by] || '🧳') + ' ' + x.by), x.airline, x.company, typeof x.km === 'number' && x.km + ' km'].filter(Boolean).join(' · ');
         return html`<button class="row tap" onClick=${() => Nav.push(ActivityDetail, { id: a.id })}><${Badge} emoji="✈️" color="#0284c7" />
-          <div class="main"><div class="title">${(x.from || '?') + ' → ' + (x.to || '?')}</div><div class="sub">${sub}</div></div>
+          <div class="main"><div class="title">${(fr || '?') + ' → ' + (to || '?')}</div><div class="sub">${sub}</div></div>
           ${s !== null && html`<div class=${'end ' + (s < 0 ? 'expense' : 'income')}>${(s < 0 ? '−' : '+') + F.money(Math.abs(s))}</div>`}</button>`; })}</div>`)}`;
 }
 

@@ -242,11 +242,18 @@ function itemIfOk(f, values) {
 }
 // Seyahat: özel araçta firma ve bilet (koltuk, numara) sorulmaz, mesafe sorulur.
 const OWN_CAR = 'Özel Araç'; // v0.47.2: eskiden 'Özel araç'
+const AIRLINES = ['Türk Hava Yolları', 'AJet', 'Pegasus', 'SunExpress'];
 const TRAVEL_KINDS = [OWN_CAR, 'Uçak', 'Otobüs', 'Hızlı Tren', 'Tren', 'Deniz Otobüsü', 'Vapur', 'Arabalı Vapur'];
 const TRAVEL = { name: 'Seyahat', emoji: '✈️', color: '#0284c7', usesDuration: true, durationInput: true, defaultDur: 60, quick: [30, 60, 90, 120, 180, 240, 360, 480], usesCost: true, usesPlace: false, usesTicket: true, ticketAlways: true, ticketUnless: ['by', OWN_CAR], category: 'Seyahat',
   costHideIf: ['by', [OWN_CAR]], // v0.47.2 (Ahmet): Seyahat türü en üstte; özel araçta ücret ve km sorulmaz (eski km/ücret kayıtta kalır, düzenlerken görünür)
-  fields: [fld('by', 'Seyahat türü', 'choice', { options: TRAVEL_KINDS }), fld('from', 'Nereden', 'text'), fld('to', 'Nereye', 'text'),
-    fld('company', 'Firma', 'text', { hideIf: ['by', OWN_CAR] }), fld('km', 'Mesafe', 'number', { unit: 'km', oldOnly: true })] };
+  // v0.47.3 (Ahmet): Uçakta kalkış/varış havalimanı haritadan (mekân), Havayolu firması hazır liste, bilette kapı/uçuş/bilet/koltuk/PNR, gider Ulaşım ve Seyahat › Uçak Bileti.
+  tripTitle: true, flightIf: ['by', 'Uçak'],
+  catBy: ['by', { 'Uçak': ['Seyahat', 'Uçak Bileti'], 'Otobüs': ['Seyahat', 'Otobüs Bileti'], 'Tren': ['Seyahat', 'Tren Bileti'], 'Hızlı Tren': ['Seyahat', 'Tren Bileti'] }, ['Seyahat']],
+  fields: [fld('by', 'Seyahat türü', 'choice', { options: TRAVEL_KINDS }), fld('from', 'Nereden', 'text', { hideIf: ['by', 'Uçak'], keepOld: true }), fld('to', 'Nereye', 'text', { hideIf: ['by', 'Uçak'], keepOld: true }),
+    fld('fromAp', 'Kalkış havalimanı', 'place', { showIf: ['by', 'Uçak'] }), fld('toAp', 'Varış havalimanı', 'place', { showIf: ['by', 'Uçak'] }),
+    fld('airline', 'Havayolu firması', 'text', { showIf: ['by', 'Uçak'], suggest: AIRLINES }),
+    fld('company', 'Firma', 'text', { hideIf: ['by', [OWN_CAR, 'Uçak']], keepOld: true }), fld('km', 'Mesafe', 'number', { unit: 'km', oldOnly: true })] };
+const AIR_SELLERS = ['THY mobil', 'AJet mobil', 'enuygun.com', 'ucuzabilet.com', 'flypgs.com'];
 // Hastane randevusu: tarih + saat (başlangıç), kurum ve türü, branş, doktor, randevu türü, reçete, sonraki kontrol.
 const HOSPITAL = { name: 'Hastane randevusu', emoji: '🏥', color: '#e11d48', usesDuration: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30, 45, 60], usesCost: true, usesPlace: true, category: 'Sağlık',
   fields: [fld('diag', 'Hastalık / tanı', 'text'), fld('inst', 'Kurum', 'text'),
@@ -367,8 +374,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.47.2';
-const SEED_VERSION = 57;
+const APP_VERSION = 'v0.47.3';
+const SEED_VERSION = 58;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -970,6 +977,27 @@ const Store = {
       const RN = { 'Özel araç': OWN_CAR, 'Gemi / Feribot': 'Vapur' };
       for (const a of this.list('activities')) if (a.typeId === 'travel' && a.values && RN[a.values.by]) this.save('activities', { ...a, values: { ...a.values, by: RN[a.values.by] } });
     }
+    if (v < 58) {
+      // v0.47.3 (Ahmet): Gider ana kategorisi "Seyahat" → "Ulaşım ve Seyahat" (kimlik aynı kalır).
+      const sc = this.get('cats', 'ce-seyahat');
+      if (sc && sc.name === 'Seyahat') this.save('cats', { ...sc, name: 'Ulaşım ve Seyahat' });
+    }
+    if (v < 58 && v > 0) {
+      // v0.47.3: Seyahat türüne havalimanları, havayolu, bilet ayrıntıları; eski uçak kayıtlarında Firma → Havayolu firması, gider → Uçak Bileti vb.
+      const tv = this.get('types', 'travel');
+      if (tv) {
+        const keep = (tv.fields || []).filter((f) => !TRAVEL.fields.some((x) => x.id === f.id));
+        this.save('types', { ...tv, tripTitle: true, flightIf: TRAVEL.flightIf, catBy: TRAVEL.catBy, costHideIf: TRAVEL.costHideIf, ticketUnless: TRAVEL.ticketUnless, fields: [...TRAVEL.fields, ...keep] });
+      }
+      for (const a of this.list('activities')) {
+        if (a.typeId !== 'travel' || !a.values) continue;
+        let n = a;
+        if (a.values.by === 'Uçak' && a.values.company && !a.values.airline) { const { company, ...rest } = a.values; n = { ...n, values: { ...rest, airline: company } }; }
+        const path = TRAVEL.catBy[1][a.values.by], cid = path && M.byPath(false, path);
+        if (cid && n.cost && !n.cost.income && (!n.cost.catId || n.cost.catId === 'ce-seyahat')) n = { ...n, cost: { ...n.cost, catId: cid, category: M.path(cid) } };
+        if (n !== a) this.save('activities', n);
+      }
+    }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
 
@@ -1202,6 +1230,12 @@ const Q = {
     if (t && (t.scorePair || t.matchTitle)) {
       const v = a.values || {}, us = t.scorePair && v[t.scorePair[0]], them = t.scorePair && v[t.scorePair[1]];
       return (t.matchTitle || 'Halı Saha Maçı') + (typeof us === 'number' && typeof them === 'number' ? ` ${us}-${them}` : '') + (v.result ? ` (${v.result})` : '');
+    }
+    // v0.47.3: seyahat "Ankara → Ordu"; uçakta havalimanı kodu "ESB → SAW" (yoksa adı).
+    if (t && t.tripTitle && a.values) {
+      const v = a.values, ap = (id) => { const p = Store.get('places', id); if (!p) return ''; const m = /\(([A-Z]{3})\)/.exec(p.name || ''); return m ? m[1] : p.name; };
+      const f = (v.by === 'Uçak' && ap(v.fromAp)) || v.from, to = (v.by === 'Uçak' && ap(v.toAp)) || v.to;
+      if (f || to) return `${f || '?'} → ${to || '?'}` + (v.by ? ` (${v.by})` : '');
     }
     if (t) {
       if (t.titleBy && a.values && a.values[t.titleBy]) { const tx = (t.fields || []).find((x) => x.kind === 'text'), tv = tx && a.values[tx.id]; return a.values[t.titleBy] + (t.titleSuffix || '') + (tv ? ': ' + tv : ''); }
