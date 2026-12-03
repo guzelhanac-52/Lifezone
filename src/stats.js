@@ -117,7 +117,7 @@ function StatsScreen({ section = 'acts', asTab = false }) {
   // Bölümler veri olmasa da hep görünür (Ahmet, v0.34): Genel, Aktiviteler, Sağlık.
   const groups = [['', [['acts', '📊 Genel'], ['money', '💰 Para'], ['items', '🗄️ Arşiv'], ['wardrobe', '👕 Gardırop']]],
     ['Aktiviteler', [['sleep', '😴 Uyku'], ['brush', '🪥 Diş fırçalama'], ['shower', '🚿 Duş'], ['haircut', '💈 Tıraş'], ['book', '📚 Kitap'], ['series', '📺 Dizi'], ['football', '⚽ Futbol'], ['basketball', '🏀 Basketbol'], ['travel', '✈️ Seyahat']]],
-    ['Sağlık', [['health', '⚖️ Boy-kilo'], ['intimacy', '❤️ Cinsel aktivite']]]];
+    ['Sağlık', [['health', '⚖️ Boy-kilo'], ['labs', '🧪 Tahliller'], ['intimacy', '❤️ Cinsel aktivite']]]];
   const secs = groups.flatMap((g) => g[1]);
   const cur = secs.some((x) => x[0] === sec) ? sec : 'acts';
   const Body = { acts: ActStats, money: MoneyStats, items: ItemStats }[cur];
@@ -135,7 +135,7 @@ function StatsScreen({ section = 'acts', asTab = false }) {
       <span class="badge sm" style=${{ '--c': '#ca8a04' }}>📍</span><div class="main"><div class="title">Bilgisi girilmemiş ${pend} mekân</div><div class="sub">Türünü ve haritadaki yerini gir</div></div>
       <span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`}
     ${groups.map(([g, list]) => html`<div class="secgroup">${g && html`<div class="seclbl">${g}</div>`}<div class="chips sections">${list.map(([k, l]) => html`<button class=${'chip' + (cur === k ? ' on' : '')} onClick=${() => setSec(k)}>${l}</button>`)}</div></div>`)}
-    ${cur === 'sleep' ? html`<${SleepStats} />` : cur === 'brush' ? html`<${BrushStats} />` : cur === 'shower' ? html`<${ShowerStats} />` : cur === 'intimacy' ? html`<${IntimacyStats} />` : cur === 'haircut' ? html`<${HaircutStats} />` : cur === 'football' ? html`<${FootballStats} />` : cur === 'basketball' ? html`<${BasketballStats} />` : cur === 'travel' ? html`<${TravelStats} />` : cur === 'book' ? html`<${BookStats} />` : cur === 'series' ? html`<${SeriesStats} />` : cur === 'health' ? html`<${HealthStats} />` : cur === 'wardrobe' ? html`<${Wardrobe} />`
+    ${cur === 'sleep' ? html`<${SleepStats} />` : cur === 'brush' ? html`<${BrushStats} />` : cur === 'shower' ? html`<${ShowerStats} />` : cur === 'intimacy' ? html`<${IntimacyStats} />` : cur === 'haircut' ? html`<${HaircutStats} />` : cur === 'football' ? html`<${FootballStats} />` : cur === 'basketball' ? html`<${BasketballStats} />` : cur === 'travel' ? html`<${TravelStats} />` : cur === 'book' ? html`<${BookStats} />` : cur === 'series' ? html`<${SeriesStats} />` : cur === 'health' ? html`<${HealthStats} />` : cur === 'labs' ? html`<${LabStats} />` : cur === 'wardrobe' ? html`<${Wardrobe} />`
       : cur === 'items' ? html`<${ItemsList} /><div class="section-h" style=${{ marginTop: '22px' }}>Dönem istatistikleri</div>${periodBar}<${ItemStats} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`
       : html`${periodBar}<${Body} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`}`;
   const addBtn = html`<button class="linkbtn" onClick=${() => Nav.push(ItemTypePick)}>Arşive ekle</button>`;
@@ -1024,6 +1024,42 @@ function HealthStats() {
     })}
     <div class="section-h"><span>Ölçümler</span><span class="right muted">${all.length}</span></div>
     <div class="group">${[...all].reverse().slice(0, 40).map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>
+  `;
+}
+
+// ---------- Tahliller (v0.49, Ahmet) ----------
+/** Hastane ziyaretlerindeki tahlil sonuçları: iki tahlili yan yana karşılaştırma (fark), her değerin grafiği ve tablosu. */
+const labDiff = (a, b) => { if (a == null || b == null) return ''; const d = Math.round((b - a) * 100) / 100; return d === 0 ? '=' : (d > 0 ? '▲ +' : '▼ −') + F.num(Math.abs(d)); };
+function LabStats() {
+  useStore();
+  const tests = Store.list('activities').filter((a) => a.start <= Date.now() && !a.approx && a.values && Array.isArray(a.values.labs) && a.values.labs.some((r) => r && r.n)).sort((a, b) => a.start - b.start);
+  const [ia, setA] = useState(null), [ib, setB] = useState(null), [sel, setSel] = useState(null);
+  if (!tests.length) return html`<${Empty} title="Henüz tahlil yok">+ › Hastane ziyareti › Neler yapıldı: Tahlil. Sonuçları o kayda girersin.<//>`;
+  const names = [];
+  for (const a of tests) for (const r of a.values.labs) if (r && r.n && !names.includes(r.n)) names.push(r.n);
+  const unitOf = (n) => { for (const a of [...tests].reverse()) { const r = a.values.labs.find((x) => x.n === n); if (r && r.u) return r.u; } return ''; };
+  const val = (a, n) => { const r = a && a.values.labs.find((x) => x.n === n); return r && r.v != null ? r.v : null; };
+  const lbl = (a) => F.shortDate(a.start) + (a.values.inst ? ' · ' + a.values.inst : '');
+  const A = tests[ia ?? Math.max(0, tests.length - 2)], B = tests[ib ?? tests.length - 1];
+  const cmpNames = names.filter((n) => val(A, n) != null || val(B, n) != null);
+  const cur = names.includes(sel) ? sel : names[0];
+  const pts = tests.filter((a) => val(a, cur) != null).map((a) => ({ t: a.start, v: val(a, cur), id: a.id }));
+  const u = unitOf(cur), fmt = (v) => F.num(v) + (u ? ' ' + u : '');
+  return html`
+    <div class="tiles" style=${{ marginTop: '12px' }}><${Tile} k="Tahlil" v=${tests.length} /><${Tile} k="Değer" v=${names.length} /><${Tile} k="Son tahlil" v=${F.shortDate(tests[tests.length - 1].start)} /></div>
+    ${tests.length > 1 && html`<div class="section-h">İki tahlili karşılaştır</div>
+      <div class="group"><div class="field"><label for="lab-a">Önceki</label><div class="ctl"><select class="in" id="lab-a" value=${String(tests.indexOf(A))} onChange=${(e) => setA(Number(e.target.value))}>${tests.map((a, i) => html`<option value=${String(i)}>${lbl(a)}</option>`)}</select></div></div>
+        <div class="field"><label for="lab-b">Sonraki</label><div class="ctl"><select class="in" id="lab-b" value=${String(tests.indexOf(B))} onChange=${(e) => setB(Number(e.target.value))}>${tests.map((a, i) => html`<option value=${String(i)}>${lbl(a)}</option>`)}</select></div></div></div>
+      <div class="group"><table class="ltab" id="lab-cmp"><thead><tr><th>Değer</th><th>${F.shortDate(A.start)}</th><th>${F.shortDate(B.start)}</th><th>Fark</th></tr></thead>
+        <tbody>${cmpNames.map((n) => html`<tr><td>${n}${unitOf(n) && html` <small class="muted">${unitOf(n)}</small>`}</td><td class="num">${val(A, n) != null ? F.num(val(A, n)) : '–'}</td><td class="num">${val(B, n) != null ? F.num(val(B, n)) : '–'}</td><td class="num">${labDiff(val(A, n), val(B, n))}</td></tr>`)}</tbody></table></div>`}
+    <div class="section-h">Değerler</div>
+    <div class="chips" id="lab-names" style=${{ flexWrap: 'wrap' }}>${names.map((n) => html`<button class=${'chip' + (cur === n ? ' on' : '')} onClick=${() => setSel(n)}>${n}</button>`)}</div>
+    ${pts.length ? html`<${LineChart} points=${pts} fmt=${fmt} title=${cur + ' · son sonuç'} color="#e11d48" />
+      <div class="group"><table class="ltab" id="lab-hist"><thead><tr><th>Tarih</th><th>Sonuç</th><th>Önceki tahlile göre</th></tr></thead>
+        <tbody>${[...pts].reverse().map((p, i, arr) => html`<tr><td>${F.shortDate(p.t)}</td><td class="num">${fmt(p.v)}</td><td class="num">${arr[i + 1] ? labDiff(arr[i + 1].v, p.v) : '–'}</td></tr>`)}</tbody></table></div>`
+      : html`<div class="group"><div class="row muted">${cur} için henüz sonuç girilmedi.</div></div>`}
+    <div class="section-h"><span>Tahliller</span><span class="right muted">${tests.length}</span></div>
+    <div class="group">${[...tests].reverse().map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>
   `;
 }
 

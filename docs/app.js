@@ -88,7 +88,7 @@ const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toStri
 
 // ---------- Alan tipleri ----------
 const KINDS = {
-  text: 'Metin', number: 'Sayı', duration: 'Süre', money: 'Para', rating: 'Puan', choice: 'Seçim listesi', place: 'Konum', item: 'Arşivden seçim', date: 'Tarih', names: 'Birden fazla isim',
+  text: 'Metin', number: 'Sayı', duration: 'Süre', money: 'Para', rating: 'Puan', choice: 'Seçim listesi', place: 'Konum', item: 'Arşivden seçim', date: 'Tarih', names: 'Birden fazla isim', multi: 'Çoklu seçim', labs: 'Tahlil sonuçları',
 };
 function fieldDisplay(f, v) {
   if (v === undefined || v === null || v === '') return null;
@@ -100,7 +100,8 @@ function fieldDisplay(f, v) {
     case 'date': return F.shortDate(v);
     case 'place': { const p = Store.get('places', v); return p ? p.name : null; }
     case 'item': { const it = Store.get('items', v); return it ? it.title || 'Adsız' : null; }
-    case 'names': return Array.isArray(v) ? (v.length ? v.join(', ') : null) : String(v);
+    case 'names': case 'multi': return Array.isArray(v) ? (v.length ? v.join(', ') : null) : String(v);
+    case 'labs': { const r = (Array.isArray(v) ? v : []).filter((x) => x && x.n); return r.length ? r.map((x) => x.n + (x.v != null ? ' ' + F.num(x.v) + (x.u ? ' ' + x.u : '') : ' (sonuç bekleniyor)')).join(' · ') : null; }
     default: return String(v);
   }
 }
@@ -248,7 +249,9 @@ const MATCH = { name: 'Spor müsabakası', emoji: '🏟️', color: '#65a30d', u
     ...F1_FIELDS,
     fld('where', 'Nerede izledim', 'choice', { options: [STADIUM, 'Evde / TV'], seg: true }), MATCH_CHANNEL] };
 /** Alan, başka bir alanın değerine göre görünür mü (showIf: eşitse, hideIf: eşitse gizle). */
-const fieldShown = (f, values) => (!f.showIf || (Array.isArray(f.showIf[1]) ? f.showIf[1].includes((values || {})[f.showIf[0]]) : (values || {})[f.showIf[0]] === f.showIf[1])) && (!f.hideIf || (Array.isArray(f.hideIf[1]) ? !f.hideIf[1].includes((values || {})[f.hideIf[0]]) : (values || {})[f.hideIf[0]] !== f.hideIf[1])) && itemIfOk(f, values);
+// v0.49: çoklu seçim alanında (dizi) değerlerden biri eşleşirse sayılır (hastane ziyaretinde 'Neler yapıldı').
+const condHit = (c, values) => { const cur = (values || {})[c[0]], want = Array.isArray(c[1]) ? c[1] : [c[1]]; return Array.isArray(cur) ? cur.some((x) => want.includes(x)) : want.includes(cur); };
+const fieldShown = (f, values) => (!f.showIf || condHit(f.showIf, values)) && (!f.hideIf || !condHit(f.hideIf, values)) && itemIfOk(f, values);
 /** itemIf: [alan, öğe alanı, değer]: seçili arşiv öğesinin o alanı bu değer değilse gizle (manuel fırçada Başlık sorulmaz). Öğe seçilmemişse görünür. */
 function itemIfOk(f, values) {
   if (!f.itemIf) return true;
@@ -284,13 +287,28 @@ const TRIP_SELLERS = { 'Uçak': AIR_SELLERS, 'Otobüs': ['obilet.com', 'Firma gi
 // Bilette türe göre ek alanlar (Koltuk ve PNR hep var).
 const TICKET_EXTRA = { 'Uçak': [['gate', 'Kapı no', 'ör. 204'], ['flight', 'Uçuş no', 'ör. TK2160'], ['ticketNo', 'Bilet no', '']], 'Tren': [['tripNo', 'Sefer no', 'ör. 81002'], ['wagon', 'Vagon no', 'ör. 3']], 'Hızlı Tren': [['tripNo', 'Sefer no', 'ör. 81002'], ['wagon', 'Vagon no', 'ör. 3']] };
 const TICKET_KEYS = [['gate', 'Kapı no'], ['flight', 'Uçuş no'], ['tripNo', 'Sefer no'], ['wagon', 'Vagon no'], ['ticketNo', 'Bilet no']];
-// Hastane randevusu: tarih + saat (başlangıç), kurum ve türü, branş, doktor, randevu türü, reçete, sonraki kontrol.
-const HOSPITAL = { name: 'Hastane randevusu', emoji: '🏥', color: '#e11d48', usesDuration: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30, 45, 60], usesCost: true, usesPlace: true, category: 'Sağlık',
+// Hastane ziyareti (v0.49, Ahmet): muayene, sonra 'Neler yapıldı' (tahlil, görüntüleme, tedavi, reçete, aşı, rapor); seçilenin alanları açılır.
+// Tahlil değerleri sonradan da girilebilir; Arşiv › Sağlık › Tahliller'de iki tahlil karşılaştırılır, her değerin grafiği.
+const HOSPITAL_DONE = ['Tahlil', 'Görüntüleme', 'Tedavi / işlem', 'Reçete', 'Aşı', 'Rapor'];
+// [ad, birim]: tahlilde hazır değerler (elle yazılan da hatırlanır, birimi de).
+const LAB_TESTS = [['Hemoglobin', 'g/dL'], ['Lökosit (WBC)', '10³/µL'], ['Trombosit', '10³/µL'], ['Açlık kan şekeri', 'mg/dL'], ['HbA1c', '%'],
+  ['Total kolesterol', 'mg/dL'], ['LDL kolesterol', 'mg/dL'], ['HDL kolesterol', 'mg/dL'], ['Trigliserit', 'mg/dL'], ['Kreatinin', 'mg/dL'], ['Ürik asit', 'mg/dL'],
+  ['ALT', 'U/L'], ['AST', 'U/L'], ['TSH', 'mIU/L'], ['B12 vitamini', 'pg/mL'], ['D vitamini', 'ng/mL'], ['Ferritin', 'ng/mL'], ['Demir', 'µg/dL'], ['CRP', 'mg/L'], ['Sedimantasyon', 'mm/sa']];
+const HOSPITAL = { name: 'Hastane ziyareti', emoji: '🏥', color: '#e11d48', usesDuration: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30, 45, 60], usesCost: true, usesPlace: true, category: 'Sağlık',
   fields: [fld('diag', 'Hastalık / tanı', 'text'), fld('inst', 'Kurum', 'text'),
     fld('instType', 'Kurum türü', 'choice', opts('Devlet hastanesi', 'Şehir hastanesi', 'Eğitim ve araştırma hastanesi', 'Üniversite hastanesi', 'Özel hastane', 'Aile sağlığı merkezi', 'Özel muayenehane', 'Diğer')),
     fld('branch', 'Branş', 'text'), fld('doctor', 'Doktor', 'text'),
-    fld('visit', 'Randevu türü', 'choice', opts('Muayene', 'Kontrol', 'Tahlil', 'Görüntüleme (röntgen, MR…)', 'Acil', 'Aşı', 'Diğer')),
-    fld('meds', 'Reçete / ilaçlar', 'text'), fld('nextCheck', 'Sonraki kontrol', 'date')] };
+    fld('visit', 'Ziyaret türü', 'choice', opts('Muayene', 'Kontrol', 'Acil', 'Sadece rapor', 'Diğer')),
+    fld('done', 'Neler yapıldı', 'multi', { options: HOSPITAL_DONE }),
+    fld('labs', 'Tahlil sonuçları', 'labs', { showIf: ['done', 'Tahlil'], keepOld: true }),
+    fld('imaging', 'Görüntüleme', 'text', { suggest: ['Röntgen', 'MR', 'Tomografi (BT)', 'Ultrason', 'EKG', 'Ekokardiyografi', 'Mamografi'], showIf: ['done', 'Görüntüleme'], keepOld: true }),
+    fld('treat', 'Tedavi / işlem', 'text', { suggest: ['Serum', 'İğne', 'Pansuman', 'Dikiş', 'Alçı', 'Ameliyat', 'Fizik tedavi'], showIf: ['done', 'Tedavi / işlem'], keepOld: true }),
+    fld('meds', 'Reçete / ilaçlar', 'text', { showIf: ['done', 'Reçete'], keepOld: true }),
+    fld('vaccine', 'Aşı', 'text', { suggest: ['Grip', 'Tetanoz', 'Hepatit A', 'Hepatit B', 'Zatürre (pnömokok)', 'COVID-19', 'HPV', 'Kuduz'], showIf: ['done', 'Aşı'], keepOld: true }),
+    fld('vaxDose', 'Doz no', 'number', { showIf: ['done', 'Aşı'], keepOld: true }),
+    fld('report', 'Rapor türü', 'text', { suggest: ['İstirahat raporu', 'Sağlık raporu', 'Sürücü raporu', 'İşe giriş raporu', 'Spor raporu'], showIf: ['done', 'Rapor'], keepOld: true }),
+    fld('reportDays', 'Rapor süresi', 'number', { unit: 'gün', showIf: ['done', 'Rapor'], keepOld: true }),
+    fld('nextCheck', 'Sonraki kontrol', 'date')] };
 // Sağlık ölçümü: hangisini ölçtüysen onu girersin; boy son ölçümden gelir, VKİ kilo ve boydan hesaplanır.
 const MEASURE = { name: 'Sağlık ölçümü', emoji: '🩺', color: '#0f766e', usesDuration: false, usesCost: false, usesPlace: false, measure: true, noFeed: true, noMap: true, sticky: ['height'], category: 'Sağlık',
   fields: [fld('weight', 'Kilo', 'number', { unit: 'kg' }), fld('height', 'Boy', 'number', { unit: 'cm' }), fld('temp', 'Ateş', 'number', { unit: '°C' }), fld('spo2', 'SpO₂', 'number', { unit: '%' }),
@@ -405,8 +423,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.48.1';
-const SEED_VERSION = 65;
+const APP_VERSION = 'v0.49';
+const SEED_VERSION = 66;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1075,6 +1093,19 @@ const Store = {
       // v0.48.1 (Ahmet): Sınavı Düzenleyen Kurum'da ÖSYM hazır seçenek.
       const ex = this.get('types', 'exam');
       if (ex) this.save('types', { ...ex, fields: (ex.fields || []).map((f) => (f.id === 'inst' ? { ...f, suggest: [...new Set([...EXAM_ORGS, ...(f.suggest || [])])] } : f)) });
+    }
+    if (v < 66 && v > 0) {
+      // v0.49 SAĞLIK (Ahmet): 'Hastane randevusu' → 'Hastane ziyareti'; 'Neler yapıldı' (tahlil, görüntüleme, tedavi, reçete, aşı, rapor) ve bölümleri.
+      // Eski Randevu türü Tahlil/Görüntüleme/Aşı → Neler yapıldı'ya taşınır (ziyaret türü Muayene); reçete yazılmışsa Reçete işaretlenir.
+      const hp = this.get('types', 'hospital');
+      if (hp) { const keep = (hp.fields || []).filter((f) => !HOSPITAL.fields.some((x) => x.id === f.id)); this.save('types', { ...hp, name: hp.name === 'Hastane randevusu' ? HOSPITAL.name : hp.name, fields: [...HOSPITAL.fields, ...keep] }); }
+      const MV = { Tahlil: 'Tahlil', 'Görüntüleme (röntgen, MR…)': 'Görüntüleme', 'Aşı': 'Aşı' };
+      for (const a of this.list('activities')) if (a.typeId === 'hospital' && a.values) {
+        const x = { ...a.values }, done = Array.isArray(x.done) ? [...x.done] : [];
+        if (MV[x.visit]) { done.push(MV[x.visit]); x.visit = 'Muayene'; }
+        if (x.meds && String(x.meds).trim() && !done.includes('Reçete')) done.push('Reçete');
+        if (done.length) { x.done = HOSPITAL_DONE.filter((d) => done.includes(d)); this.save('activities', { ...a, values: x }); }
+      }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -2312,6 +2343,34 @@ function NamesInput({ f, value, onChange, typeId }) {
     ${list.length > 0 && html`<div class="field names" id=${id + '-names'} style=${{ flexWrap: 'wrap', gap: '6px' }}>${list.map((n, i) => html`<span class="chip on" style=${{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>${n}<button type="button" aria-label=${n + ' sil'} style=${{ background: 'none', border: 0, color: 'inherit', fontSize: '15px', padding: 0 }} onClick=${() => del(i)}>×</button></span>`)}</div>`}`;
 }
 
+/** v0.49: tahlil sonuçları: her satır değer adı (hazır liste + önceden yazılanlar), sonuç ve birim. Sonuç boş bırakılıp sonradan girilebilir. */
+function labCatalog() {
+  const out = LAB_TESTS.map(([n, u]) => [n, u]);
+  for (const a of Store.list('activities')) for (const r of ((a.values || {}).labs || [])) if (r && r.n && !out.some((x) => suggestNorm(x[0]) === suggestNorm(r.n))) out.push([r.n, r.u || '']);
+  return out;
+}
+function LabsInput({ f, value, onChange }) {
+  const rows = Array.isArray(value) ? value : [];
+  const [q, setQ] = useState(''), [open, setOpen] = useState(false);
+  const cat = labCatalog(), nq = suggestNorm(q);
+  const sugg = cat.filter(([n]) => (!nq || suggestNorm(n).includes(nq)) && !rows.some((r) => suggestNorm(r.n) === suggestNorm(n))).slice(0, 8);
+  const set = (n) => onChange(n.length ? n : null);
+  const add = (n) => { n = String(n || '').trim(); if (!n) return; if (!rows.some((r) => suggestNorm(r.n) === suggestNorm(n))) { const c = cat.find((x) => suggestNorm(x[0]) === suggestNorm(n)); set([...rows, { n: c ? c[0] : n, v: null, u: c ? c[1] : '' }]); } setQ(''); setOpen(false); };
+  const upd = (i, patch) => set(rows.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+  return html`<div class="field" style=${{ display: 'block' }}><span class="lbl">${f.name}</span>
+      <p class="note" style=${{ margin: '4px 0 0' }}>Sonuçlar çıkmadıysa değeri boş bırak, sonra kaydı düzenleyip gir.</p></div>
+    ${rows.map((r, i) => html`<div class="field lab-row" style=${{ gap: '6px' }}><span class="lbl" style=${{ flex: '1 1 40%' }}>${r.n}</span>
+      <div class="ctl" style=${{ display: 'flex', gap: '6px', alignItems: 'center' }}><${NumInput} id=${'lab-v-' + i} value=${r.v} placeholder="Sonuç" onChange=${(v) => upd(i, { v })} />
+        ${LAB_TESTS.some((x) => x[0] === r.n) ? html`<span class="unit" id=${'lab-u-' + i}>${r.u}</span>` : html`<input class="in" id=${'lab-u-' + i} value=${r.u || ''} placeholder="Birim" style=${{ width: '80px', textAlign: 'right' }} onInput=${(e) => upd(i, { u: e.target.value })} />`}
+        <button type="button" aria-label=${r.n + ' sil'} class="linkbtn" onClick=${() => set(rows.filter((_, k) => k !== i))}>×</button></div></div>`)}
+    <div class="field"><div class="ctl" style=${{ display: 'flex', gap: '8px', width: '100%' }}>
+      <input class="in" id="lab-add" value=${q} placeholder="Değer ekle (ör. LDL, B12)" autocomplete="off" enterkeyhint="done"
+        onFocus=${() => setOpen(true)} onBlur=${() => setTimeout(() => setOpen(false), 150)} onInput=${(e) => { setQ(e.target.value); setOpen(true); }}
+        onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); add(q); } }} />
+      <button type="button" class="btn small" id="lab-add-btn" onClick=${() => add(q)}>Ekle</button></div></div>
+    ${open && sugg.length > 0 && html`<div class="sugg" id="lab-add-list">${sugg.map(([n, u]) => html`<button class="row tap" onPointerDown=${(e) => e.preventDefault()} onMouseDown=${(e) => e.preventDefault()} onClick=${() => add(n)}><span class="main">${n}</span><span class="muted">${u}</span></button>`)}</div>`}`;
+}
+
 /** v0.46.1: iki alan yan yana tek satırda (spor müsabakasında Takımlar ve Skor). Metinde önceki takımlar öneride. */
 function PairInput({ f, g, values, setVal, typeId }) {
   if (!g) return html`<${FieldInput} f=${f} typeId=${typeId} value=${values[f.id]} onChange=${(v) => setVal(f.id, v)} />`;
@@ -2340,6 +2399,13 @@ function FieldInput({ f, value, onChange, typeId, values }) {
   const [open, setOpen] = useState(false);
   if (f.kind === 'place' && f.airport) return html`<${AirportInput} f=${f} value=${value} onChange=${onChange} />`;
   if (f.kind === 'names') return html`<${NamesInput} f=${f} value=${value} onChange=${onChange} typeId=${typeId} />`;
+  if (f.kind === 'labs') return html`<${LabsInput} f=${f} value=${value} onChange=${onChange} />`;
+  if (f.kind === 'multi') { // v0.49: çoklu seçim (dokun: seç / kaldır)
+    const cur = Array.isArray(value) ? value : (value ? [value] : []);
+    const tog = (o) => { const n = cur.includes(o) ? cur.filter((x) => x !== o) : (f.options || []).filter((x) => x === o || cur.includes(x)); onChange(n.length ? n : null); };
+    return html`<div class="field" style=${{ display: 'block' }}><span class="lbl">${f.name}</span><div class="chips" id=${id} style=${{ marginTop: '6px', flexWrap: 'wrap' }}>
+      ${(f.options || []).map((o) => html`<button type="button" class=${'chip' + (cur.includes(o) ? ' on' : '')} onClick=${() => tog(o)}>${cur.includes(o) ? '✓ ' : ''}${o}</button>`)}</div></div>`;
+  }
   if (f.suggest && (!f.kind || f.kind === 'text')) {
     // Daha önce elle yazılanlar da öneride çıkar (arşiv öğeleri ve aktivite kayıtları; ör. yemekte "Nereden").
     // v0.46.2: suggestBy: başka alana göre liste (spor müsabakasında organizasyon branşa göre); elle yazılanlar da o branşta hatırlanır.
@@ -3453,7 +3519,7 @@ function StatsScreen({ section = 'acts', asTab = false }) {
   // Bölümler veri olmasa da hep görünür (Ahmet, v0.34): Genel, Aktiviteler, Sağlık.
   const groups = [['', [['acts', '📊 Genel'], ['money', '💰 Para'], ['items', '🗄️ Arşiv'], ['wardrobe', '👕 Gardırop']]],
     ['Aktiviteler', [['sleep', '😴 Uyku'], ['brush', '🪥 Diş fırçalama'], ['shower', '🚿 Duş'], ['haircut', '💈 Tıraş'], ['book', '📚 Kitap'], ['series', '📺 Dizi'], ['football', '⚽ Futbol'], ['basketball', '🏀 Basketbol'], ['travel', '✈️ Seyahat']]],
-    ['Sağlık', [['health', '⚖️ Boy-kilo'], ['intimacy', '❤️ Cinsel aktivite']]]];
+    ['Sağlık', [['health', '⚖️ Boy-kilo'], ['labs', '🧪 Tahliller'], ['intimacy', '❤️ Cinsel aktivite']]]];
   const secs = groups.flatMap((g) => g[1]);
   const cur = secs.some((x) => x[0] === sec) ? sec : 'acts';
   const Body = { acts: ActStats, money: MoneyStats, items: ItemStats }[cur];
@@ -3471,7 +3537,7 @@ function StatsScreen({ section = 'acts', asTab = false }) {
       <span class="badge sm" style=${{ '--c': '#ca8a04' }}>📍</span><div class="main"><div class="title">Bilgisi girilmemiş ${pend} mekân</div><div class="sub">Türünü ve haritadaki yerini gir</div></div>
       <span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`}
     ${groups.map(([g, list]) => html`<div class="secgroup">${g && html`<div class="seclbl">${g}</div>`}<div class="chips sections">${list.map(([k, l]) => html`<button class=${'chip' + (cur === k ? ' on' : '')} onClick=${() => setSec(k)}>${l}</button>`)}</div></div>`)}
-    ${cur === 'sleep' ? html`<${SleepStats} />` : cur === 'brush' ? html`<${BrushStats} />` : cur === 'shower' ? html`<${ShowerStats} />` : cur === 'intimacy' ? html`<${IntimacyStats} />` : cur === 'haircut' ? html`<${HaircutStats} />` : cur === 'football' ? html`<${FootballStats} />` : cur === 'basketball' ? html`<${BasketballStats} />` : cur === 'travel' ? html`<${TravelStats} />` : cur === 'book' ? html`<${BookStats} />` : cur === 'series' ? html`<${SeriesStats} />` : cur === 'health' ? html`<${HealthStats} />` : cur === 'wardrobe' ? html`<${Wardrobe} />`
+    ${cur === 'sleep' ? html`<${SleepStats} />` : cur === 'brush' ? html`<${BrushStats} />` : cur === 'shower' ? html`<${ShowerStats} />` : cur === 'intimacy' ? html`<${IntimacyStats} />` : cur === 'haircut' ? html`<${HaircutStats} />` : cur === 'football' ? html`<${FootballStats} />` : cur === 'basketball' ? html`<${BasketballStats} />` : cur === 'travel' ? html`<${TravelStats} />` : cur === 'book' ? html`<${BookStats} />` : cur === 'series' ? html`<${SeriesStats} />` : cur === 'health' ? html`<${HealthStats} />` : cur === 'labs' ? html`<${LabStats} />` : cur === 'wardrobe' ? html`<${Wardrobe} />`
       : cur === 'items' ? html`<${ItemsList} /><div class="section-h" style=${{ marginTop: '22px' }}>Dönem istatistikleri</div>${periodBar}<${ItemStats} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`
       : html`${periodBar}<${Body} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`}`;
   const addBtn = html`<button class="linkbtn" onClick=${() => Nav.push(ItemTypePick)}>Arşive ekle</button>`;
@@ -4360,6 +4426,42 @@ function HealthStats() {
     })}
     <div class="section-h"><span>Ölçümler</span><span class="right muted">${all.length}</span></div>
     <div class="group">${[...all].reverse().slice(0, 40).map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>
+  `;
+}
+
+// ---------- Tahliller (v0.49, Ahmet) ----------
+/** Hastane ziyaretlerindeki tahlil sonuçları: iki tahlili yan yana karşılaştırma (fark), her değerin grafiği ve tablosu. */
+const labDiff = (a, b) => { if (a == null || b == null) return ''; const d = Math.round((b - a) * 100) / 100; return d === 0 ? '=' : (d > 0 ? '▲ +' : '▼ −') + F.num(Math.abs(d)); };
+function LabStats() {
+  useStore();
+  const tests = Store.list('activities').filter((a) => a.start <= Date.now() && !a.approx && a.values && Array.isArray(a.values.labs) && a.values.labs.some((r) => r && r.n)).sort((a, b) => a.start - b.start);
+  const [ia, setA] = useState(null), [ib, setB] = useState(null), [sel, setSel] = useState(null);
+  if (!tests.length) return html`<${Empty} title="Henüz tahlil yok">+ › Hastane ziyareti › Neler yapıldı: Tahlil. Sonuçları o kayda girersin.<//>`;
+  const names = [];
+  for (const a of tests) for (const r of a.values.labs) if (r && r.n && !names.includes(r.n)) names.push(r.n);
+  const unitOf = (n) => { for (const a of [...tests].reverse()) { const r = a.values.labs.find((x) => x.n === n); if (r && r.u) return r.u; } return ''; };
+  const val = (a, n) => { const r = a && a.values.labs.find((x) => x.n === n); return r && r.v != null ? r.v : null; };
+  const lbl = (a) => F.shortDate(a.start) + (a.values.inst ? ' · ' + a.values.inst : '');
+  const A = tests[ia ?? Math.max(0, tests.length - 2)], B = tests[ib ?? tests.length - 1];
+  const cmpNames = names.filter((n) => val(A, n) != null || val(B, n) != null);
+  const cur = names.includes(sel) ? sel : names[0];
+  const pts = tests.filter((a) => val(a, cur) != null).map((a) => ({ t: a.start, v: val(a, cur), id: a.id }));
+  const u = unitOf(cur), fmt = (v) => F.num(v) + (u ? ' ' + u : '');
+  return html`
+    <div class="tiles" style=${{ marginTop: '12px' }}><${Tile} k="Tahlil" v=${tests.length} /><${Tile} k="Değer" v=${names.length} /><${Tile} k="Son tahlil" v=${F.shortDate(tests[tests.length - 1].start)} /></div>
+    ${tests.length > 1 && html`<div class="section-h">İki tahlili karşılaştır</div>
+      <div class="group"><div class="field"><label for="lab-a">Önceki</label><div class="ctl"><select class="in" id="lab-a" value=${String(tests.indexOf(A))} onChange=${(e) => setA(Number(e.target.value))}>${tests.map((a, i) => html`<option value=${String(i)}>${lbl(a)}</option>`)}</select></div></div>
+        <div class="field"><label for="lab-b">Sonraki</label><div class="ctl"><select class="in" id="lab-b" value=${String(tests.indexOf(B))} onChange=${(e) => setB(Number(e.target.value))}>${tests.map((a, i) => html`<option value=${String(i)}>${lbl(a)}</option>`)}</select></div></div></div>
+      <div class="group"><table class="ltab" id="lab-cmp"><thead><tr><th>Değer</th><th>${F.shortDate(A.start)}</th><th>${F.shortDate(B.start)}</th><th>Fark</th></tr></thead>
+        <tbody>${cmpNames.map((n) => html`<tr><td>${n}${unitOf(n) && html` <small class="muted">${unitOf(n)}</small>`}</td><td class="num">${val(A, n) != null ? F.num(val(A, n)) : '–'}</td><td class="num">${val(B, n) != null ? F.num(val(B, n)) : '–'}</td><td class="num">${labDiff(val(A, n), val(B, n))}</td></tr>`)}</tbody></table></div>`}
+    <div class="section-h">Değerler</div>
+    <div class="chips" id="lab-names" style=${{ flexWrap: 'wrap' }}>${names.map((n) => html`<button class=${'chip' + (cur === n ? ' on' : '')} onClick=${() => setSel(n)}>${n}</button>`)}</div>
+    ${pts.length ? html`<${LineChart} points=${pts} fmt=${fmt} title=${cur + ' · son sonuç'} color="#e11d48" />
+      <div class="group"><table class="ltab" id="lab-hist"><thead><tr><th>Tarih</th><th>Sonuç</th><th>Önceki tahlile göre</th></tr></thead>
+        <tbody>${[...pts].reverse().map((p, i, arr) => html`<tr><td>${F.shortDate(p.t)}</td><td class="num">${fmt(p.v)}</td><td class="num">${arr[i + 1] ? labDiff(arr[i + 1].v, p.v) : '–'}</td></tr>`)}</tbody></table></div>`
+      : html`<div class="group"><div class="row muted">${cur} için henüz sonuç girilmedi.</div></div>`}
+    <div class="section-h"><span>Tahliller</span><span class="right muted">${tests.length}</span></div>
+    <div class="group">${[...tests].reverse().map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>
   `;
 }
 

@@ -440,6 +440,34 @@ function NamesInput({ f, value, onChange, typeId }) {
     ${list.length > 0 && html`<div class="field names" id=${id + '-names'} style=${{ flexWrap: 'wrap', gap: '6px' }}>${list.map((n, i) => html`<span class="chip on" style=${{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>${n}<button type="button" aria-label=${n + ' sil'} style=${{ background: 'none', border: 0, color: 'inherit', fontSize: '15px', padding: 0 }} onClick=${() => del(i)}>×</button></span>`)}</div>`}`;
 }
 
+/** v0.49: tahlil sonuçları: her satır değer adı (hazır liste + önceden yazılanlar), sonuç ve birim. Sonuç boş bırakılıp sonradan girilebilir. */
+function labCatalog() {
+  const out = LAB_TESTS.map(([n, u]) => [n, u]);
+  for (const a of Store.list('activities')) for (const r of ((a.values || {}).labs || [])) if (r && r.n && !out.some((x) => suggestNorm(x[0]) === suggestNorm(r.n))) out.push([r.n, r.u || '']);
+  return out;
+}
+function LabsInput({ f, value, onChange }) {
+  const rows = Array.isArray(value) ? value : [];
+  const [q, setQ] = useState(''), [open, setOpen] = useState(false);
+  const cat = labCatalog(), nq = suggestNorm(q);
+  const sugg = cat.filter(([n]) => (!nq || suggestNorm(n).includes(nq)) && !rows.some((r) => suggestNorm(r.n) === suggestNorm(n))).slice(0, 8);
+  const set = (n) => onChange(n.length ? n : null);
+  const add = (n) => { n = String(n || '').trim(); if (!n) return; if (!rows.some((r) => suggestNorm(r.n) === suggestNorm(n))) { const c = cat.find((x) => suggestNorm(x[0]) === suggestNorm(n)); set([...rows, { n: c ? c[0] : n, v: null, u: c ? c[1] : '' }]); } setQ(''); setOpen(false); };
+  const upd = (i, patch) => set(rows.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+  return html`<div class="field" style=${{ display: 'block' }}><span class="lbl">${f.name}</span>
+      <p class="note" style=${{ margin: '4px 0 0' }}>Sonuçlar çıkmadıysa değeri boş bırak, sonra kaydı düzenleyip gir.</p></div>
+    ${rows.map((r, i) => html`<div class="field lab-row" style=${{ gap: '6px' }}><span class="lbl" style=${{ flex: '1 1 40%' }}>${r.n}</span>
+      <div class="ctl" style=${{ display: 'flex', gap: '6px', alignItems: 'center' }}><${NumInput} id=${'lab-v-' + i} value=${r.v} placeholder="Sonuç" onChange=${(v) => upd(i, { v })} />
+        ${LAB_TESTS.some((x) => x[0] === r.n) ? html`<span class="unit" id=${'lab-u-' + i}>${r.u}</span>` : html`<input class="in" id=${'lab-u-' + i} value=${r.u || ''} placeholder="Birim" style=${{ width: '80px', textAlign: 'right' }} onInput=${(e) => upd(i, { u: e.target.value })} />`}
+        <button type="button" aria-label=${r.n + ' sil'} class="linkbtn" onClick=${() => set(rows.filter((_, k) => k !== i))}>×</button></div></div>`)}
+    <div class="field"><div class="ctl" style=${{ display: 'flex', gap: '8px', width: '100%' }}>
+      <input class="in" id="lab-add" value=${q} placeholder="Değer ekle (ör. LDL, B12)" autocomplete="off" enterkeyhint="done"
+        onFocus=${() => setOpen(true)} onBlur=${() => setTimeout(() => setOpen(false), 150)} onInput=${(e) => { setQ(e.target.value); setOpen(true); }}
+        onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); add(q); } }} />
+      <button type="button" class="btn small" id="lab-add-btn" onClick=${() => add(q)}>Ekle</button></div></div>
+    ${open && sugg.length > 0 && html`<div class="sugg" id="lab-add-list">${sugg.map(([n, u]) => html`<button class="row tap" onPointerDown=${(e) => e.preventDefault()} onMouseDown=${(e) => e.preventDefault()} onClick=${() => add(n)}><span class="main">${n}</span><span class="muted">${u}</span></button>`)}</div>`}`;
+}
+
 /** v0.46.1: iki alan yan yana tek satırda (spor müsabakasında Takımlar ve Skor). Metinde önceki takımlar öneride. */
 function PairInput({ f, g, values, setVal, typeId }) {
   if (!g) return html`<${FieldInput} f=${f} typeId=${typeId} value=${values[f.id]} onChange=${(v) => setVal(f.id, v)} />`;
@@ -468,6 +496,13 @@ function FieldInput({ f, value, onChange, typeId, values }) {
   const [open, setOpen] = useState(false);
   if (f.kind === 'place' && f.airport) return html`<${AirportInput} f=${f} value=${value} onChange=${onChange} />`;
   if (f.kind === 'names') return html`<${NamesInput} f=${f} value=${value} onChange=${onChange} typeId=${typeId} />`;
+  if (f.kind === 'labs') return html`<${LabsInput} f=${f} value=${value} onChange=${onChange} />`;
+  if (f.kind === 'multi') { // v0.49: çoklu seçim (dokun: seç / kaldır)
+    const cur = Array.isArray(value) ? value : (value ? [value] : []);
+    const tog = (o) => { const n = cur.includes(o) ? cur.filter((x) => x !== o) : (f.options || []).filter((x) => x === o || cur.includes(x)); onChange(n.length ? n : null); };
+    return html`<div class="field" style=${{ display: 'block' }}><span class="lbl">${f.name}</span><div class="chips" id=${id} style=${{ marginTop: '6px', flexWrap: 'wrap' }}>
+      ${(f.options || []).map((o) => html`<button type="button" class=${'chip' + (cur.includes(o) ? ' on' : '')} onClick=${() => tog(o)}>${cur.includes(o) ? '✓ ' : ''}${o}</button>`)}</div></div>`;
+  }
   if (f.suggest && (!f.kind || f.kind === 'text')) {
     // Daha önce elle yazılanlar da öneride çıkar (arşiv öğeleri ve aktivite kayıtları; ör. yemekte "Nereden").
     // v0.46.2: suggestBy: başka alana göre liste (spor müsabakasında organizasyon branşa göre); elle yazılanlar da o branşta hatırlanır.

@@ -88,7 +88,7 @@ const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toStri
 
 // ---------- Alan tipleri ----------
 const KINDS = {
-  text: 'Metin', number: 'Sayı', duration: 'Süre', money: 'Para', rating: 'Puan', choice: 'Seçim listesi', place: 'Konum', item: 'Arşivden seçim', date: 'Tarih', names: 'Birden fazla isim',
+  text: 'Metin', number: 'Sayı', duration: 'Süre', money: 'Para', rating: 'Puan', choice: 'Seçim listesi', place: 'Konum', item: 'Arşivden seçim', date: 'Tarih', names: 'Birden fazla isim', multi: 'Çoklu seçim', labs: 'Tahlil sonuçları',
 };
 function fieldDisplay(f, v) {
   if (v === undefined || v === null || v === '') return null;
@@ -100,7 +100,8 @@ function fieldDisplay(f, v) {
     case 'date': return F.shortDate(v);
     case 'place': { const p = Store.get('places', v); return p ? p.name : null; }
     case 'item': { const it = Store.get('items', v); return it ? it.title || 'Adsız' : null; }
-    case 'names': return Array.isArray(v) ? (v.length ? v.join(', ') : null) : String(v);
+    case 'names': case 'multi': return Array.isArray(v) ? (v.length ? v.join(', ') : null) : String(v);
+    case 'labs': { const r = (Array.isArray(v) ? v : []).filter((x) => x && x.n); return r.length ? r.map((x) => x.n + (x.v != null ? ' ' + F.num(x.v) + (x.u ? ' ' + x.u : '') : ' (sonuç bekleniyor)')).join(' · ') : null; }
     default: return String(v);
   }
 }
@@ -248,7 +249,9 @@ const MATCH = { name: 'Spor müsabakası', emoji: '🏟️', color: '#65a30d', u
     ...F1_FIELDS,
     fld('where', 'Nerede izledim', 'choice', { options: [STADIUM, 'Evde / TV'], seg: true }), MATCH_CHANNEL] };
 /** Alan, başka bir alanın değerine göre görünür mü (showIf: eşitse, hideIf: eşitse gizle). */
-const fieldShown = (f, values) => (!f.showIf || (Array.isArray(f.showIf[1]) ? f.showIf[1].includes((values || {})[f.showIf[0]]) : (values || {})[f.showIf[0]] === f.showIf[1])) && (!f.hideIf || (Array.isArray(f.hideIf[1]) ? !f.hideIf[1].includes((values || {})[f.hideIf[0]]) : (values || {})[f.hideIf[0]] !== f.hideIf[1])) && itemIfOk(f, values);
+// v0.49: çoklu seçim alanında (dizi) değerlerden biri eşleşirse sayılır (hastane ziyaretinde 'Neler yapıldı').
+const condHit = (c, values) => { const cur = (values || {})[c[0]], want = Array.isArray(c[1]) ? c[1] : [c[1]]; return Array.isArray(cur) ? cur.some((x) => want.includes(x)) : want.includes(cur); };
+const fieldShown = (f, values) => (!f.showIf || condHit(f.showIf, values)) && (!f.hideIf || !condHit(f.hideIf, values)) && itemIfOk(f, values);
 /** itemIf: [alan, öğe alanı, değer]: seçili arşiv öğesinin o alanı bu değer değilse gizle (manuel fırçada Başlık sorulmaz). Öğe seçilmemişse görünür. */
 function itemIfOk(f, values) {
   if (!f.itemIf) return true;
@@ -284,13 +287,28 @@ const TRIP_SELLERS = { 'Uçak': AIR_SELLERS, 'Otobüs': ['obilet.com', 'Firma gi
 // Bilette türe göre ek alanlar (Koltuk ve PNR hep var).
 const TICKET_EXTRA = { 'Uçak': [['gate', 'Kapı no', 'ör. 204'], ['flight', 'Uçuş no', 'ör. TK2160'], ['ticketNo', 'Bilet no', '']], 'Tren': [['tripNo', 'Sefer no', 'ör. 81002'], ['wagon', 'Vagon no', 'ör. 3']], 'Hızlı Tren': [['tripNo', 'Sefer no', 'ör. 81002'], ['wagon', 'Vagon no', 'ör. 3']] };
 const TICKET_KEYS = [['gate', 'Kapı no'], ['flight', 'Uçuş no'], ['tripNo', 'Sefer no'], ['wagon', 'Vagon no'], ['ticketNo', 'Bilet no']];
-// Hastane randevusu: tarih + saat (başlangıç), kurum ve türü, branş, doktor, randevu türü, reçete, sonraki kontrol.
-const HOSPITAL = { name: 'Hastane randevusu', emoji: '🏥', color: '#e11d48', usesDuration: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30, 45, 60], usesCost: true, usesPlace: true, category: 'Sağlık',
+// Hastane ziyareti (v0.49, Ahmet): muayene, sonra 'Neler yapıldı' (tahlil, görüntüleme, tedavi, reçete, aşı, rapor); seçilenin alanları açılır.
+// Tahlil değerleri sonradan da girilebilir; Arşiv › Sağlık › Tahliller'de iki tahlil karşılaştırılır, her değerin grafiği.
+const HOSPITAL_DONE = ['Tahlil', 'Görüntüleme', 'Tedavi / işlem', 'Reçete', 'Aşı', 'Rapor'];
+// [ad, birim]: tahlilde hazır değerler (elle yazılan da hatırlanır, birimi de).
+const LAB_TESTS = [['Hemoglobin', 'g/dL'], ['Lökosit (WBC)', '10³/µL'], ['Trombosit', '10³/µL'], ['Açlık kan şekeri', 'mg/dL'], ['HbA1c', '%'],
+  ['Total kolesterol', 'mg/dL'], ['LDL kolesterol', 'mg/dL'], ['HDL kolesterol', 'mg/dL'], ['Trigliserit', 'mg/dL'], ['Kreatinin', 'mg/dL'], ['Ürik asit', 'mg/dL'],
+  ['ALT', 'U/L'], ['AST', 'U/L'], ['TSH', 'mIU/L'], ['B12 vitamini', 'pg/mL'], ['D vitamini', 'ng/mL'], ['Ferritin', 'ng/mL'], ['Demir', 'µg/dL'], ['CRP', 'mg/L'], ['Sedimantasyon', 'mm/sa']];
+const HOSPITAL = { name: 'Hastane ziyareti', emoji: '🏥', color: '#e11d48', usesDuration: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30, 45, 60], usesCost: true, usesPlace: true, category: 'Sağlık',
   fields: [fld('diag', 'Hastalık / tanı', 'text'), fld('inst', 'Kurum', 'text'),
     fld('instType', 'Kurum türü', 'choice', opts('Devlet hastanesi', 'Şehir hastanesi', 'Eğitim ve araştırma hastanesi', 'Üniversite hastanesi', 'Özel hastane', 'Aile sağlığı merkezi', 'Özel muayenehane', 'Diğer')),
     fld('branch', 'Branş', 'text'), fld('doctor', 'Doktor', 'text'),
-    fld('visit', 'Randevu türü', 'choice', opts('Muayene', 'Kontrol', 'Tahlil', 'Görüntüleme (röntgen, MR…)', 'Acil', 'Aşı', 'Diğer')),
-    fld('meds', 'Reçete / ilaçlar', 'text'), fld('nextCheck', 'Sonraki kontrol', 'date')] };
+    fld('visit', 'Ziyaret türü', 'choice', opts('Muayene', 'Kontrol', 'Acil', 'Sadece rapor', 'Diğer')),
+    fld('done', 'Neler yapıldı', 'multi', { options: HOSPITAL_DONE }),
+    fld('labs', 'Tahlil sonuçları', 'labs', { showIf: ['done', 'Tahlil'], keepOld: true }),
+    fld('imaging', 'Görüntüleme', 'text', { suggest: ['Röntgen', 'MR', 'Tomografi (BT)', 'Ultrason', 'EKG', 'Ekokardiyografi', 'Mamografi'], showIf: ['done', 'Görüntüleme'], keepOld: true }),
+    fld('treat', 'Tedavi / işlem', 'text', { suggest: ['Serum', 'İğne', 'Pansuman', 'Dikiş', 'Alçı', 'Ameliyat', 'Fizik tedavi'], showIf: ['done', 'Tedavi / işlem'], keepOld: true }),
+    fld('meds', 'Reçete / ilaçlar', 'text', { showIf: ['done', 'Reçete'], keepOld: true }),
+    fld('vaccine', 'Aşı', 'text', { suggest: ['Grip', 'Tetanoz', 'Hepatit A', 'Hepatit B', 'Zatürre (pnömokok)', 'COVID-19', 'HPV', 'Kuduz'], showIf: ['done', 'Aşı'], keepOld: true }),
+    fld('vaxDose', 'Doz no', 'number', { showIf: ['done', 'Aşı'], keepOld: true }),
+    fld('report', 'Rapor türü', 'text', { suggest: ['İstirahat raporu', 'Sağlık raporu', 'Sürücü raporu', 'İşe giriş raporu', 'Spor raporu'], showIf: ['done', 'Rapor'], keepOld: true }),
+    fld('reportDays', 'Rapor süresi', 'number', { unit: 'gün', showIf: ['done', 'Rapor'], keepOld: true }),
+    fld('nextCheck', 'Sonraki kontrol', 'date')] };
 // Sağlık ölçümü: hangisini ölçtüysen onu girersin; boy son ölçümden gelir, VKİ kilo ve boydan hesaplanır.
 const MEASURE = { name: 'Sağlık ölçümü', emoji: '🩺', color: '#0f766e', usesDuration: false, usesCost: false, usesPlace: false, measure: true, noFeed: true, noMap: true, sticky: ['height'], category: 'Sağlık',
   fields: [fld('weight', 'Kilo', 'number', { unit: 'kg' }), fld('height', 'Boy', 'number', { unit: 'cm' }), fld('temp', 'Ateş', 'number', { unit: '°C' }), fld('spo2', 'SpO₂', 'number', { unit: '%' }),
@@ -405,8 +423,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.48.1';
-const SEED_VERSION = 65;
+const APP_VERSION = 'v0.49';
+const SEED_VERSION = 66;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1075,6 +1093,19 @@ const Store = {
       // v0.48.1 (Ahmet): Sınavı Düzenleyen Kurum'da ÖSYM hazır seçenek.
       const ex = this.get('types', 'exam');
       if (ex) this.save('types', { ...ex, fields: (ex.fields || []).map((f) => (f.id === 'inst' ? { ...f, suggest: [...new Set([...EXAM_ORGS, ...(f.suggest || [])])] } : f)) });
+    }
+    if (v < 66 && v > 0) {
+      // v0.49 SAĞLIK (Ahmet): 'Hastane randevusu' → 'Hastane ziyareti'; 'Neler yapıldı' (tahlil, görüntüleme, tedavi, reçete, aşı, rapor) ve bölümleri.
+      // Eski Randevu türü Tahlil/Görüntüleme/Aşı → Neler yapıldı'ya taşınır (ziyaret türü Muayene); reçete yazılmışsa Reçete işaretlenir.
+      const hp = this.get('types', 'hospital');
+      if (hp) { const keep = (hp.fields || []).filter((f) => !HOSPITAL.fields.some((x) => x.id === f.id)); this.save('types', { ...hp, name: hp.name === 'Hastane randevusu' ? HOSPITAL.name : hp.name, fields: [...HOSPITAL.fields, ...keep] }); }
+      const MV = { Tahlil: 'Tahlil', 'Görüntüleme (röntgen, MR…)': 'Görüntüleme', 'Aşı': 'Aşı' };
+      for (const a of this.list('activities')) if (a.typeId === 'hospital' && a.values) {
+        const x = { ...a.values }, done = Array.isArray(x.done) ? [...x.done] : [];
+        if (MV[x.visit]) { done.push(MV[x.visit]); x.visit = 'Muayene'; }
+        if (x.meds && String(x.meds).trim() && !done.includes('Reçete')) done.push('Reçete');
+        if (done.length) { x.done = HOSPITAL_DONE.filter((d) => done.includes(d)); this.save('activities', { ...a, values: x }); }
+      }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },

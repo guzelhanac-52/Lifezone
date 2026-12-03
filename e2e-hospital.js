@@ -17,12 +17,40 @@ const { chromium } = require('playwright'); const fs = require('fs');
     return route.abort(); });
   await page.goto('http://app.test/'); await page.waitForTimeout(900);
   const db = () => page.evaluate(() => JSON.parse(localStorage.getItem('lifezone.local.v1')));
-  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Hastane")'); await page.waitForTimeout(200);
-  await page.fill('#f-diag', 'Grip'); await page.fill('#f-inst', 'Acıbadem'); await page.selectOption('#f-instType', 'Özel hastane'); await page.fill('#f-branch', 'KBB'); await page.fill('#f-doctor', 'Dr. Ayşe Yılmaz');
-  await page.selectOption('#f-visit', 'Muayene'); await page.fill('#f-meds', 'Parol'); await page.fill('#f-nextCheck', '2026-11-23'); await page.fill('#act-amount', '1200');
-  await page.screenshot({ path: S + 'hp1.png', fullPage: true });
-  await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(300);
-  const x = (await db()).activities.find((q) => q.typeId === 'hospital');
-  console.log('saved:', JSON.stringify({ v: x.values, cost: x.cost && x.cost.category }));
+  const D2 = 86400e3, day = (n) => new Date(Date.now() - n * D2).toISOString().slice(0, 10);
+  const addVisit = async (dayStr, labs, extra) => {
+    await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Hastane")'); await page.waitForTimeout(200);
+    if (dayStr) await page.fill('#act-start-d', dayStr).catch(() => {});
+    await page.fill('#f-diag', 'Grip'); await page.fill('#f-inst', 'Acıbadem'); await page.selectOption('#f-instType', 'Özel hastane'); await page.fill('#f-branch', 'KBB'); await page.fill('#f-doctor', 'Dr. Ayşe Yılmaz');
+    await page.selectOption('#f-visit', 'Muayene');
+    console.log('before choose: labs', await page.locator('#lab-add').count(), 'meds', await page.locator('#f-meds').count());
+    await page.click('#f-done >> text=Tahlil'); await page.click('#f-done >> text=Reçete');
+    for (const [n, v] of labs) { await page.fill('#lab-add', n); await page.click('#lab-add-btn'); if (v != null) await page.fill('#lab-v-' + labs.findIndex((x) => x[0] === n), String(v)); }
+    await page.fill('#f-meds', 'Parol'); await page.fill('#f-nextCheck', '2026-11-23'); await page.fill('#act-amount', '1200');
+    if (extra) await extra();
+    await page.screenshot({ path: S + 'hp-' + (dayStr || 'now') + '.png', fullPage: true });
+    await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(300);
+  };
+  await addVisit(day(95), [['LDL kolesterol', 160], ['B12 vitamini', 180], ['Hemoglobin', null]]);
+  await addVisit(null, [['LDL kolesterol', 130], ['B12 vitamini', 320]], async () => {
+    await page.click('#f-done >> text=Aşı'); await page.fill('#f-vaccine', 'Grip'); await page.fill('#f-vaxDose', '1');
+  });
+  const all = (await db()).activities.filter((q) => q.typeId === 'hospital').sort((a, b) => a.start - b.start);
+  for (const x of all) console.log('saved:', JSON.stringify({ v: x.values, cost: x.cost && x.cost.category }));
+  console.log('type name:', (await db()).types.find((t) => t.id === 'hospital').name);
+  // Arşiv › Sağlık › Tahliller
+  await page.click('.tabbar >> text=Arşiv').catch(async () => { await page.click('text=Arşiv'); }); await page.waitForTimeout(300);
+  await page.click('.chip:has-text("Tahliller")'); await page.waitForTimeout(300);
+  console.log('cmp table:', (await page.locator('#lab-cmp').innerText()).replace(/\s+/g, ' '));
+  await page.click('#lab-names >> text=B12 vitamini'); await page.waitForTimeout(200);
+  console.log('hist table:', (await page.locator('#lab-hist').innerText()).replace(/\s+/g, ' '));
+  await page.screenshot({ path: S + 'hp-labs.png', fullPage: true });
+  // eski kayıt göçü: seed 65, Randevu türü Tahlil, reçete yazılı
+  const d = await db(); const old = JSON.parse(JSON.stringify(d)); old.meta = (old.meta || []).map((m) => (m.id === 'seed' ? { ...m, v: 65 } : m));
+  old.types = old.types.map((t) => (t.id === 'hospital' ? { ...t, name: 'Hastane randevusu', fields: t.fields.filter((f) => !['done', 'labs', 'imaging', 'treat', 'vaccine', 'vaxDose', 'report', 'reportDays'].includes(f.id)) } : t));
+  old.activities.push({ ...all[0], id: 'oldh', values: { diag: 'Kolesterol', visit: 'Tahlil', meds: 'X ilacı' } });
+  await page.evaluate((o) => { localStorage.setItem('lifezone.local.v1', o); }, JSON.stringify(old)); await page.reload(); await page.waitForTimeout(900);
+  const d2 = await db();
+  console.log('migr:', d2.types.find((t) => t.id === 'hospital').name, '| fields', d2.types.find((t) => t.id === 'hospital').fields.map((f) => f.id).join(','), '| old values', JSON.stringify(d2.activities.find((a) => a.id === 'oldh').values));
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();
 })();
