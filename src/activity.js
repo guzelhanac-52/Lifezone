@@ -328,6 +328,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     ${shownFields.length > 0 && html`
       <div class="section-h">Bilgiler</div>
       <div class="group">${shownFields.filter((f) => !shownFields.some((g) => g.pair === f.id)).map((f) => f.pair ? html`<${PairInput} f=${f} g=${shownFields.find((x) => x.id === f.pair)} values=${s.values} setVal=${setVal} typeId=${typeId} />` : html`${type.episodes && f.kind === 'rating' && html`<${SeriesAvgRow} it=${epItem} f=${f} exceptId=${existing && existing.id} />`}<${FieldInput} f=${epField(f)} typeId=${typeId} values=${s.values} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
+    ${type.flightIf && s.values[type.flightIf[0]] === type.flightIf[1] && (() => { const f = Store.get('places', s.values.fromAp), to = Store.get('places', s.values.toAp), veh = vehicleOf('Uçak');
+      return hasLoc(f) && hasLoc(to) && f.id !== to.id && html`<div id="flight-map" style=${{ marginTop: '10px' }}><${RouteMini} pts=${[[f.lat, f.lon], [to.lat, to.lon]]} color=${veh[2]} dash=${veh[3]} /></div>`; })()}
     ${type.tripTitle && (() => { const tk = tripKm(s.values); return tk && html`<p class="note" id="trip-km">📏 Kuş uçuşu ${F.num(tk.km)} km (${tk.how})</p>`; })()}
     ${typeId === 'intimacy' && html`<div class="group" id="risk-row" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Gebelik riski</span><div class="ctl"><b id="risk-val">${Cycle.riskAt(s.start) || '–'}</b></div></div></div>
       <p class="note">${Cycle.has() ? '🌸 Eşinin adet takviminden kendiliğinden hesaplanır (Arşiv › Cinsel aktivite).' : html`Eşinin adet takvimi girilince kendiliğinden hesaplanır. <button class="linkbtn" id="risk-cycle" onClick=${() => Nav.push(CycleScreen)}>Adet takvimini aç</button>`}</p>`}
@@ -464,6 +466,7 @@ function flightSellers() {
 function FieldInput({ f, value, onChange, typeId, values }) {
   const id = 'f-' + f.id;
   const [open, setOpen] = useState(false);
+  if (f.kind === 'place' && f.airport) return html`<${AirportInput} f=${f} value=${value} onChange=${onChange} />`;
   if (f.kind === 'names') return html`<${NamesInput} f=${f} value=${value} onChange=${onChange} typeId=${typeId} />`;
   if (f.suggest && (!f.kind || f.kind === 'text')) {
     // Daha önce elle yazılanlar da öneride çıkar (arşiv öğeleri ve aktivite kayıtları; ör. yemekte "Nereden").
@@ -541,8 +544,8 @@ function ActivityDetail({ id }) {
     ${fields.length > 0 && html`<div class="section-h">Bilgiler</div><div class="group">${fields.map(([k, v, f]) => f.kind === 'item'
       ? html`<button class="row tap" onClick=${() => Nav.push(ItemDetail, { id: a.values[f.id] })}><div class="main"><div class="sub">${k}</div><div class="title">${v}</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`
       : html`<div class="field"><span class="lbl">${k}</span><div class="ctl" style=${{ textAlign: 'right' }}>${v}</div></div>`)}</div>`}
-    ${t && t.transport && (() => {
-      const v = a.values || {}, f = Store.get('places', v.from), to = Store.get('places', v.to), veh = vehicleOf(v.by);
+    ${moveOf(a) && (() => {
+      const v = moveOf(a), f = Store.get('places', v.from), to = Store.get('places', v.to), veh = vehicleOf(v.by);
       if (!hasLoc(f) || !hasLoc(to) || f.id === to.id) return '';
       const fits = routeFits(a.route, v);
       return html`<div class="section-h">Rota <span class="right muted">${fits ? (a.route.mode === 'road' ? 'Yola oturan rota' : 'Elle çizilen rota') : 'Düz çizgi'}</span></div>

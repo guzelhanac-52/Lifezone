@@ -124,6 +124,50 @@ function MiniMap({ lat, lon, emoji, color }) {
   return html`<div class="map mini" ref=${ref}></div>`;
 }
 
+// v0.47.5 (Ahmet): hazır havalimanları; uçuşta kodla (ESB, OGU, SAW, IST) ya da adla seçilir, seçilince mekân olarak kaydedilir.
+const AIRPORTS = [['IST', 'İstanbul Havalimanı', 'İstanbul', 41.2753, 28.7519], ['SAW', 'Sabiha Gökçen Havalimanı', 'İstanbul', 40.8986, 29.3092],
+  ['ESB', 'Esenboğa Havalimanı', 'Ankara', 40.1281, 32.9951], ['OGU', 'Ordu-Giresun Havalimanı', 'Ordu', 40.9661, 38.0800],
+  ['ADB', 'İzmir Adnan Menderes Havalimanı', 'İzmir', 38.2924, 27.1570], ['AYT', 'Antalya Havalimanı', 'Antalya', 36.8987, 30.8005],
+  ['TZX', 'Trabzon Havalimanı', 'Trabzon', 40.9951, 39.7897], ['SZF', 'Samsun Çarşamba Havalimanı', 'Samsun', 41.2545, 36.5671],
+  ['RZV', 'Rize-Artvin Havalimanı', 'Rize', 41.1797, 40.8542], ['DLM', 'Dalaman Havalimanı', 'Muğla', 36.7131, 28.7925],
+  ['BJV', 'Milas-Bodrum Havalimanı', 'Muğla', 37.2506, 27.6643], ['GZP', 'Gazipaşa-Alanya Havalimanı', 'Antalya', 36.2992, 32.3006],
+  ['COV', 'Çukurova Havalimanı', 'Mersin', 36.8876, 35.0597], ['GZT', 'Gaziantep Havalimanı', 'Gaziantep', 36.9472, 37.4787],
+  ['ASR', 'Kayseri Erkilet Havalimanı', 'Kayseri', 38.7704, 35.4954], ['NAV', 'Kapadokya Havalimanı', 'Nevşehir', 38.7719, 34.5345],
+  ['KYA', 'Konya Havalimanı', 'Konya', 37.9790, 32.5619], ['DIY', 'Diyarbakır Havalimanı', 'Diyarbakır', 37.8939, 40.2010],
+  ['ERZ', 'Erzurum Havalimanı', 'Erzurum', 39.9565, 41.1702], ['VAN', 'Van Ferit Melen Havalimanı', 'Van', 38.4682, 43.3323],
+  ['MLX', 'Malatya Havalimanı', 'Malatya', 38.4353, 38.0910], ['EZS', 'Elazığ Havalimanı', 'Elazığ', 38.6069, 39.2914],
+  ['HTY', 'Hatay Havalimanı', 'Hatay', 36.3628, 36.2822], ['KSY', 'Kars Harakani Havalimanı', 'Kars', 40.5622, 43.1150],
+  ['EDO', 'Balıkesir Koca Seyit Havalimanı', 'Balıkesir', 39.5546, 27.0138],
+  ['CDG', 'Paris Charles de Gaulle Havalimanı', 'Paris', 49.0097, 2.5479, 'FR']];
+const apLabel = (a) => `${a[1]} (${a[0]})`;
+/** Hazır havalimanını mekân olarak bulur ya da kaydeder; mekân kimliğini döndürür. */
+function airportPlace(code) {
+  const a = AIRPORTS.find((x) => x[0] === code); if (!a) return null;
+  const re = new RegExp('\\(' + code + '\\)');
+  const have = Store.list('places').find((p) => re.test(p.name || ''));
+  if (have) return have.id;
+  return Store.save('places', { name: apLabel(a), kind: 'Havalimanı', emoji: null, kindEmoji: null, osm: null, city: a[2], country: a[5] || 'TR', lat: a[3], lon: a[4], exact: true, pending: false, lastUsed: Date.now(), createdAt: Date.now() });
+}
+/** Havalimanı seçimi: kod ya da ad yaz, listeden seç; listede yoksa haritadan. */
+function AirportInput({ f, value, onChange }) {
+  const id = 'f-' + f.id, p = Store.get('places', value);
+  const [q, setQ] = useState(null), [open, setOpen] = useState(false);
+  const shown = q !== null ? q : p ? p.name : '';
+  const nq = (q || '').trim().toLocaleLowerCase(TR);
+  const saved = Store.list('places').filter((x) => x.kind === 'Havalimanı' && !AIRPORTS.some((a) => new RegExp('\\(' + a[0] + '\\)').test(x.name || '')));
+  const opts = [...AIRPORTS.map((a) => ({ code: a[0], label: apLabel(a), sub: a[2] })), ...saved.map((x) => ({ pid: x.id, label: x.name, sub: x.city || '' }))];
+  const list = !nq ? opts : opts.filter((o) => (o.code || '').toLocaleLowerCase(TR).startsWith(nq)).concat(opts.filter((o) => !(o.code || '').toLocaleLowerCase(TR).startsWith(nq) && (o.label + ' ' + o.sub).toLocaleLowerCase(TR).includes(nq)));
+  const pick = (o) => { onChange(o.code ? airportPlace(o.code) : o.pid); setQ(null); setOpen(false); const el = document.getElementById(id); if (el) el.blur(); };
+  const commit = () => { const code = (q || '').trim().toLocaleUpperCase('en'); if (AIRPORTS.some((a) => a[0] === code)) pick({ code }); else { setQ(null); setOpen(false); } };
+  return html`<div class="field"><label for=${id}>${f.name}</label><div class="ctl">
+      <input class="in" id=${id} value=${shown} placeholder="Kod ya da ad (ESB, SAW…)" autocomplete="off" autocapitalize="characters"
+        onFocus=${() => { setQ(''); setOpen(true); }} onBlur=${() => setTimeout(commit, 150)} onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } }}
+        onInput=${(e) => { setQ(e.target.value); setOpen(true); }} />
+      <button class="linkbtn" id=${id + '-map'} title="Haritadan seç" onPointerDown=${(e) => e.preventDefault()} onClick=${() => Nav.push(PlacePicker, { value, onPick: onChange })}>🗺️</button></div></div>
+    ${open && list.length > 0 && html`<div class="sugg" id=${id + '-list'}>${list.slice(0, 12).map((o) => html`<button class="row tap" onPointerDown=${(e) => e.preventDefault()} onMouseDown=${(e) => e.preventDefault()}
+      onClick=${() => pick(o)}><span class="main">${o.code ? html`<b>${o.code}</b> ` : ''}${o.code ? o.label.replace(' (' + o.code + ')', '') : o.label} <span class="muted small">${o.sub}</span></span></button>`)}</div>`}`;
+}
+
 /** v0.47.4 (Ahmet): seyahatte kuş uçuşu km. Uçakta havalimanları arası; diğerlerinde yazılan il merkezleri arası. */
 function cityByName(t) {
   const n = String(t || '').trim().toLocaleLowerCase(TR); if (!n) return null;

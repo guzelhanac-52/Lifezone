@@ -131,6 +131,13 @@ const CLEATS = { name: 'Krampon', emoji: '👟', color: '#15803d', single: true,
 const VEHICLES = [['Yaya', '🚶', '#64748b', '2 8'], ['Bisiklet', '🚲', '#16a34a', null], ['Araba', '🚗', '#2563eb', null], ['Taksi', '🚕', '#ca8a04', null],
   ['Otobüs', '🚌', '#ea580c', null], ['Metrobüs', '🚍', '#dc2626', null], ['Metro', '🚇', '#7c3aed', null], ['Tramvay', '🚊', '#db2777', null],
   ['Marmaray / Tren', '🚆', '#0f766e', null], ['Vapur', '⛴️', '#0284c7', '10 6'], ['Dolmuş / Minibüs', '🚐', '#9333ea', null], ['Uçak', '✈️', '#0369a1', '1 9']];
+/** v0.47.5: haritada iki nokta arası yolculuk: ulaşım kaydı ya da uçuş (kalkış → varış havalimanı, düz çizgi). */
+function moveOf(a) {
+  const t = a && Store.get('types', a.typeId), v = (a && a.values) || {};
+  if (t && t.transport) return { from: v.from, to: v.to, by: v.by };
+  if (t && t.flightIf && v[t.flightIf[0]] === t.flightIf[1] && (v.fromAp || v.toAp)) return { from: v.fromAp, to: v.toAp, by: 'Uçak' };
+  return null;
+}
 const vehicleOf = (name) => VEHICLES.find((x) => x[0] === name) || null;
 const TRANSPORT = { name: 'Ulaşım', emoji: '🚇', color: '#7c3aed', usesDuration: true, durationInput: true, defaultDur: 20, quick: [5, 10, 15, 20, 30, 45, 60], usesCost: true, transport: true, category: 'Ulaşım',
   fields: [fld('from', 'Nereden', 'place'), fld('to', 'Nereye', 'place'), fld('by', 'Araç', 'choice', { options: VEHICLES.map((v) => v[0]) }), fld('km', 'Mesafe', 'number', { unit: 'km' })] };
@@ -250,7 +257,7 @@ const TRAVEL = { name: 'Seyahat', emoji: '✈️', color: '#0284c7', usesDuratio
   tripTitle: true, flightIf: ['by', 'Uçak'],
   catBy: ['by', { 'Uçak': ['Seyahat', 'Uçak Bileti'], 'Otobüs': ['Seyahat', 'Otobüs Bileti'], 'Tren': ['Seyahat', 'Tren Bileti'], 'Hızlı Tren': ['Seyahat', 'Tren Bileti'] }, ['Seyahat']],
   fields: [fld('by', 'Seyahat türü', 'choice', { options: TRAVEL_KINDS }), fld('from', 'Nereden', 'text', { hideIf: ['by', 'Uçak'], keepOld: true }), fld('to', 'Nereye', 'text', { hideIf: ['by', 'Uçak'], keepOld: true }),
-    fld('fromAp', 'Kalkış havalimanı', 'place', { showIf: ['by', 'Uçak'] }), fld('toAp', 'Varış havalimanı', 'place', { showIf: ['by', 'Uçak'] }),
+    fld('fromAp', 'Kalkış havalimanı', 'place', { showIf: ['by', 'Uçak'], airport: true }), fld('toAp', 'Varış havalimanı', 'place', { showIf: ['by', 'Uçak'], airport: true }),
     fld('airline', 'Havayolu firması', 'text', { showIf: ['by', 'Uçak'], suggest: AIRLINES }),
     fld('company', 'Firma', 'text', { hideIf: ['by', [OWN_CAR, 'Uçak']], keepOld: true }), fld('km', 'Mesafe', 'number', { unit: 'km', oldOnly: true })] };
 const AIR_SELLERS = ['THY mobil', 'AJet mobil', 'enuygun.com', 'ucuzabilet.com', 'flypgs.com'];
@@ -374,8 +381,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.47.4';
-const SEED_VERSION = 58;
+const APP_VERSION = 'v0.47.5';
+const SEED_VERSION = 59;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -997,6 +1004,11 @@ const Store = {
         if (cid && n.cost && !n.cost.income && (!n.cost.catId || n.cost.catId === 'ce-seyahat')) n = { ...n, cost: { ...n.cost, catId: cid, category: M.path(cid) } };
         if (n !== a) this.save('activities', n);
       }
+    }
+    if (v < 59 && v > 0) {
+      // v0.47.5: havalimanı alanları kodla seçilir (airport).
+      const tv = this.get('types', 'travel');
+      if (tv) this.save('types', { ...tv, fields: (tv.fields || []).map((f) => (f.id === 'fromAp' || f.id === 'toAp' ? { ...f, airport: true } : f)) });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -2122,6 +2134,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     ${shownFields.length > 0 && html`
       <div class="section-h">Bilgiler</div>
       <div class="group">${shownFields.filter((f) => !shownFields.some((g) => g.pair === f.id)).map((f) => f.pair ? html`<${PairInput} f=${f} g=${shownFields.find((x) => x.id === f.pair)} values=${s.values} setVal=${setVal} typeId=${typeId} />` : html`${type.episodes && f.kind === 'rating' && html`<${SeriesAvgRow} it=${epItem} f=${f} exceptId=${existing && existing.id} />`}<${FieldInput} f=${epField(f)} typeId=${typeId} values=${s.values} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
+    ${type.flightIf && s.values[type.flightIf[0]] === type.flightIf[1] && (() => { const f = Store.get('places', s.values.fromAp), to = Store.get('places', s.values.toAp), veh = vehicleOf('Uçak');
+      return hasLoc(f) && hasLoc(to) && f.id !== to.id && html`<div id="flight-map" style=${{ marginTop: '10px' }}><${RouteMini} pts=${[[f.lat, f.lon], [to.lat, to.lon]]} color=${veh[2]} dash=${veh[3]} /></div>`; })()}
     ${type.tripTitle && (() => { const tk = tripKm(s.values); return tk && html`<p class="note" id="trip-km">📏 Kuş uçuşu ${F.num(tk.km)} km (${tk.how})</p>`; })()}
     ${typeId === 'intimacy' && html`<div class="group" id="risk-row" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Gebelik riski</span><div class="ctl"><b id="risk-val">${Cycle.riskAt(s.start) || '–'}</b></div></div></div>
       <p class="note">${Cycle.has() ? '🌸 Eşinin adet takviminden kendiliğinden hesaplanır (Arşiv › Cinsel aktivite).' : html`Eşinin adet takvimi girilince kendiliğinden hesaplanır. <button class="linkbtn" id="risk-cycle" onClick=${() => Nav.push(CycleScreen)}>Adet takvimini aç</button>`}</p>`}
@@ -2258,6 +2272,7 @@ function flightSellers() {
 function FieldInput({ f, value, onChange, typeId, values }) {
   const id = 'f-' + f.id;
   const [open, setOpen] = useState(false);
+  if (f.kind === 'place' && f.airport) return html`<${AirportInput} f=${f} value=${value} onChange=${onChange} />`;
   if (f.kind === 'names') return html`<${NamesInput} f=${f} value=${value} onChange=${onChange} typeId=${typeId} />`;
   if (f.suggest && (!f.kind || f.kind === 'text')) {
     // Daha önce elle yazılanlar da öneride çıkar (arşiv öğeleri ve aktivite kayıtları; ör. yemekte "Nereden").
@@ -2335,8 +2350,8 @@ function ActivityDetail({ id }) {
     ${fields.length > 0 && html`<div class="section-h">Bilgiler</div><div class="group">${fields.map(([k, v, f]) => f.kind === 'item'
       ? html`<button class="row tap" onClick=${() => Nav.push(ItemDetail, { id: a.values[f.id] })}><div class="main"><div class="sub">${k}</div><div class="title">${v}</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`
       : html`<div class="field"><span class="lbl">${k}</span><div class="ctl" style=${{ textAlign: 'right' }}>${v}</div></div>`)}</div>`}
-    ${t && t.transport && (() => {
-      const v = a.values || {}, f = Store.get('places', v.from), to = Store.get('places', v.to), veh = vehicleOf(v.by);
+    ${moveOf(a) && (() => {
+      const v = moveOf(a), f = Store.get('places', v.from), to = Store.get('places', v.to), veh = vehicleOf(v.by);
       if (!hasLoc(f) || !hasLoc(to) || f.id === to.id) return '';
       const fits = routeFits(a.route, v);
       return html`<div class="section-h">Rota <span class="right muted">${fits ? (a.route.mode === 'road' ? 'Yola oturan rota' : 'Elle çizilen rota') : 'Düz çizgi'}</span></div>
@@ -4675,6 +4690,50 @@ function MiniMap({ lat, lon, emoji, color }) {
   return html`<div class="map mini" ref=${ref}></div>`;
 }
 
+// v0.47.5 (Ahmet): hazır havalimanları; uçuşta kodla (ESB, OGU, SAW, IST) ya da adla seçilir, seçilince mekân olarak kaydedilir.
+const AIRPORTS = [['IST', 'İstanbul Havalimanı', 'İstanbul', 41.2753, 28.7519], ['SAW', 'Sabiha Gökçen Havalimanı', 'İstanbul', 40.8986, 29.3092],
+  ['ESB', 'Esenboğa Havalimanı', 'Ankara', 40.1281, 32.9951], ['OGU', 'Ordu-Giresun Havalimanı', 'Ordu', 40.9661, 38.0800],
+  ['ADB', 'İzmir Adnan Menderes Havalimanı', 'İzmir', 38.2924, 27.1570], ['AYT', 'Antalya Havalimanı', 'Antalya', 36.8987, 30.8005],
+  ['TZX', 'Trabzon Havalimanı', 'Trabzon', 40.9951, 39.7897], ['SZF', 'Samsun Çarşamba Havalimanı', 'Samsun', 41.2545, 36.5671],
+  ['RZV', 'Rize-Artvin Havalimanı', 'Rize', 41.1797, 40.8542], ['DLM', 'Dalaman Havalimanı', 'Muğla', 36.7131, 28.7925],
+  ['BJV', 'Milas-Bodrum Havalimanı', 'Muğla', 37.2506, 27.6643], ['GZP', 'Gazipaşa-Alanya Havalimanı', 'Antalya', 36.2992, 32.3006],
+  ['COV', 'Çukurova Havalimanı', 'Mersin', 36.8876, 35.0597], ['GZT', 'Gaziantep Havalimanı', 'Gaziantep', 36.9472, 37.4787],
+  ['ASR', 'Kayseri Erkilet Havalimanı', 'Kayseri', 38.7704, 35.4954], ['NAV', 'Kapadokya Havalimanı', 'Nevşehir', 38.7719, 34.5345],
+  ['KYA', 'Konya Havalimanı', 'Konya', 37.9790, 32.5619], ['DIY', 'Diyarbakır Havalimanı', 'Diyarbakır', 37.8939, 40.2010],
+  ['ERZ', 'Erzurum Havalimanı', 'Erzurum', 39.9565, 41.1702], ['VAN', 'Van Ferit Melen Havalimanı', 'Van', 38.4682, 43.3323],
+  ['MLX', 'Malatya Havalimanı', 'Malatya', 38.4353, 38.0910], ['EZS', 'Elazığ Havalimanı', 'Elazığ', 38.6069, 39.2914],
+  ['HTY', 'Hatay Havalimanı', 'Hatay', 36.3628, 36.2822], ['KSY', 'Kars Harakani Havalimanı', 'Kars', 40.5622, 43.1150],
+  ['EDO', 'Balıkesir Koca Seyit Havalimanı', 'Balıkesir', 39.5546, 27.0138],
+  ['CDG', 'Paris Charles de Gaulle Havalimanı', 'Paris', 49.0097, 2.5479, 'FR']];
+const apLabel = (a) => `${a[1]} (${a[0]})`;
+/** Hazır havalimanını mekân olarak bulur ya da kaydeder; mekân kimliğini döndürür. */
+function airportPlace(code) {
+  const a = AIRPORTS.find((x) => x[0] === code); if (!a) return null;
+  const re = new RegExp('\\(' + code + '\\)');
+  const have = Store.list('places').find((p) => re.test(p.name || ''));
+  if (have) return have.id;
+  return Store.save('places', { name: apLabel(a), kind: 'Havalimanı', emoji: null, kindEmoji: null, osm: null, city: a[2], country: a[5] || 'TR', lat: a[3], lon: a[4], exact: true, pending: false, lastUsed: Date.now(), createdAt: Date.now() });
+}
+/** Havalimanı seçimi: kod ya da ad yaz, listeden seç; listede yoksa haritadan. */
+function AirportInput({ f, value, onChange }) {
+  const id = 'f-' + f.id, p = Store.get('places', value);
+  const [q, setQ] = useState(null), [open, setOpen] = useState(false);
+  const shown = q !== null ? q : p ? p.name : '';
+  const nq = (q || '').trim().toLocaleLowerCase(TR);
+  const saved = Store.list('places').filter((x) => x.kind === 'Havalimanı' && !AIRPORTS.some((a) => new RegExp('\\(' + a[0] + '\\)').test(x.name || '')));
+  const opts = [...AIRPORTS.map((a) => ({ code: a[0], label: apLabel(a), sub: a[2] })), ...saved.map((x) => ({ pid: x.id, label: x.name, sub: x.city || '' }))];
+  const list = !nq ? opts : opts.filter((o) => (o.code || '').toLocaleLowerCase(TR).startsWith(nq)).concat(opts.filter((o) => !(o.code || '').toLocaleLowerCase(TR).startsWith(nq) && (o.label + ' ' + o.sub).toLocaleLowerCase(TR).includes(nq)));
+  const pick = (o) => { onChange(o.code ? airportPlace(o.code) : o.pid); setQ(null); setOpen(false); const el = document.getElementById(id); if (el) el.blur(); };
+  const commit = () => { const code = (q || '').trim().toLocaleUpperCase('en'); if (AIRPORTS.some((a) => a[0] === code)) pick({ code }); else { setQ(null); setOpen(false); } };
+  return html`<div class="field"><label for=${id}>${f.name}</label><div class="ctl">
+      <input class="in" id=${id} value=${shown} placeholder="Kod ya da ad (ESB, SAW…)" autocomplete="off" autocapitalize="characters"
+        onFocus=${() => { setQ(''); setOpen(true); }} onBlur=${() => setTimeout(commit, 150)} onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } }}
+        onInput=${(e) => { setQ(e.target.value); setOpen(true); }} />
+      <button class="linkbtn" id=${id + '-map'} title="Haritadan seç" onPointerDown=${(e) => e.preventDefault()} onClick=${() => Nav.push(PlacePicker, { value, onPick: onChange })}>🗺️</button></div></div>
+    ${open && list.length > 0 && html`<div class="sugg" id=${id + '-list'}>${list.slice(0, 12).map((o) => html`<button class="row tap" onPointerDown=${(e) => e.preventDefault()} onMouseDown=${(e) => e.preventDefault()}
+      onClick=${() => pick(o)}><span class="main">${o.code ? html`<b>${o.code}</b> ` : ''}${o.code ? o.label.replace(' (' + o.code + ')', '') : o.label} <span class="muted small">${o.sub}</span></span></button>`)}</div>`}`;
+}
+
 /** v0.47.4 (Ahmet): seyahatte kuş uçuşu km. Uçakta havalimanları arası; diğerlerinde yazılan il merkezleri arası. */
 function cityByName(t) {
   const n = String(t || '').trim().toLocaleLowerCase(TR); if (!n) return null;
@@ -5328,7 +5387,7 @@ function placeBlocks(acts) {
   const out = [];
   for (const a of acts) {
     const t = Store.get('types', a.typeId) || {};
-    if (t.transport) { out.push({ kind: 'move', a }); continue; }
+    if (t.transport || moveOf(a)) { out.push({ kind: 'move', a }); continue; }
     const pid = actPlaceId(a), p = pid && Store.get('places', pid);
     const last = out[out.length - 1];
     // Gece yarısını aşan birleşme yalnız Ev'de (dün son kayıt evde, bugün ilk kayıt evde: hiç çıkmamış gibi).
@@ -5338,8 +5397,8 @@ function placeBlocks(acts) {
   for (let i = 0; i < out.length; i++) {
     const b = out[i]; if (b.kind !== 'place') continue;
     const pv = out[i - 1], nx = out[i + 1];
-    if (pv && pv.kind === 'move' && (pv.a.values || {}).to === b.place.id && pv.a.end) b.start = Math.min(b.start, pv.a.end);
-    if (nx && nx.kind === 'move' && (nx.a.values || {}).from === b.place.id) b.end = Math.max(b.end, nx.a.start);
+    if (pv && pv.kind === 'move' && (moveOf(pv.a) || {}).to === b.place.id && pv.a.end) b.start = Math.min(b.start, pv.a.end);
+    if (nx && nx.kind === 'move' && (moveOf(nx.a) || {}).from === b.place.id) b.end = Math.max(b.end, nx.a.start);
   }
   return out;
 }
@@ -5508,8 +5567,8 @@ function DayGrid({ acts, day }) {
         }
         // Ulaşım: kutu değil, iki mekân arasında kesikli çizgi + araç + km + süre.
         if (b.kind === 'move' || b.kind === 'auto') {
-          const a = b.a, v = (a && a.values) || {}, veh = a ? vehicleOf(v.by) : vehicleOf('Araba');
-          const from = a && Store.get('places', v.from), to = a && Store.get('places', v.to);
+          const a = b.a, v = (a && a.values) || {}, m = (a && moveOf(a)) || {}, veh = a ? vehicleOf(m.by) : vehicleOf('Araba');
+          const from = a && Store.get('places', m.from), to = a && Store.get('places', m.to);
           const km = a ? (typeof v.km === 'number' ? v.km : a.route && typeof a.route.km === 'number' ? a.route.km : hasLoc(from) && hasLoc(to) ? distKm(from, to) : null) : b.km;
           const min = (x.e0 - x.s0) / 60000, cost = a && a.cost && !a.cost.income ? a.cost.amount : 0;
           return html`<button class=${'dg-mv' + (b.kind === 'auto' ? ' auto' : '')} style=${{ ...st, '--c': veh ? veh[2] : 'var(--muted)' }} onClick=${() => (a ? Nav.push(ActivityDetail, { id: a.id }) : openAutoTrip(b.prev, b.next))}>
@@ -5645,8 +5704,8 @@ function dayTimeline(key) {
   for (const a of acts) {
     const t = Store.get('types', a.typeId);
     // Ulaşım kaydı: kalkış ve varış yerleri durak olur, aradaki çizgi aracın rengini alır.
-    if (t && t.transport) {
-      const v = a.values || {}, from = locPlace(v.from), to = locPlace(v.to);
+    if (moveOf(a)) {
+      const v = moveOf(a), from = locPlace(v.from), to = locPlace(v.to);
       if (!from && !to) { items.push({ place: null, acts: [a], start: a.start, end: a.end || a.start }); continue; }
       const last = items[items.length - 1];
       if (from && !(last && last.place && last.place.id === from.id)) items.push({ place: from, acts: [], start: a.start, end: a.start });
@@ -5705,8 +5764,8 @@ function heatPoints(range) {
   for (const a of Q.mapActivities()) {
     if (a.start > now || Q.planned(a) || (since && (a.approx || a.start < since))) continue;
     const t = Store.get('types', a.typeId);
-    if (t && t.transport) {
-      const v = a.values || {}, f = Store.get('places', v.from), to = Store.get('places', v.to);
+    if (moveOf(a)) {
+      const v = moveOf(a), f = Store.get('places', v.from), to = Store.get('places', v.to);
       // Sadece gidilen yerler; yollar ısınmaz (Ahmet, v0.32: "yollar olmasın" — içinden geçilen yol, zaman geçirilen yer değil).
       if (hasLoc(f)) pts.push([f.lat, f.lon, 1]); if (hasLoc(to)) pts.push([to.lat, to.lon, 1]);
       continue;
@@ -5801,7 +5860,7 @@ function visitedIndex() {
   for (const a of Q.mapActivities()) {
     if (a.start > now || Q.planned(a)) continue;
     const t = Store.get('types', a.typeId);
-    if (t && t.transport) { const v = a.values || {}; if (v.from) add(v.from, a); if (v.to) add(v.to, a); continue; }
+    if (moveOf(a)) { const v = moveOf(a); if (v.from) add(v.from, a); if (v.to) add(v.to, a); continue; }
     if (a.placeId) add(a.placeId, a);
   }
   const places = [...byPlace.values()];
@@ -5945,7 +6004,7 @@ function MapTab({ onCalendar }) {
         if (rp.length > 2) allPts.push(...rp);
         const auto = !s.via && s.auto && s.auto.line.length > 1 ? s.auto.line : null;
         if (auto) { seg.splice(0, seg.length, ...auto); allPts.push(...auto); }
-        const veh = s.via ? vehicleOf((s.via.values || {}).by) : s.auto ? vehicleOf('Araba') : null;
+        const veh = s.via ? vehicleOf((moveOf(s.via) || {}).by) : s.auto ? vehicleOf('Araba') : null;
         L.polyline(seg, { className: 'lz-route-casing', weight: 9, interactive: false }).addTo(g);
         const line = L.polyline(seg, veh ? { color: veh[2], weight: 5, opacity: 0.95, dashArray: veh[3] || null, lineCap: 'round', className: 'lz-veh' } : { className: 'lz-route', weight: 5, interactive: false });
         if (s.via) line.on('click', () => Nav.push(ActivityDetail, { id: s.via.id }));

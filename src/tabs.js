@@ -66,7 +66,7 @@ function placeBlocks(acts) {
   const out = [];
   for (const a of acts) {
     const t = Store.get('types', a.typeId) || {};
-    if (t.transport) { out.push({ kind: 'move', a }); continue; }
+    if (t.transport || moveOf(a)) { out.push({ kind: 'move', a }); continue; }
     const pid = actPlaceId(a), p = pid && Store.get('places', pid);
     const last = out[out.length - 1];
     // Gece yarısını aşan birleşme yalnız Ev'de (dün son kayıt evde, bugün ilk kayıt evde: hiç çıkmamış gibi).
@@ -76,8 +76,8 @@ function placeBlocks(acts) {
   for (let i = 0; i < out.length; i++) {
     const b = out[i]; if (b.kind !== 'place') continue;
     const pv = out[i - 1], nx = out[i + 1];
-    if (pv && pv.kind === 'move' && (pv.a.values || {}).to === b.place.id && pv.a.end) b.start = Math.min(b.start, pv.a.end);
-    if (nx && nx.kind === 'move' && (nx.a.values || {}).from === b.place.id) b.end = Math.max(b.end, nx.a.start);
+    if (pv && pv.kind === 'move' && (moveOf(pv.a) || {}).to === b.place.id && pv.a.end) b.start = Math.min(b.start, pv.a.end);
+    if (nx && nx.kind === 'move' && (moveOf(nx.a) || {}).from === b.place.id) b.end = Math.max(b.end, nx.a.start);
   }
   return out;
 }
@@ -246,8 +246,8 @@ function DayGrid({ acts, day }) {
         }
         // Ulaşım: kutu değil, iki mekân arasında kesikli çizgi + araç + km + süre.
         if (b.kind === 'move' || b.kind === 'auto') {
-          const a = b.a, v = (a && a.values) || {}, veh = a ? vehicleOf(v.by) : vehicleOf('Araba');
-          const from = a && Store.get('places', v.from), to = a && Store.get('places', v.to);
+          const a = b.a, v = (a && a.values) || {}, m = (a && moveOf(a)) || {}, veh = a ? vehicleOf(m.by) : vehicleOf('Araba');
+          const from = a && Store.get('places', m.from), to = a && Store.get('places', m.to);
           const km = a ? (typeof v.km === 'number' ? v.km : a.route && typeof a.route.km === 'number' ? a.route.km : hasLoc(from) && hasLoc(to) ? distKm(from, to) : null) : b.km;
           const min = (x.e0 - x.s0) / 60000, cost = a && a.cost && !a.cost.income ? a.cost.amount : 0;
           return html`<button class=${'dg-mv' + (b.kind === 'auto' ? ' auto' : '')} style=${{ ...st, '--c': veh ? veh[2] : 'var(--muted)' }} onClick=${() => (a ? Nav.push(ActivityDetail, { id: a.id }) : openAutoTrip(b.prev, b.next))}>
@@ -383,8 +383,8 @@ function dayTimeline(key) {
   for (const a of acts) {
     const t = Store.get('types', a.typeId);
     // Ulaşım kaydı: kalkış ve varış yerleri durak olur, aradaki çizgi aracın rengini alır.
-    if (t && t.transport) {
-      const v = a.values || {}, from = locPlace(v.from), to = locPlace(v.to);
+    if (moveOf(a)) {
+      const v = moveOf(a), from = locPlace(v.from), to = locPlace(v.to);
       if (!from && !to) { items.push({ place: null, acts: [a], start: a.start, end: a.end || a.start }); continue; }
       const last = items[items.length - 1];
       if (from && !(last && last.place && last.place.id === from.id)) items.push({ place: from, acts: [], start: a.start, end: a.start });

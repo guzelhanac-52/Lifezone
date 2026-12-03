@@ -11,8 +11,8 @@ function heatPoints(range) {
   for (const a of Q.mapActivities()) {
     if (a.start > now || Q.planned(a) || (since && (a.approx || a.start < since))) continue;
     const t = Store.get('types', a.typeId);
-    if (t && t.transport) {
-      const v = a.values || {}, f = Store.get('places', v.from), to = Store.get('places', v.to);
+    if (moveOf(a)) {
+      const v = moveOf(a), f = Store.get('places', v.from), to = Store.get('places', v.to);
       // Sadece gidilen yerler; yollar ısınmaz (Ahmet, v0.32: "yollar olmasın" — içinden geçilen yol, zaman geçirilen yer değil).
       if (hasLoc(f)) pts.push([f.lat, f.lon, 1]); if (hasLoc(to)) pts.push([to.lat, to.lon, 1]);
       continue;
@@ -107,7 +107,7 @@ function visitedIndex() {
   for (const a of Q.mapActivities()) {
     if (a.start > now || Q.planned(a)) continue;
     const t = Store.get('types', a.typeId);
-    if (t && t.transport) { const v = a.values || {}; if (v.from) add(v.from, a); if (v.to) add(v.to, a); continue; }
+    if (moveOf(a)) { const v = moveOf(a); if (v.from) add(v.from, a); if (v.to) add(v.to, a); continue; }
     if (a.placeId) add(a.placeId, a);
   }
   const places = [...byPlace.values()];
@@ -251,7 +251,7 @@ function MapTab({ onCalendar }) {
         if (rp.length > 2) allPts.push(...rp);
         const auto = !s.via && s.auto && s.auto.line.length > 1 ? s.auto.line : null;
         if (auto) { seg.splice(0, seg.length, ...auto); allPts.push(...auto); }
-        const veh = s.via ? vehicleOf((s.via.values || {}).by) : s.auto ? vehicleOf('Araba') : null;
+        const veh = s.via ? vehicleOf((moveOf(s.via) || {}).by) : s.auto ? vehicleOf('Araba') : null;
         L.polyline(seg, { className: 'lz-route-casing', weight: 9, interactive: false }).addTo(g);
         const line = L.polyline(seg, veh ? { color: veh[2], weight: 5, opacity: 0.95, dashArray: veh[3] || null, lineCap: 'round', className: 'lz-veh' } : { className: 'lz-route', weight: 5, interactive: false });
         if (s.via) line.on('click', () => Nav.push(ActivityDetail, { id: s.via.id }));
