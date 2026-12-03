@@ -38,6 +38,14 @@ async function osrmRoute(profile, pts) {
   throw last || new Error('osrm');
 }
 
+/** v0.47.10: seyahatte aynı iki nokta arasında daha önce elle çizilen rota (ters yönse çevrilir); yoksa null. */
+function rememberedRoute(a, b) {
+  const list = Store.list('activities').filter((x) => x.route && x.route.mode === 'free' && x.route.line && x.route.ends).sort((x, y) => (y.start || 0) - (x.start || 0));
+  const same = list.find((x) => x.route.ends[0] === a && x.route.ends[1] === b);
+  if (same) return { ...same.route };
+  const rev = list.find((x) => x.route.ends[0] === b && x.route.ends[1] === a);
+  return rev ? { ...rev.route, ends: [a, b], line: encodeLine(decodeLine(rev.route.line).reverse()) } : null;
+}
 /** Kayıtlı rota bu nereden/nereye ve araçla hâlâ geçerli mi? */
 function routeFits(route, v) {
   return !!(route && v && route.ends && route.ends[0] === v.from && route.ends[1] === v.to && route.mode === routeModeOf(v.by, v.road));
@@ -81,7 +89,7 @@ function RouteSection({ values, route, onRoute }) {
   useEffect(() => {
     if (!from || !to || from.id === to.id) { if (route && !fits) onRoute(null); return; }
     if (fits) return;
-    if (mode !== 'road') { onRoute(null); return; }
+    if (mode !== 'road') { onRoute(values.draw ? rememberedRoute(from.id, to.id) : null); return; }
     let dead = false;
     setSt('loading');
     osrmRoute(ROAD_PROFILE[values.by] || 'car', [ptsOf(from), ptsOf(to)])

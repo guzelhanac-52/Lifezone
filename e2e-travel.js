@@ -31,7 +31,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   const yBy = (await page.locator('#f-by').boundingBox()).y, yFrom = (await page.locator('#f-from').boundingBox()).y; // varsayılanda Nereden görünür
   F(yBy < yFrom && (await page.textContent('body')).includes('Seyahat türü'), 'Seyahat türü en üstte (Nereden\'den önce)');
   const opts = await page.$$eval('#f-by option', (x) => x.map((e) => e.value).filter(Boolean));
-  F(opts.join(',') === 'Özel Araç,Uçak,Otobüs,Hızlı Tren,Tren,Deniz Otobüsü,Vapur,Arabalı Vapur', 'seçenekler: ' + opts.join(', '));
+  F(opts.join(',') === 'Uçak,Otobüs,Hızlı Tren,Tren,Deniz Otobüsü,Vapur,Arabalı Vapur', 'seçenekler: ' + opts.join(', '));
   // v0.47.6 Otobüs: kalkış/varış otogarı, Otobüs firması listesi, satın alma yeri listesi.
   await page.selectOption('#f-by', 'Otobüs'); await page.waitForTimeout(100);
   F(await page.locator('#f-from').count() === 0 && await page.locator('#f-company').count() === 0 && await page.locator('#f-fromBus').count() === 1 && await page.locator('#f-toBus').count() === 1, 'otobüste Nereden/Nereye/Firma yerine otogarlar');
@@ -88,21 +88,25 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.click('#f-seller'); await page.waitForTimeout(100);
   F((await page.$$eval('#f-seller-list .row', (x) => x.map((e) => e.textContent.trim()))).join(',') === 'İDO mobil,BUDO mobil', 'deniz satın alma listesi');
   await page.click('#f-seller-list .row:has-text("BUDO mobil")');
-  F(await page.locator('#flight-map').count() === 1 && await page.locator('#route-edit').count() === 0 && /Kuş uçuşu \d+ km \(iskeleler arası\)/.test(await page.textContent('#trip-km')), 'denizde düz çizgi + kuş uçuşu');
+  F(await page.locator('#route-edit:has-text("Rotayı çiz")').count() === 1 && /Kuş uçuşu \d+ km \(iskeleler arası\)/.test(await page.textContent('#trip-km')), 'denizde düz çizgi + kuş uçuşu + elle çizim');
   await page.fill('#tk-seat', '12'); await page.fill('#tk-code', 'ABC123'); await page.fill('#act-amount', '800');
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(300);
   const sea = (await db()).activities.find((q) => q.typeId === 'travel' && q.values.by === 'Deniz Otobüsü');
   F(sea && sea.values.fromPier && sea.values.toPier && sea.values.seaCo === 'BUDO' && sea.ticket.seller === 'BUDO mobil', 'deniz otobüsü kaydedildi');
+  // v0.47.10: deniz rotası elle çizilir; aynı iki iskele arasındaki çizim sonraki seferde (ters yönde de) kendiliğinden gelir.
+  F(await page.locator('#f-by option[value="Özel Araç"]').count() === 0, 'Özel Araç listede yok');
+  await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('lifezone.local.v1')); const a = d.activities.find((q) => q.values && q.values.by === 'Deniz Otobüsü');
+    a.route = { mode: 'free', ends: [a.values.fromPier, a.values.toPier], via: [], line: '_p~iF~ps|U_ulLnnqC_mqNvxq`@', km: 88.8, edited: true }; localStorage.setItem('lifezone.local.v1', JSON.stringify(d)); });
+  await page.goto('http://app.test/'); await page.waitForTimeout(700);
   await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Şehirlerarası seyahat")'); await page.waitForTimeout(200);
-  await page.selectOption('#f-by', 'Özel Araç'); await page.waitForTimeout(100); await page.fill('#f-from', 'İstanbul'); await page.fill('#f-to', 'Ankara');
-  await page.screenshot({ path: S + 'tv1.png', fullPage: true });
-  await page.selectOption('#f-by', 'Özel Araç'); await page.waitForTimeout(100);
-  console.log('car', await show()); F(await show() === '0/0/0/0/0', 'özel araçta firma, km, bilet, ücret yok');
-  await page.screenshot({ path: S + 'tv2.png', fullPage: true });
+  await page.selectOption('#f-by', 'Vapur'); await page.waitForTimeout(100);
+  await page.click('#f-fromPier'); await page.fill('#f-fromPier', 'muda'); await page.waitForTimeout(100); await page.click('#f-fromPier-list .row:has-text("Mudanya")'); await page.waitForTimeout(150);
+  await page.click('#f-toPier'); await page.fill('#f-toPier', 'yeni'); await page.waitForTimeout(100); await page.click('#f-toPier-list .row:has-text("Yenikapı")'); await page.waitForTimeout(300);
+  const srl = await page.textContent('#route-label'); console.log('deniz rota:', srl);
+  F(/Elle çizilen rota · 88,8 km/.test(srl) && await page.locator('#route-edit:has-text("Rotayı çiz")').count() === 1, 'ters yönde önceki deniz çizimi kendiliğinden geldi');
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(300);
-  const x = (await db()).activities.find((q) => q.typeId === 'travel' && q.values.by === 'Özel Araç');
-  console.log('saved car:', JSON.stringify({ v: x.values, cost: x.cost, ticket: x.ticket }));
-  F(x.values.by === 'Özel Araç' && !(x.cost && x.cost.amount), 'özel araç ücretsiz kaydedildi');
+  const vp = (await db()).activities.find((q) => q.typeId === 'travel' && q.values.by === 'Vapur' && q.values.fromPier);
+  F(vp.route && vp.route.mode === 'free' && vp.route.ends[1] === vp.values.toPier, 'vapur kaydı çizilen rotayla kaydedildi');
   // v0.47.3 Uçak: havalimanları (mekân), havayolu listesi, bilet ayrıntıları, gider Uçak Bileti.
   await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Şehirlerarası seyahat")'); await page.waitForTimeout(200);
   await page.selectOption('#f-by', 'Uçak'); await page.waitForTimeout(100);

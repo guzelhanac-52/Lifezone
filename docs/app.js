@@ -134,7 +134,7 @@ const VEHICLES = [['Yaya', '🚶', '#64748b', '2 8'], ['Bisiklet', '🚲', '#16a
 /** v0.47.5: haritada iki nokta arası yolculuk: ulaşım kaydı ya da uçuş (kalkış → varış havalimanı, düz çizgi). */
 // v0.47.6: seyahat türüne göre kalkış/varış mekân alanları (uçak: havalimanı, otobüs: otogar).
 const TRIP_HUBS = { 'Uçak': ['fromAp', 'toAp', 'havalimanları'], 'Otobüs': ['fromBus', 'toBus', 'otogarlar', 'road'], 'Tren': ['fromSt', 'toSt', 'garlar', 'free'], 'Hızlı Tren': ['fromSt', 'toSt', 'garlar', 'free'],
-  'Deniz Otobüsü': ['fromPier', 'toPier', 'iskeleler'], 'Vapur': ['fromPier', 'toPier', 'iskeleler'], 'Arabalı Vapur': ['fromPier', 'toPier', 'iskeleler'] }; // v0.47.9 deniz: düz çizgi, kuş uçuşu // v0.47.8 tren: kuş uçuşu, istersen raylara elle çizersin // 4.: yola oturan rota (v0.47.7, Ahmet: otobüste kuş uçuşu değil)
+  'Deniz Otobüsü': ['fromPier', 'toPier', 'iskeleler', 'free'], 'Vapur': ['fromPier', 'toPier', 'iskeleler', 'free'], 'Arabalı Vapur': ['fromPier', 'toPier', 'iskeleler', 'free'] }; // v0.47.10 deniz: kuş uçuşu, istersen denizden elle çizersin; aynı iki nokta arası çizim sonraki seferde kendiliğinden gelir // v0.47.8 tren: kuş uçuşu, istersen raylara elle çizersin // 4.: yola oturan rota (v0.47.7, Ahmet: otobüste kuş uçuşu değil)
 /** Seyahatin rota değerleri (ulaşım gibi): { from, to, by, road }. */
 const tripMove = (v) => { const h = TRIP_HUBS[(v || {}).by]; return h ? { from: v[h[0]], to: v[h[1]], by: v.by, road: h[3] === 'road', draw: !!h[3] } : null; };
 function moveOf(a) {
@@ -263,7 +263,8 @@ const SEA_COS = ['İDO', 'BUDO'];
 const SEA = ['Deniz Otobüsü', 'Vapur', 'Arabalı Vapur'];
 const TRAINS = ['Tren', 'Hızlı Tren'];
 const AIRLINES = ['Türk Hava Yolları', 'AJet', 'Pegasus', 'SunExpress'];
-const TRAVEL_KINDS = [OWN_CAR, 'Uçak', 'Otobüs', 'Hızlı Tren', 'Tren', 'Deniz Otobüsü', 'Vapur', 'Arabalı Vapur'];
+// v0.47.10 (Ahmet): Özel Araç listeden kalktı (araba yolculuğu Akış'ta zaten otomatik görünüyor); eski özel araç kayıtları durur ve düzenlenebilir.
+const TRAVEL_KINDS = ['Uçak', 'Otobüs', 'Hızlı Tren', 'Tren', 'Deniz Otobüsü', 'Vapur', 'Arabalı Vapur'];
 const TRAVEL = { name: 'Seyahat', emoji: '✈️', color: '#0284c7', usesDuration: true, durationInput: true, defaultDur: 60, quick: [30, 60, 90, 120, 180, 240, 360, 480], usesCost: true, usesPlace: false, usesTicket: true, ticketAlways: true, ticketUnless: ['by', OWN_CAR], category: 'Seyahat',
   costHideIf: ['by', [OWN_CAR]], // v0.47.2 (Ahmet): Seyahat türü en üstte; özel araçta ücret ve km sorulmaz (eski km/ücret kayıtta kalır, düzenlerken görünür)
   // v0.47.3 (Ahmet): Uçakta kalkış/varış havalimanı haritadan (mekân), Havayolu firması hazır liste, bilette kapı/uçuş/bilet/koltuk/PNR, gider Ulaşım ve Seyahat › Uçak Bileti.
@@ -403,8 +404,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.47.9';
-const SEED_VERSION = 62;
+const APP_VERSION = 'v0.47.10';
+const SEED_VERSION = 63;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1049,6 +1050,10 @@ const Store = {
       const tv = this.get('types', 'travel');
       if (tv) { const keep = (tv.fields || []).filter((f) => !TRAVEL.fields.some((x) => x.id === f.id)); this.save('types', { ...tv, fields: [...TRAVEL.fields, ...keep] }); }
       for (const a of this.list('activities')) if (a.typeId === 'travel' && a.values && SEA.includes(a.values.by) && a.values.company && !a.values.seaCo) { const { company, ...rest } = a.values; this.save('activities', { ...a, values: { ...rest, seaCo: company } }); }
+    }
+    if (v < 63 && v > 0) {
+      const tv = this.get('types', 'travel');
+      if (tv) { const keep = (tv.fields || []).filter((f) => !TRAVEL.fields.some((x) => x.id === f.id)); this.save('types', { ...tv, fields: [...TRAVEL.fields, ...keep] }); }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -5156,6 +5161,14 @@ async function osrmRoute(profile, pts) {
   throw last || new Error('osrm');
 }
 
+/** v0.47.10: seyahatte aynı iki nokta arasında daha önce elle çizilen rota (ters yönse çevrilir); yoksa null. */
+function rememberedRoute(a, b) {
+  const list = Store.list('activities').filter((x) => x.route && x.route.mode === 'free' && x.route.line && x.route.ends).sort((x, y) => (y.start || 0) - (x.start || 0));
+  const same = list.find((x) => x.route.ends[0] === a && x.route.ends[1] === b);
+  if (same) return { ...same.route };
+  const rev = list.find((x) => x.route.ends[0] === b && x.route.ends[1] === a);
+  return rev ? { ...rev.route, ends: [a, b], line: encodeLine(decodeLine(rev.route.line).reverse()) } : null;
+}
 /** Kayıtlı rota bu nereden/nereye ve araçla hâlâ geçerli mi? */
 function routeFits(route, v) {
   return !!(route && v && route.ends && route.ends[0] === v.from && route.ends[1] === v.to && route.mode === routeModeOf(v.by, v.road));
@@ -5199,7 +5212,7 @@ function RouteSection({ values, route, onRoute }) {
   useEffect(() => {
     if (!from || !to || from.id === to.id) { if (route && !fits) onRoute(null); return; }
     if (fits) return;
-    if (mode !== 'road') { onRoute(null); return; }
+    if (mode !== 'road') { onRoute(values.draw ? rememberedRoute(from.id, to.id) : null); return; }
     let dead = false;
     setSt('loading');
     osrmRoute(ROAD_PROFILE[values.by] || 'car', [ptsOf(from), ptsOf(to)])
