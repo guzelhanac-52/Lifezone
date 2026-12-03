@@ -259,8 +259,8 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
       values, note: s.note || '',
       placeId: showPlace ? s.placeId || null : null,
       cost: showCost && s.cost && s.cost.amount > 0 ? { amount: s.cost.amount, income: !!s.cost.income, catId: s.cost.catId || M.other(!!s.cost.income), category: M.path(s.cost.catId), accountId: s.cost.accountId || null } : null,
-      route: (type.transport && s.route && routeFits(s.route, values)) || (type.tripTitle && s.route && tripMove(values) && tripMove(values).road && routeFits(s.route, tripMove(values))) ? s.route : null,
-      ticket: showTicket && s.ticket ? { boughtAt: s.ticket.boughtAt || Date.now(), seller: (s.ticket.seller || '').trim(), seat: (s.ticket.seat || '').trim(), code: (s.ticket.code || '').trim(), ...Object.fromEntries(['gate', 'flight', 'ticketNo'].map((k) => [k, (s.ticket[k] || '').trim()]).filter((x) => x[1])) } : null,
+      route: (type.transport && s.route && routeFits(s.route, values)) || (type.tripTitle && s.route && tripMove(values) && tripMove(values).draw && routeFits(s.route, tripMove(values))) ? s.route : null,
+      ticket: showTicket && s.ticket ? { boughtAt: s.ticket.boughtAt || Date.now(), seller: (s.ticket.seller || '').trim(), seat: (s.ticket.seat || '').trim(), code: (s.ticket.code || '').trim(), ...Object.fromEntries(TICKET_KEYS.map((x) => x[0]).map((k) => [k, (s.ticket[k] || '').trim()]).filter((x) => x[1])) } : null,
       createdAt: existing ? existing.createdAt || Date.now() : Date.now(),
     };
     if (clashBlock(rec)) return;
@@ -329,7 +329,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     ${shownFields.length > 0 && html`
       <div class="section-h">Bilgiler</div>
       <div class="group">${shownFields.filter((f) => !shownFields.some((g) => g.pair === f.id)).map((f) => f.pair ? html`<${PairInput} f=${f} g=${shownFields.find((x) => x.id === f.pair)} values=${s.values} setVal=${setVal} typeId=${typeId} />` : html`${type.episodes && f.kind === 'rating' && html`<${SeriesAvgRow} it=${epItem} f=${f} exceptId=${existing && existing.id} />`}<${FieldInput} f=${epField(f)} typeId=${typeId} values=${s.values} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
-    ${type.tripTitle && tripMove(s.values) && tripMove(s.values).road && html`<${RouteSection} values=${tripMove(s.values)} route=${s.route} onRoute=${(r) => setS((x) => ({ ...x, route: r }))} />`}
+    ${type.tripTitle && tripMove(s.values) && tripMove(s.values).draw && html`<${RouteSection} values=${tripMove(s.values)} route=${s.route} onRoute=${(r) => setS((x) => ({ ...x, route: r }))} />`}
     ${type.tripTitle && TRIP_HUBS[s.values.by] && !TRIP_HUBS[s.values.by][3] && (() => { const h = TRIP_HUBS[s.values.by], f = Store.get('places', s.values[h[0]]), to = Store.get('places', s.values[h[1]]), veh = vehicleOf(s.values.by);
       return hasLoc(f) && hasLoc(to) && f.id !== to.id && html`<div id="flight-map" style=${{ marginTop: '10px' }}><${RouteMini} pts=${[[f.lat, f.lon], [to.lat, to.lon]]} color=${veh[2]} dash=${veh[3]} /></div>`; })()}
     ${type.tripTitle && (() => { const tk = tripKm(s.values, s.route); return tk && !tk.road && html`<p class="note" id="trip-km">📏 Kuş uçuşu ${F.num(tk.km)} km (${tk.how})</p>`; })()}
@@ -365,11 +365,9 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
             <input class="in" id="tk-date" type="datetime-local" value=${toLocalInput(s.ticket.boughtAt)} onInput=${(e) => setTicket({ boughtAt: fromLocalInput(e.target.value) })} onChange=${(e) => setTicket({ boughtAt: fromLocalInput(e.target.value) })} /></div></div>
           ${sellers ? html`<${FieldInput} f=${{ id: 'seller', name: 'Satın alma yeri', kind: 'text', suggest: flightSellers(s.values.by) }} value=${s.ticket.seller} onChange=${(v) => setTicket({ seller: v })} />`
             : html`<div class="field"><label for="tk-seller">Satın alma yeri</label><div class="ctl"><input class="in" id="tk-seller" placeholder="Biletix, gişe, uygulama…" value=${s.ticket.seller} onInput=${(e) => setTicket({ seller: e.target.value })} /></div></div>`}
-          ${isFlight && html`<div class="field"><label for="tk-gate">Kapı no</label><div class="ctl"><input class="in" id="tk-gate" placeholder="ör. 204" value=${s.ticket.gate || ''} onInput=${(e) => setTicket({ gate: e.target.value })} /></div></div>
-          <div class="field"><label for="tk-flight">Uçuş no</label><div class="ctl"><input class="in" id="tk-flight" placeholder="ör. TK2160" value=${s.ticket.flight || ''} onInput=${(e) => setTicket({ flight: e.target.value })} /></div></div>
-          <div class="field"><label for="tk-ticketno">Bilet no</label><div class="ctl"><input class="in" id="tk-ticketno" value=${s.ticket.ticketNo || ''} onInput=${(e) => setTicket({ ticketNo: e.target.value })} /></div></div>`}
-          <div class="field"><label for="tk-seat">Koltuk${isFlight ? ' no' : ''}</label><div class="ctl"><input class="in" id="tk-seat" placeholder="ör. F12" value=${s.ticket.seat} onInput=${(e) => setTicket({ seat: e.target.value })} /></div></div>
-          <div class="field"><label for="tk-code">${isFlight ? 'PNR no' : 'Bilet / PNR no'}</label><div class="ctl"><input class="in" id="tk-code" value=${s.ticket.code} onInput=${(e) => setTicket({ code: e.target.value })} /></div></div>`}
+          ${(type.tripTitle && TICKET_EXTRA[s.values.by] || []).map(([k, l, ph]) => html`<div class="field"><label for=${'tk-' + k.toLowerCase()}>${l}</label><div class="ctl"><input class="in" id=${'tk-' + k.toLowerCase()} placeholder=${ph} value=${s.ticket[k] || ''} onInput=${(e) => setTicket({ [k]: e.target.value })} /></div></div>`)}
+          <div class="field"><label for="tk-seat">Koltuk${sellers ? ' no' : ''}</label><div class="ctl"><input class="in" id="tk-seat" placeholder="ör. F12" value=${s.ticket.seat} onInput=${(e) => setTicket({ seat: e.target.value })} /></div></div>
+          <div class="field"><label for="tk-code">${isFlight || (type.tripTitle && TRAINS.includes(s.values.by)) ? 'PNR no' : 'Bilet / PNR no'}</label><div class="ctl"><input class="in" id="tk-code" value=${s.ticket.code} onInput=${(e) => setTicket({ code: e.target.value })} /></div></div>`}
       </div>
       ${s.ticket && type.usesCost && html`<p class="note">Ücret, Para sekmesine bileti aldığın gün yazılır.</p>`}`}
 
@@ -557,11 +555,9 @@ function ActivityDetail({ id }) {
     ${a.ticket && html`<div class="section-h">Bilet</div><div class="group">
       <div class="field"><span class="lbl">Satın alındı</span><div class="ctl">${F.dateTime(a.ticket.boughtAt)}</div></div>
       ${a.ticket.seller && html`<div class="field"><span class="lbl">Satın alma yeri</span><div class="ctl">${a.ticket.seller}</div></div>`}
-      ${a.ticket.gate && html`<div class="field"><span class="lbl">Kapı no</span><div class="ctl">${a.ticket.gate}</div></div>`}
-      ${a.ticket.flight && html`<div class="field"><span class="lbl">Uçuş no</span><div class="ctl">${a.ticket.flight}</div></div>`}
-      ${a.ticket.ticketNo && html`<div class="field"><span class="lbl">Bilet no</span><div class="ctl">${a.ticket.ticketNo}</div></div>`}
+      ${TICKET_KEYS.filter(([k]) => a.ticket[k]).map(([k, l]) => html`<div class="field"><span class="lbl">${l}</span><div class="ctl">${a.ticket[k]}</div></div>`)}
       ${a.ticket.seat && html`<div class="field"><span class="lbl">Koltuk</span><div class="ctl">${a.ticket.seat}</div></div>`}
-      ${a.ticket.code && html`<div class="field"><span class="lbl">${a.values && a.values.by === 'Uçak' ? 'PNR no' : 'Bilet / PNR no'}</span><div class="ctl">${a.ticket.code}</div></div>`}</div>`}
+      ${a.ticket.code && html`<div class="field"><span class="lbl">${a.values && (a.values.by === 'Uçak' || TRAINS.includes(a.values.by)) ? 'PNR no' : 'Bilet / PNR no'}</span><div class="ctl">${a.ticket.code}</div></div>`}</div>`}
     ${a.cost && html`<div class="section-h">Ücret</div><div class="group">
       <div class="field"><span class="lbl">${a.cost.income ? 'Gelir' : 'Gider'}</span><div class=${'ctl num ' + (a.cost.income ? 'income' : 'expense')}>${F.money(a.cost.amount)}</div></div>
       <div class="field"><span class="lbl">Kategori</span><div class="ctl">${M.path(M.resolve(a.cost, !!a.cost.income))}</div></div>
