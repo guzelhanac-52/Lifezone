@@ -231,6 +231,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   const showPlace = (type.usesPlace || type.atHome) && (!type.placeIf || s.values[type.placeIf[0]] === type.placeIf[1]);
   // v0.47.3: uçak bileti: kapı, uçuş, bilet no; satın alma yeri hazır liste + daha önce yazılanlar.
   const isFlight = !!(type.flightIf && s.values[type.flightIf[0]] === type.flightIf[1]);
+  const sellers = type.tripTitle && TRIP_SELLERS[s.values.by];
   const showTicket = type.usesTicket && (!type.ticketIf || s.values[type.ticketIf[0]] === type.ticketIf[1]) && (!type.ticketUnless || s.values[type.ticketUnless[0]] !== type.ticketUnless[1]);
   // Bitiş saati seçilirse süre ondan hesaplanır (başlangıçtan önceyse ertesi gün sayılır).
   // Gün ayrıca seçilebildiği için: saat değişince bitişin kendi günü korunur (yoksa başlangıç günü).
@@ -328,7 +329,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     ${shownFields.length > 0 && html`
       <div class="section-h">Bilgiler</div>
       <div class="group">${shownFields.filter((f) => !shownFields.some((g) => g.pair === f.id)).map((f) => f.pair ? html`<${PairInput} f=${f} g=${shownFields.find((x) => x.id === f.pair)} values=${s.values} setVal=${setVal} typeId=${typeId} />` : html`${type.episodes && f.kind === 'rating' && html`<${SeriesAvgRow} it=${epItem} f=${f} exceptId=${existing && existing.id} />`}<${FieldInput} f=${epField(f)} typeId=${typeId} values=${s.values} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
-    ${type.flightIf && s.values[type.flightIf[0]] === type.flightIf[1] && (() => { const f = Store.get('places', s.values.fromAp), to = Store.get('places', s.values.toAp), veh = vehicleOf('Uçak');
+    ${type.tripTitle && TRIP_HUBS[s.values.by] && (() => { const h = TRIP_HUBS[s.values.by], f = Store.get('places', s.values[h[0]]), to = Store.get('places', s.values[h[1]]), veh = vehicleOf(s.values.by);
       return hasLoc(f) && hasLoc(to) && f.id !== to.id && html`<div id="flight-map" style=${{ marginTop: '10px' }}><${RouteMini} pts=${[[f.lat, f.lon], [to.lat, to.lon]]} color=${veh[2]} dash=${veh[3]} /></div>`; })()}
     ${type.tripTitle && (() => { const tk = tripKm(s.values); return tk && html`<p class="note" id="trip-km">📏 Kuş uçuşu ${F.num(tk.km)} km (${tk.how})</p>`; })()}
     ${typeId === 'intimacy' && html`<div class="group" id="risk-row" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Gebelik riski</span><div class="ctl"><b id="risk-val">${Cycle.riskAt(s.start) || '–'}</b></div></div></div>
@@ -361,7 +362,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
         ${s.ticket && html`
           <div class="field"><label for="tk-date">Satın alma tarihi</label><div class="ctl">
             <input class="in" id="tk-date" type="datetime-local" value=${toLocalInput(s.ticket.boughtAt)} onInput=${(e) => setTicket({ boughtAt: fromLocalInput(e.target.value) })} onChange=${(e) => setTicket({ boughtAt: fromLocalInput(e.target.value) })} /></div></div>
-          ${isFlight ? html`<${FieldInput} f=${{ id: 'seller', name: 'Satın alma yeri', kind: 'text', suggest: flightSellers() }} value=${s.ticket.seller} onChange=${(v) => setTicket({ seller: v })} />`
+          ${sellers ? html`<${FieldInput} f=${{ id: 'seller', name: 'Satın alma yeri', kind: 'text', suggest: flightSellers(s.values.by) }} value=${s.ticket.seller} onChange=${(v) => setTicket({ seller: v })} />`
             : html`<div class="field"><label for="tk-seller">Satın alma yeri</label><div class="ctl"><input class="in" id="tk-seller" placeholder="Biletix, gişe, uygulama…" value=${s.ticket.seller} onInput=${(e) => setTicket({ seller: e.target.value })} /></div></div>`}
           ${isFlight && html`<div class="field"><label for="tk-gate">Kapı no</label><div class="ctl"><input class="in" id="tk-gate" placeholder="ör. 204" value=${s.ticket.gate || ''} onInput=${(e) => setTicket({ gate: e.target.value })} /></div></div>
           <div class="field"><label for="tk-flight">Uçuş no</label><div class="ctl"><input class="in" id="tk-flight" placeholder="ör. TK2160" value=${s.ticket.flight || ''} onInput=${(e) => setTicket({ flight: e.target.value })} /></div></div>
@@ -457,9 +458,9 @@ function PairInput({ f, g, values, setVal, typeId }) {
 }
 
 /** v0.47.3: uçak bileti satın alma yerleri: hazır liste + daha önce yazılanlar. */
-function flightSellers() {
-  const out = [...AIR_SELLERS];
-  for (const a of Store.list('activities')) { const x = a.ticket && a.ticket.seller; if (a.typeId === 'travel' && a.values && a.values.by === 'Uçak' && x && !out.some((o) => suggestNorm(o) === suggestNorm(x))) out.push(x); }
+function flightSellers(by = 'Uçak') {
+  const out = [...(TRIP_SELLERS[by] || [])];
+  for (const a of Store.list('activities')) { const x = a.ticket && a.ticket.seller; if (a.typeId === 'travel' && a.values && a.values.by === by && x && !out.some((o) => suggestNorm(o) === suggestNorm(x))) out.push(x); }
   return out;
 }
 

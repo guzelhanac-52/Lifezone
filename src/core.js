@@ -132,10 +132,13 @@ const VEHICLES = [['Yaya', '🚶', '#64748b', '2 8'], ['Bisiklet', '🚲', '#16a
   ['Otobüs', '🚌', '#ea580c', null], ['Metrobüs', '🚍', '#dc2626', null], ['Metro', '🚇', '#7c3aed', null], ['Tramvay', '🚊', '#db2777', null],
   ['Marmaray / Tren', '🚆', '#0f766e', null], ['Vapur', '⛴️', '#0284c7', '10 6'], ['Dolmuş / Minibüs', '🚐', '#9333ea', null], ['Uçak', '✈️', '#0369a1', '1 9']];
 /** v0.47.5: haritada iki nokta arası yolculuk: ulaşım kaydı ya da uçuş (kalkış → varış havalimanı, düz çizgi). */
+// v0.47.6: seyahat türüne göre kalkış/varış mekân alanları (uçak: havalimanı, otobüs: otogar).
+const TRIP_HUBS = { 'Uçak': ['fromAp', 'toAp', 'havalimanları'], 'Otobüs': ['fromBus', 'toBus', 'otogarlar'] };
 function moveOf(a) {
   const t = a && Store.get('types', a.typeId), v = (a && a.values) || {};
   if (t && t.transport) return { from: v.from, to: v.to, by: v.by };
-  if (t && t.flightIf && v[t.flightIf[0]] === t.flightIf[1] && (v.fromAp || v.toAp)) return { from: v.fromAp, to: v.toAp, by: 'Uçak' };
+  const h = t && t.tripTitle && TRIP_HUBS[v.by];
+  if (h && (v[h[0]] || v[h[1]])) return { from: v[h[0]], to: v[h[1]], by: v.by };
   return null;
 }
 const vehicleOf = (name) => VEHICLES.find((x) => x[0] === name) || null;
@@ -249,6 +252,7 @@ function itemIfOk(f, values) {
 }
 // Seyahat: özel araçta firma ve bilet (koltuk, numara) sorulmaz, mesafe sorulur.
 const OWN_CAR = 'Özel Araç'; // v0.47.2: eskiden 'Özel araç'
+const BUS_COS = ['Pamukkale', 'Ali Osman Ulusoy'];
 const AIRLINES = ['Türk Hava Yolları', 'AJet', 'Pegasus', 'SunExpress'];
 const TRAVEL_KINDS = [OWN_CAR, 'Uçak', 'Otobüs', 'Hızlı Tren', 'Tren', 'Deniz Otobüsü', 'Vapur', 'Arabalı Vapur'];
 const TRAVEL = { name: 'Seyahat', emoji: '✈️', color: '#0284c7', usesDuration: true, durationInput: true, defaultDur: 60, quick: [30, 60, 90, 120, 180, 240, 360, 480], usesCost: true, usesPlace: false, usesTicket: true, ticketAlways: true, ticketUnless: ['by', OWN_CAR], category: 'Seyahat',
@@ -256,11 +260,13 @@ const TRAVEL = { name: 'Seyahat', emoji: '✈️', color: '#0284c7', usesDuratio
   // v0.47.3 (Ahmet): Uçakta kalkış/varış havalimanı haritadan (mekân), Havayolu firması hazır liste, bilette kapı/uçuş/bilet/koltuk/PNR, gider Ulaşım ve Seyahat › Uçak Bileti.
   tripTitle: true, flightIf: ['by', 'Uçak'],
   catBy: ['by', { 'Uçak': ['Seyahat', 'Uçak Bileti'], 'Otobüs': ['Seyahat', 'Otobüs Bileti'], 'Tren': ['Seyahat', 'Tren Bileti'], 'Hızlı Tren': ['Seyahat', 'Tren Bileti'] }, ['Seyahat']],
-  fields: [fld('by', 'Seyahat türü', 'choice', { options: TRAVEL_KINDS }), fld('from', 'Nereden', 'text', { hideIf: ['by', 'Uçak'], keepOld: true }), fld('to', 'Nereye', 'text', { hideIf: ['by', 'Uçak'], keepOld: true }),
+  fields: [fld('by', 'Seyahat türü', 'choice', { options: TRAVEL_KINDS }), fld('from', 'Nereden', 'text', { hideIf: ['by', ['Uçak', 'Otobüs']], keepOld: true }), fld('to', 'Nereye', 'text', { hideIf: ['by', ['Uçak', 'Otobüs']], keepOld: true }),
     fld('fromAp', 'Kalkış havalimanı', 'place', { showIf: ['by', 'Uçak'], airport: true }), fld('toAp', 'Varış havalimanı', 'place', { showIf: ['by', 'Uçak'], airport: true }),
-    fld('airline', 'Havayolu firması', 'text', { showIf: ['by', 'Uçak'], suggest: AIRLINES }),
-    fld('company', 'Firma', 'text', { hideIf: ['by', [OWN_CAR, 'Uçak']], keepOld: true }), fld('km', 'Mesafe', 'number', { unit: 'km', oldOnly: true })] };
+    fld('fromBus', 'Kalkış otogarı', 'place', { showIf: ['by', 'Otobüs'], hub: 'bus', airport: true }), fld('toBus', 'Varış otogarı', 'place', { showIf: ['by', 'Otobüs'], hub: 'bus', airport: true }),
+    fld('airline', 'Havayolu firması', 'text', { showIf: ['by', 'Uçak'], suggest: AIRLINES }), fld('busCo', 'Otobüs firması', 'text', { showIf: ['by', 'Otobüs'], suggest: BUS_COS }),
+    fld('company', 'Firma', 'text', { hideIf: ['by', [OWN_CAR, 'Uçak', 'Otobüs']], keepOld: true }), fld('km', 'Mesafe', 'number', { unit: 'km', oldOnly: true })] };
 const AIR_SELLERS = ['THY mobil', 'AJet mobil', 'enuygun.com', 'ucuzabilet.com', 'flypgs.com'];
+const TRIP_SELLERS = { 'Uçak': AIR_SELLERS, 'Otobüs': ['obilet.com', 'Firma gişesi'] };
 // Hastane randevusu: tarih + saat (başlangıç), kurum ve türü, branş, doktor, randevu türü, reçete, sonraki kontrol.
 const HOSPITAL = { name: 'Hastane randevusu', emoji: '🏥', color: '#e11d48', usesDuration: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30, 45, 60], usesCost: true, usesPlace: true, category: 'Sağlık',
   fields: [fld('diag', 'Hastalık / tanı', 'text'), fld('inst', 'Kurum', 'text'),
@@ -381,8 +387,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.47.5';
-const SEED_VERSION = 59;
+const APP_VERSION = 'v0.47.6';
+const SEED_VERSION = 60;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1010,6 +1016,12 @@ const Store = {
       const tv = this.get('types', 'travel');
       if (tv) this.save('types', { ...tv, fields: (tv.fields || []).map((f) => (f.id === 'fromAp' || f.id === 'toAp' ? { ...f, airport: true } : f)) });
     }
+    if (v < 60 && v > 0) {
+      // v0.47.6 (Ahmet): otobüste kalkış/varış otogarı, Otobüs firması (eski otobüs Firma → Otobüs firması).
+      const tv = this.get('types', 'travel');
+      if (tv) { const keep = (tv.fields || []).filter((f) => !TRAVEL.fields.some((x) => x.id === f.id)); this.save('types', { ...tv, fields: [...TRAVEL.fields, ...keep] }); }
+      for (const a of this.list('activities')) if (a.typeId === 'travel' && a.values && a.values.by === 'Otobüs' && a.values.company && !a.values.busCo) { const { company, ...rest } = a.values; this.save('activities', { ...a, values: { ...rest, busCo: company } }); }
+    }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
 
@@ -1246,7 +1258,7 @@ const Q = {
     // v0.47.3: seyahat "Ankara → Ordu"; uçakta havalimanı kodu "ESB → SAW" (yoksa adı).
     if (t && t.tripTitle && a.values) {
       const v = a.values, ap = (id) => { const p = Store.get('places', id); if (!p) return ''; const m = /\(([A-Z]{3})\)/.exec(p.name || ''); return m ? m[1] : p.name; };
-      const f = (v.by === 'Uçak' && ap(v.fromAp)) || v.from, to = (v.by === 'Uçak' && ap(v.toAp)) || v.to;
+      const h = TRIP_HUBS[v.by], f = (h && ap(v[h[0]])) || v.from, to = (h && ap(v[h[1]])) || v.to;
       if (f || to) return `${f || '?'} → ${to || '?'}` + (v.by ? ` (${v.by})` : '');
     }
     if (t) {
