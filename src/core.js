@@ -133,12 +133,14 @@ const VEHICLES = [['Yaya', '🚶', '#64748b', '2 8'], ['Bisiklet', '🚲', '#16a
   ['Marmaray / Tren', '🚆', '#0f766e', null], ['Vapur', '⛴️', '#0284c7', '10 6'], ['Dolmuş / Minibüs', '🚐', '#9333ea', null], ['Uçak', '✈️', '#0369a1', '1 9']];
 /** v0.47.5: haritada iki nokta arası yolculuk: ulaşım kaydı ya da uçuş (kalkış → varış havalimanı, düz çizgi). */
 // v0.47.6: seyahat türüne göre kalkış/varış mekân alanları (uçak: havalimanı, otobüs: otogar).
-const TRIP_HUBS = { 'Uçak': ['fromAp', 'toAp', 'havalimanları'], 'Otobüs': ['fromBus', 'toBus', 'otogarlar'] };
+const TRIP_HUBS = { 'Uçak': ['fromAp', 'toAp', 'havalimanları'], 'Otobüs': ['fromBus', 'toBus', 'otogarlar', true] }; // 4.: yola oturan rota (v0.47.7, Ahmet: otobüste kuş uçuşu değil)
+/** Seyahatin rota değerleri (ulaşım gibi): { from, to, by, road }. */
+const tripMove = (v) => { const h = TRIP_HUBS[(v || {}).by]; return h ? { from: v[h[0]], to: v[h[1]], by: v.by, road: !!h[3] } : null; };
 function moveOf(a) {
   const t = a && Store.get('types', a.typeId), v = (a && a.values) || {};
   if (t && t.transport) return { from: v.from, to: v.to, by: v.by };
   const h = t && t.tripTitle && TRIP_HUBS[v.by];
-  if (h && (v[h[0]] || v[h[1]])) return { from: v[h[0]], to: v[h[1]], by: v.by };
+  if (h && (v[h[0]] || v[h[1]])) return tripMove(v);
   return null;
 }
 const vehicleOf = (name) => VEHICLES.find((x) => x[0] === name) || null;
@@ -387,7 +389,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.47.6';
+const APP_VERSION = 'v0.47.7';
 const SEED_VERSION = 60;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [

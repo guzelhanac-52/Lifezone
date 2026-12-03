@@ -686,7 +686,7 @@ function TravelStats() {
   const all = Store.list('activities').filter((a) => a.typeId === 'travel' && (a.approx || a.start <= Date.now())).sort((a, b) => (a.approx ? 1 : 0) - (b.approx ? 1 : 0) || b.start - a.start);
   if (!all.length) return html`<div class="group" style=${{ marginTop: '12px' }}><button class="row tap" id="travel-add" onClick=${() => Nav.push(ActivityEditor, { typeId: 'travel' })}><${Badge} emoji="✈️" color="#0284c7" size="sm" /><div class="main"><div class="title">Seyahat ekle</div><div class="sub">Şehirlerarası yolculukların burada listelenir</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`;
   const v = (a) => a.values || {};
-  const bird = (a) => { const tk = tripKm(v(a)); return tk ? tk.km : 0; };
+  const tkOf = (a) => tripKm(v(a), a.route), bird = (a) => { const tk = tkOf(a); return tk ? tk.km : 0; };
   const km = all.reduce((t, a) => t + bird(a), 0); // v0.47.4: kuş uçuşu toplam
   const cost = all.reduce((t, a) => t + (a.cost && a.cost.amount && !a.cost.income ? a.cost.amount : 0), 0);
   const count = (f) => { const m = {}; for (const a of all) { const k = (f(a) || '').trim(); if (k) m[k] = (m[k] || 0) + 1; } return Object.entries(m).sort((x, y) => y[1] - x[1]).map(([name, value]) => ({ name, value })); };
@@ -698,14 +698,14 @@ function TravelStats() {
   return html`
     <div class="tiles" style=${{ marginTop: '12px' }}>
       <${Tile} k="Yolculuk" v=${all.length} />
-      <${Tile} k="Kuş uçuşu toplam" v=${km ? F.num(km) + ' km' : '–'} />
+      <${Tile} k="Toplam km" v=${km ? F.num(km) + ' km' : '–'} />
       <${Tile} k="Toplam ücret" v=${cost ? F.money(cost) : '–'} />
     </div>
     ${byVeh.length > 0 && html`<div class="section-h">Araç türü</div><${HBars} rows=${byVeh.map((r) => ({ ...r, name: (VE[r.name] || '🧳') + ' ' + r.name }))} fmt=${(x) => x + ' kez'} />`}
     ${byCity.length > 0 && html`<div class="section-h">En çok gittiğim şehirler</div><${HBars} rows=${byCity.slice(0, 8)} fmt=${(x) => x + ' kez'} />`}
     ${years.map((g) => html`<div class="section-h"><span>${g.k}</span><span class="right muted">${g.list.length} yolculuk</span></div>
       <div class="group travel-list">${g.list.map((a) => { const x = v(a), s = Q.signed(a);
-        const [fr, to] = ends(a), sub = [a.approx ? approxLabel(a.approx) : F.shortDate(a.start), x.by && ((VE[x.by] || '🧳') + ' ' + x.by), x.airline, x.busCo, x.company, typeof x.km === 'number' ? x.km + ' km' : bird(a) ? '≈' + F.num(bird(a)) + ' km kuş uçuşu' : ''].filter(Boolean).join(' · ');
+        const [fr, to] = ends(a), sub = [a.approx ? approxLabel(a.approx) : F.shortDate(a.start), x.by && ((VE[x.by] || '🧳') + ' ' + x.by), x.airline, x.busCo, x.company, typeof x.km === 'number' ? x.km + ' km' : bird(a) ? (tkOf(a).road ? F.num(bird(a)) + ' km' : '≈' + F.num(bird(a)) + ' km kuş uçuşu') : ''].filter(Boolean).join(' · ');
         return html`<button class="row tap" onClick=${() => Nav.push(ActivityDetail, { id: a.id })}><${Badge} emoji="✈️" color="#0284c7" />
           <div class="main"><div class="title">${(fr || '?') + ' → ' + (to || '?')}</div><div class="sub">${sub}</div></div>
           ${s !== null && html`<div class=${'end ' + (s < 0 ? 'expense' : 'income')}>${(s < 0 ? '−' : '+') + F.money(Math.abs(s))}</div>`}</button>`; })}</div>`)}`;

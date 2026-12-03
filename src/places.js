@@ -178,9 +178,11 @@ function cityByName(t) {
   const all = window.LZ_CITIES || [];
   return all.find((c) => c[0].toLocaleLowerCase(TR) === n) || all.find((c) => n.startsWith(c[0].toLocaleLowerCase(TR) + ' ')) || null;
 }
-function tripKm(v) {
+function tripKm(v, route) {
   v = v || {};
   const h = TRIP_HUBS[v.by];
+  // v0.47.7: otobüste yola oturan rotanın km'si (kuş uçuşu değil); rota yoksa km yok.
+  if (h && h[3]) { const m = tripMove(v); return route && routeFits(route, m) && route.km ? { km: Math.round(route.km), how: 'yol rotası', road: true } : null; }
   if (h) {
     const a = Store.get('places', v[h[0]]), b = Store.get('places', v[h[1]]);
     if (hasLoc(a) && hasLoc(b) && a.id !== b.id) return { km: Math.round(distKm(a, b)), how: h[2] + ' arası' };

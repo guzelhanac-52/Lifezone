@@ -14,6 +14,13 @@ const { chromium } = require('playwright'); const fs = require('fs');
     const map = { 'standalone.umd.js': 'vendor/preact-htm.umd.js', 'leaflet/1.9.4/leaflet.js': 'vendor/leaflet.js', 'leaflet.markercluster.js': 'vendor/leaflet.markercluster.js' };
     for (const [k, v] of Object.entries(map)) if (u.includes(k)) return route.fulfill({ body: fs.readFileSync(W + v), contentType: 'application/javascript' });
     if (u.startsWith('http://app.test')) return route.fulfill({ body: `<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"></head><body>${body}</body></html>`, contentType: 'text/html' });
+    if (u.includes('routing.openstreetmap.de') || u.includes('project-osrm')) { // sahte OSRM: kalkıştan varışa 3 noktalı yol, 452,3 km
+      const m = /driving\/([^?]+)/.exec(u)[1].split(';').map((p) => p.split(',').map(Number));
+      const a = m[0], z = m[m.length - 1], pts = [[a[1], a[0]], [(a[1] + z[1]) / 2 + 0.3, (a[0] + z[0]) / 2], [z[1], z[0]]];
+      let out = '', pa = 0, pb = 0; const enc = (v) => { v = v < 0 ? ~(v << 1) : v << 1; let q = ''; while (v >= 0x20) { q += String.fromCharCode((0x20 | (v & 0x1f)) + 63); v >>= 5; } return q + String.fromCharCode(v + 63); };
+      for (const [la, lo] of pts) { const x = Math.round(la * 1e5), y = Math.round(lo * 1e5); out += enc(x - pa) + enc(y - pb); pa = x; pb = y; }
+      return route.fulfill({ body: JSON.stringify({ code: 'Ok', routes: [{ geometry: out, distance: 452300 }] }), contentType: 'application/json' });
+    }
     return route.abort(); });
   await page.goto('http://app.test/'); await page.waitForTimeout(900);
   const db = () => page.evaluate(() => JSON.parse(localStorage.getItem('lifezone.local.v1')));
@@ -37,13 +44,15 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.click('#f-seller'); await page.waitForTimeout(100);
   F((await page.$$eval('#f-seller-list .row', (x) => x.map((e) => e.textContent.trim()))).join(',') === 'obilet.com,Firma gişesi', 'otobüs satın alma yeri listesi');
   await page.fill('#f-seller', 'obilet.com'); await page.fill('#tk-seat', '12'); await page.fill('#tk-code', 'ABC123'); await page.fill('#act-amount', '800');
-  F(/Kuş uçuşu \d+ km \(otogarlar arası\)/.test(await page.textContent('#trip-km')) && await page.locator('#flight-map').count() === 1, 'otobüste kuş uçuşu km ve harita');
+  await page.waitForTimeout(400);
+  const rl = await page.textContent('#route-label'); console.log('otobüs rota:', rl);
+  F(/Yola oturan rota · 452,3 km/.test(rl) && await page.locator('#route-edit:has-text("Rotayı değiştir")').count() === 1 && await page.locator('#trip-km').count() === 0, 'otobüste yola oturan rota (kuş uçuşu değil), elle değiştirilebilir');
   const cat0 = await page.textContent('.sheet >> nth=-1 >> .field:has-text("Kategori")'); F(cat0.includes('Otobüs Bileti'), 'gider Otobüs Bileti');
   await page.screenshot({ path: S + 'tv1.png', fullPage: true });
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(300);
   const bs = (await db()).activities.find((q) => q.typeId === 'travel' && q.values.by === 'Otobüs');
   console.log('saved bus:', JSON.stringify({ v: bs.values, t: bs.ticket }));
-  F(bs.values.fromBus && bs.values.toBus && bs.values.busCo === 'Metro Turizm' && !bs.values.from && bs.ticket.seller === 'obilet.com', 'otobüs kaydedildi');
+  F(bs.route && bs.route.mode === 'road' && bs.route.km === 452.3 && bs.values.fromBus && bs.values.toBus && bs.values.busCo === 'Metro Turizm' && !bs.values.from && bs.ticket.seller === 'obilet.com', 'otobüs kaydedildi');
   await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Şehirlerarası seyahat")'); await page.waitForTimeout(200);
   await page.selectOption('#f-by', 'Tren'); await page.waitForTimeout(100);
   await page.fill('#f-from', 'İstanbul'); await page.fill('#f-to', 'Ankara');
@@ -128,7 +137,8 @@ const { chromium } = require('playwright'); const fs = require('fs');
   console.log('arşiv seyahat:', JSON.stringify(rows));
   F(rows.length === 8 && rows.some((r) => r.includes('Ankara → Ordu') && r.includes('Özel Araç') && r.includes('450 km')), 'arşiv listesi');
   const tiles = await page.textContent('.tiles'); console.log('tiles', tiles.replace(/\s+/g, ' '));
-  F(/Kuş uçuşu toplam/.test(tiles), 'kuş uçuşu toplam');
+  F(/Toplam km/.test(tiles), 'toplam km');
+  F(rows.some((r) => r.includes('AŞTİ') && r.includes('452 km') && !/AŞTİ.*kuş/.test(r)), 'otobüs satırında yol km');
   F(rows.some((r) => r.includes('Ankara → İzmir') && /≈\d+ km kuş uçuşu/.test(r)), 'satırda kuş uçuşu km');
   await page.screenshot({ path: S + 'tv3-archive.png', fullPage: true });
   // Eski kaydı düzenle: km ve ücret görünür; Diğer seçili kalır.

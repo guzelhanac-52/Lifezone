@@ -133,12 +133,14 @@ const VEHICLES = [['Yaya', '🚶', '#64748b', '2 8'], ['Bisiklet', '🚲', '#16a
   ['Marmaray / Tren', '🚆', '#0f766e', null], ['Vapur', '⛴️', '#0284c7', '10 6'], ['Dolmuş / Minibüs', '🚐', '#9333ea', null], ['Uçak', '✈️', '#0369a1', '1 9']];
 /** v0.47.5: haritada iki nokta arası yolculuk: ulaşım kaydı ya da uçuş (kalkış → varış havalimanı, düz çizgi). */
 // v0.47.6: seyahat türüne göre kalkış/varış mekân alanları (uçak: havalimanı, otobüs: otogar).
-const TRIP_HUBS = { 'Uçak': ['fromAp', 'toAp', 'havalimanları'], 'Otobüs': ['fromBus', 'toBus', 'otogarlar'] };
+const TRIP_HUBS = { 'Uçak': ['fromAp', 'toAp', 'havalimanları'], 'Otobüs': ['fromBus', 'toBus', 'otogarlar', true] }; // 4.: yola oturan rota (v0.47.7, Ahmet: otobüste kuş uçuşu değil)
+/** Seyahatin rota değerleri (ulaşım gibi): { from, to, by, road }. */
+const tripMove = (v) => { const h = TRIP_HUBS[(v || {}).by]; return h ? { from: v[h[0]], to: v[h[1]], by: v.by, road: !!h[3] } : null; };
 function moveOf(a) {
   const t = a && Store.get('types', a.typeId), v = (a && a.values) || {};
   if (t && t.transport) return { from: v.from, to: v.to, by: v.by };
   const h = t && t.tripTitle && TRIP_HUBS[v.by];
-  if (h && (v[h[0]] || v[h[1]])) return { from: v[h[0]], to: v[h[1]], by: v.by };
+  if (h && (v[h[0]] || v[h[1]])) return tripMove(v);
   return null;
 }
 const vehicleOf = (name) => VEHICLES.find((x) => x[0] === name) || null;
@@ -387,7 +389,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.47.6';
+const APP_VERSION = 'v0.47.7';
 const SEED_VERSION = 60;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -2077,7 +2079,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
       values, note: s.note || '',
       placeId: showPlace ? s.placeId || null : null,
       cost: showCost && s.cost && s.cost.amount > 0 ? { amount: s.cost.amount, income: !!s.cost.income, catId: s.cost.catId || M.other(!!s.cost.income), category: M.path(s.cost.catId), accountId: s.cost.accountId || null } : null,
-      route: type.transport && s.route && routeFits(s.route, values) ? s.route : null,
+      route: (type.transport && s.route && routeFits(s.route, values)) || (type.tripTitle && s.route && tripMove(values) && tripMove(values).road && routeFits(s.route, tripMove(values))) ? s.route : null,
       ticket: showTicket && s.ticket ? { boughtAt: s.ticket.boughtAt || Date.now(), seller: (s.ticket.seller || '').trim(), seat: (s.ticket.seat || '').trim(), code: (s.ticket.code || '').trim(), ...Object.fromEntries(['gate', 'flight', 'ticketNo'].map((k) => [k, (s.ticket[k] || '').trim()]).filter((x) => x[1])) } : null,
       createdAt: existing ? existing.createdAt || Date.now() : Date.now(),
     };
@@ -2147,9 +2149,10 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     ${shownFields.length > 0 && html`
       <div class="section-h">Bilgiler</div>
       <div class="group">${shownFields.filter((f) => !shownFields.some((g) => g.pair === f.id)).map((f) => f.pair ? html`<${PairInput} f=${f} g=${shownFields.find((x) => x.id === f.pair)} values=${s.values} setVal=${setVal} typeId=${typeId} />` : html`${type.episodes && f.kind === 'rating' && html`<${SeriesAvgRow} it=${epItem} f=${f} exceptId=${existing && existing.id} />`}<${FieldInput} f=${epField(f)} typeId=${typeId} values=${s.values} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
-    ${type.tripTitle && TRIP_HUBS[s.values.by] && (() => { const h = TRIP_HUBS[s.values.by], f = Store.get('places', s.values[h[0]]), to = Store.get('places', s.values[h[1]]), veh = vehicleOf(s.values.by);
+    ${type.tripTitle && tripMove(s.values) && tripMove(s.values).road && html`<${RouteSection} values=${tripMove(s.values)} route=${s.route} onRoute=${(r) => setS((x) => ({ ...x, route: r }))} />`}
+    ${type.tripTitle && TRIP_HUBS[s.values.by] && !TRIP_HUBS[s.values.by][3] && (() => { const h = TRIP_HUBS[s.values.by], f = Store.get('places', s.values[h[0]]), to = Store.get('places', s.values[h[1]]), veh = vehicleOf(s.values.by);
       return hasLoc(f) && hasLoc(to) && f.id !== to.id && html`<div id="flight-map" style=${{ marginTop: '10px' }}><${RouteMini} pts=${[[f.lat, f.lon], [to.lat, to.lon]]} color=${veh[2]} dash=${veh[3]} /></div>`; })()}
-    ${type.tripTitle && (() => { const tk = tripKm(s.values); return tk && html`<p class="note" id="trip-km">📏 Kuş uçuşu ${F.num(tk.km)} km (${tk.how})</p>`; })()}
+    ${type.tripTitle && (() => { const tk = tripKm(s.values, s.route); return tk && !tk.road && html`<p class="note" id="trip-km">📏 Kuş uçuşu ${F.num(tk.km)} km (${tk.how})</p>`; })()}
     ${typeId === 'intimacy' && html`<div class="group" id="risk-row" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Gebelik riski</span><div class="ctl"><b id="risk-val">${Cycle.riskAt(s.start) || '–'}</b></div></div></div>
       <p class="note">${Cycle.has() ? '🌸 Eşinin adet takviminden kendiliğinden hesaplanır (Arşiv › Cinsel aktivite).' : html`Eşinin adet takvimi girilince kendiliğinden hesaplanır. <button class="linkbtn" id="risk-cycle" onClick=${() => Nav.push(CycleScreen)}>Adet takvimini aç</button>`}</p>`}
     ${type.transport && html`<${RouteSection} values=${s.values} route=${s.route}
@@ -2370,7 +2373,7 @@ function ActivityDetail({ id }) {
       return html`<div class="section-h">Rota <span class="right muted">${fits ? (a.route.mode === 'road' ? 'Yola oturan rota' : 'Elle çizilen rota') : 'Düz çizgi'}</span></div>
         <${RouteMini} pts=${routePts(a, f, to)} color=${veh ? veh[2] : null} dash=${veh ? veh[3] : null} />`;
     })()}
-    ${t && t.tripTitle && (() => { const tk = tripKm(a.values); return tk && html`<div class="group" id="det-tripkm" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Kuş uçuşu</span><div class="ctl num">${F.num(tk.km)} km <span class="muted small">${tk.how}</span></div></div></div>`; })()}
+    ${t && t.tripTitle && (() => { const tk = tripKm(a.values, a.route); return tk && html`<div class="group" id="det-tripkm" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">${tk.road ? 'Mesafe' : 'Kuş uçuşu'}</span><div class="ctl num">${F.num(tk.km)} km <span class="muted small">${tk.how}</span></div></div></div>`; })()}
     ${a.ticket && html`<div class="section-h">Bilet</div><div class="group">
       <div class="field"><span class="lbl">Satın alındı</span><div class="ctl">${F.dateTime(a.ticket.boughtAt)}</div></div>
       ${a.ticket.seller && html`<div class="field"><span class="lbl">Satın alma yeri</span><div class="ctl">${a.ticket.seller}</div></div>`}
@@ -3971,7 +3974,7 @@ function TravelStats() {
   const all = Store.list('activities').filter((a) => a.typeId === 'travel' && (a.approx || a.start <= Date.now())).sort((a, b) => (a.approx ? 1 : 0) - (b.approx ? 1 : 0) || b.start - a.start);
   if (!all.length) return html`<div class="group" style=${{ marginTop: '12px' }}><button class="row tap" id="travel-add" onClick=${() => Nav.push(ActivityEditor, { typeId: 'travel' })}><${Badge} emoji="✈️" color="#0284c7" size="sm" /><div class="main"><div class="title">Seyahat ekle</div><div class="sub">Şehirlerarası yolculukların burada listelenir</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`;
   const v = (a) => a.values || {};
-  const bird = (a) => { const tk = tripKm(v(a)); return tk ? tk.km : 0; };
+  const tkOf = (a) => tripKm(v(a), a.route), bird = (a) => { const tk = tkOf(a); return tk ? tk.km : 0; };
   const km = all.reduce((t, a) => t + bird(a), 0); // v0.47.4: kuş uçuşu toplam
   const cost = all.reduce((t, a) => t + (a.cost && a.cost.amount && !a.cost.income ? a.cost.amount : 0), 0);
   const count = (f) => { const m = {}; for (const a of all) { const k = (f(a) || '').trim(); if (k) m[k] = (m[k] || 0) + 1; } return Object.entries(m).sort((x, y) => y[1] - x[1]).map(([name, value]) => ({ name, value })); };
@@ -3983,14 +3986,14 @@ function TravelStats() {
   return html`
     <div class="tiles" style=${{ marginTop: '12px' }}>
       <${Tile} k="Yolculuk" v=${all.length} />
-      <${Tile} k="Kuş uçuşu toplam" v=${km ? F.num(km) + ' km' : '–'} />
+      <${Tile} k="Toplam km" v=${km ? F.num(km) + ' km' : '–'} />
       <${Tile} k="Toplam ücret" v=${cost ? F.money(cost) : '–'} />
     </div>
     ${byVeh.length > 0 && html`<div class="section-h">Araç türü</div><${HBars} rows=${byVeh.map((r) => ({ ...r, name: (VE[r.name] || '🧳') + ' ' + r.name }))} fmt=${(x) => x + ' kez'} />`}
     ${byCity.length > 0 && html`<div class="section-h">En çok gittiğim şehirler</div><${HBars} rows=${byCity.slice(0, 8)} fmt=${(x) => x + ' kez'} />`}
     ${years.map((g) => html`<div class="section-h"><span>${g.k}</span><span class="right muted">${g.list.length} yolculuk</span></div>
       <div class="group travel-list">${g.list.map((a) => { const x = v(a), s = Q.signed(a);
-        const [fr, to] = ends(a), sub = [a.approx ? approxLabel(a.approx) : F.shortDate(a.start), x.by && ((VE[x.by] || '🧳') + ' ' + x.by), x.airline, x.busCo, x.company, typeof x.km === 'number' ? x.km + ' km' : bird(a) ? '≈' + F.num(bird(a)) + ' km kuş uçuşu' : ''].filter(Boolean).join(' · ');
+        const [fr, to] = ends(a), sub = [a.approx ? approxLabel(a.approx) : F.shortDate(a.start), x.by && ((VE[x.by] || '🧳') + ' ' + x.by), x.airline, x.busCo, x.company, typeof x.km === 'number' ? x.km + ' km' : bird(a) ? (tkOf(a).road ? F.num(bird(a)) + ' km' : '≈' + F.num(bird(a)) + ' km kuş uçuşu') : ''].filter(Boolean).join(' · ');
         return html`<button class="row tap" onClick=${() => Nav.push(ActivityDetail, { id: a.id })}><${Badge} emoji="✈️" color="#0284c7" />
           <div class="main"><div class="title">${(fr || '?') + ' → ' + (to || '?')}</div><div class="sub">${sub}</div></div>
           ${s !== null && html`<div class=${'end ' + (s < 0 ? 'expense' : 'income')}>${(s < 0 ? '−' : '+') + F.money(Math.abs(s))}</div>`}</button>`; })}</div>`)}`;
@@ -4757,9 +4760,11 @@ function cityByName(t) {
   const all = window.LZ_CITIES || [];
   return all.find((c) => c[0].toLocaleLowerCase(TR) === n) || all.find((c) => n.startsWith(c[0].toLocaleLowerCase(TR) + ' ')) || null;
 }
-function tripKm(v) {
+function tripKm(v, route) {
   v = v || {};
   const h = TRIP_HUBS[v.by];
+  // v0.47.7: otobüste yola oturan rotanın km'si (kuş uçuşu değil); rota yoksa km yok.
+  if (h && h[3]) { const m = tripMove(v); return route && routeFits(route, m) && route.km ? { km: Math.round(route.km), how: 'yol rotası', road: true } : null; }
   if (h) {
     const a = Store.get('places', v[h[0]]), b = Store.get('places', v[h[1]]);
     if (hasLoc(a) && hasLoc(b) && a.id !== b.id) return { km: Math.round(distKm(a, b)), how: h[2] + ' arası' };
@@ -5085,7 +5090,8 @@ function PlaceSummary({ id }) {
    Toplu taşıma, yaya, vapur, uçak: yola hizalanmaz; parmakla serbestçe çizilir (yoksa düz çizgi).
    Kayıt: activity.route = { mode: 'road'|'free', ends: [nereden, nereye], via: [[lat,lon]], line: 'kodlu çizgi', km, edited } */
 const ROAD_PROFILE = { Araba: 'car', Taksi: 'car', Bisiklet: 'bike' };
-const routeModeOf = (by) => (ROAD_PROFILE[by] ? 'road' : 'free');
+// v0.47.7: road=true → aracı ne olursa olsun yola oturur (şehirlerarası otobüs, otogardan otogara).
+const routeModeOf = (by, road) => (road || ROAD_PROFILE[by] ? 'road' : 'free');
 
 /** Google kodlu çizgi (polyline, 5 basamak): uzun rotalar az yer kaplasın. */
 function encodeLine(pts) {
@@ -5122,12 +5128,12 @@ async function osrmRoute(profile, pts) {
 
 /** Kayıtlı rota bu nereden/nereye ve araçla hâlâ geçerli mi? */
 function routeFits(route, v) {
-  return !!(route && v && route.ends && route.ends[0] === v.from && route.ends[1] === v.to && route.mode === routeModeOf(v.by));
+  return !!(route && v && route.ends && route.ends[0] === v.from && route.ends[1] === v.to && route.mode === routeModeOf(v.by, v.road));
 }
 /** Haritada çizilecek noktalar: geçerli rota varsa onun çizgisi, yoksa düz çizgi. */
 function routePts(a, from, to) {
   const r = a && a.route;
-  if (r && r.line && routeFits(r, a.values)) { const p = decodeLine(r.line); if (p.length > 1) return p; }
+  if (r && r.line && routeFits(r, moveOf(a) || a.values)) { const p = decodeLine(r.line); if (p.length > 1) return p; }
   return from && to ? [[from.lat, from.lon], [to.lat, to.lon]] : [];
 }
 const ptsOf = (p) => [p.lat, p.lon];
@@ -5157,7 +5163,7 @@ const viaIcon = () => L.divIcon({ className: '', iconSize: [26, 26], iconAnchor:
    Ahmet değiştirmedikçe öyle kalır. */
 function RouteSection({ values, route, onRoute }) {
   const from = locPlace(values.from), to = locPlace(values.to);
-  const mode = routeModeOf(values.by), veh = vehicleOf(values.by);
+  const mode = routeModeOf(values.by, values.road), veh = vehicleOf(values.by);
   const [st, setSt] = useState('');
   const fits = routeFits(route, values);
   useEffect(() => {
@@ -5166,7 +5172,7 @@ function RouteSection({ values, route, onRoute }) {
     if (mode !== 'road') { onRoute(null); return; }
     let dead = false;
     setSt('loading');
-    osrmRoute(ROAD_PROFILE[values.by], [ptsOf(from), ptsOf(to)])
+    osrmRoute(ROAD_PROFILE[values.by] || 'car', [ptsOf(from), ptsOf(to)])
       .then((r) => { if (!dead) { setSt(''); onRoute({ mode: 'road', ends: [from.id, to.id], via: [], line: encodeLine(r.line), km: Math.round(r.km * 10) / 10, edited: false }); } })
       .catch(() => { if (!dead) { setSt('err'); onRoute(null); } });
     return () => { dead = true; };
@@ -5187,7 +5193,7 @@ function RouteSection({ values, route, onRoute }) {
    Serbest mod: "Çiz" açıkken parmakla çiz; yol dışına da çıkabilir. */
 function RouteEditor({ values, route, onSave }) {
   const from = Store.get('places', values.from), to = Store.get('places', values.to);
-  const mode = routeModeOf(values.by), veh = vehicleOf(values.by);
+  const mode = routeModeOf(values.by, values.road), veh = vehicleOf(values.by);
   const color = veh ? veh[2] : '#2563eb';
   const [via, setVia] = useState(() => (route && route.mode === 'road' ? route.via || [] : []));
   const [strokes, setStrokes] = useState(() => (route && route.mode === 'free' && route.line ? [decodeLine(route.line).slice(1, -1)] : []).filter((x) => x.length));
@@ -5203,7 +5209,7 @@ function RouteEditor({ values, route, onSave }) {
   const freeLine = (sk) => [ptsOf(from), ...sk.flat(), ptsOf(to)];
   async function reroute(nv) {
     setBusy(true); setErr('');
-    try { const r = await osrmRoute(ROAD_PROFILE[values.by], [ptsOf(from), ...nv, ptsOf(to)]); setLine(r.line); setKm(r.km); }
+    try { const r = await osrmRoute(ROAD_PROFILE[values.by] || 'car', [ptsOf(from), ...nv, ptsOf(to)]); setLine(r.line); setKm(r.km); }
     catch (e) { setErr('Rota hesaplanamadı (internet yok olabilir).'); setLine([ptsOf(from), ...nv, ptsOf(to)]); setKm(null); }
     setBusy(false);
   }

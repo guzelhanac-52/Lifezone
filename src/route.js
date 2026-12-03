@@ -2,7 +2,8 @@
    Toplu taşıma, yaya, vapur, uçak: yola hizalanmaz; parmakla serbestçe çizilir (yoksa düz çizgi).
    Kayıt: activity.route = { mode: 'road'|'free', ends: [nereden, nereye], via: [[lat,lon]], line: 'kodlu çizgi', km, edited } */
 const ROAD_PROFILE = { Araba: 'car', Taksi: 'car', Bisiklet: 'bike' };
-const routeModeOf = (by) => (ROAD_PROFILE[by] ? 'road' : 'free');
+// v0.47.7: road=true → aracı ne olursa olsun yola oturur (şehirlerarası otobüs, otogardan otogara).
+const routeModeOf = (by, road) => (road || ROAD_PROFILE[by] ? 'road' : 'free');
 
 /** Google kodlu çizgi (polyline, 5 basamak): uzun rotalar az yer kaplasın. */
 function encodeLine(pts) {
@@ -39,12 +40,12 @@ async function osrmRoute(profile, pts) {
 
 /** Kayıtlı rota bu nereden/nereye ve araçla hâlâ geçerli mi? */
 function routeFits(route, v) {
-  return !!(route && v && route.ends && route.ends[0] === v.from && route.ends[1] === v.to && route.mode === routeModeOf(v.by));
+  return !!(route && v && route.ends && route.ends[0] === v.from && route.ends[1] === v.to && route.mode === routeModeOf(v.by, v.road));
 }
 /** Haritada çizilecek noktalar: geçerli rota varsa onun çizgisi, yoksa düz çizgi. */
 function routePts(a, from, to) {
   const r = a && a.route;
-  if (r && r.line && routeFits(r, a.values)) { const p = decodeLine(r.line); if (p.length > 1) return p; }
+  if (r && r.line && routeFits(r, moveOf(a) || a.values)) { const p = decodeLine(r.line); if (p.length > 1) return p; }
   return from && to ? [[from.lat, from.lon], [to.lat, to.lon]] : [];
 }
 const ptsOf = (p) => [p.lat, p.lon];
@@ -74,7 +75,7 @@ const viaIcon = () => L.divIcon({ className: '', iconSize: [26, 26], iconAnchor:
    Ahmet değiştirmedikçe öyle kalır. */
 function RouteSection({ values, route, onRoute }) {
   const from = locPlace(values.from), to = locPlace(values.to);
-  const mode = routeModeOf(values.by), veh = vehicleOf(values.by);
+  const mode = routeModeOf(values.by, values.road), veh = vehicleOf(values.by);
   const [st, setSt] = useState('');
   const fits = routeFits(route, values);
   useEffect(() => {
@@ -83,7 +84,7 @@ function RouteSection({ values, route, onRoute }) {
     if (mode !== 'road') { onRoute(null); return; }
     let dead = false;
     setSt('loading');
-    osrmRoute(ROAD_PROFILE[values.by], [ptsOf(from), ptsOf(to)])
+    osrmRoute(ROAD_PROFILE[values.by] || 'car', [ptsOf(from), ptsOf(to)])
       .then((r) => { if (!dead) { setSt(''); onRoute({ mode: 'road', ends: [from.id, to.id], via: [], line: encodeLine(r.line), km: Math.round(r.km * 10) / 10, edited: false }); } })
       .catch(() => { if (!dead) { setSt('err'); onRoute(null); } });
     return () => { dead = true; };
@@ -104,7 +105,7 @@ function RouteSection({ values, route, onRoute }) {
    Serbest mod: "Çiz" açıkken parmakla çiz; yol dışına da çıkabilir. */
 function RouteEditor({ values, route, onSave }) {
   const from = Store.get('places', values.from), to = Store.get('places', values.to);
-  const mode = routeModeOf(values.by), veh = vehicleOf(values.by);
+  const mode = routeModeOf(values.by, values.road), veh = vehicleOf(values.by);
   const color = veh ? veh[2] : '#2563eb';
   const [via, setVia] = useState(() => (route && route.mode === 'road' ? route.via || [] : []));
   const [strokes, setStrokes] = useState(() => (route && route.mode === 'free' && route.line ? [decodeLine(route.line).slice(1, -1)] : []).filter((x) => x.length));
@@ -120,7 +121,7 @@ function RouteEditor({ values, route, onSave }) {
   const freeLine = (sk) => [ptsOf(from), ...sk.flat(), ptsOf(to)];
   async function reroute(nv) {
     setBusy(true); setErr('');
-    try { const r = await osrmRoute(ROAD_PROFILE[values.by], [ptsOf(from), ...nv, ptsOf(to)]); setLine(r.line); setKm(r.km); }
+    try { const r = await osrmRoute(ROAD_PROFILE[values.by] || 'car', [ptsOf(from), ...nv, ptsOf(to)]); setLine(r.line); setKm(r.km); }
     catch (e) { setErr('Rota hesaplanamadı (internet yok olabilir).'); setLine([ptsOf(from), ...nv, ptsOf(to)]); setKm(null); }
     setBusy(false);
   }
