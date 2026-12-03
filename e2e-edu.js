@@ -21,7 +21,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
     await page.click('button[aria-label="Aktivite ekle"]'); await page.click(`.tcell:has(span:text-is("${n}"))`); await page.waitForTimeout(200);
     console.log(n, 'place label:', await page.locator('.section-h:has-text("' + n + ' yeri")').count(), '| dur', await page.inputValue('#act-dur-h'), await page.inputValue('#act-dur-m'), '| cost', await page.locator('#act-amount').count(), ex ? '| score ' + await page.locator('#f-score').count() + ' rank ' + await page.locator('#f-rank').count() : '');
     if (ex) { console.log('exam labels:', await page.locator('label:has-text("Sınavı Düzenleyen Kurum")').count(), await page.locator('label:has-text("Sınav Talep Eden Kurum")').count(), '| reqInst', await page.locator('#f-reqInst').count());
-      await page.fill('#f-inst', 'ÖSYM'); await page.fill('#f-reqInst', 'Adalet Bakanlığı'); await page.fill('#act-amount', '500'); }
+      await page.click('#f-inst'); await page.waitForTimeout(150); console.log('ÖSYM option:', await page.locator('text=ÖSYM').count()); await page.fill('#f-inst', 'ÖSYM'); await page.fill('#f-reqInst', 'Adalet Bakanlığı'); await page.fill('#act-amount', '500'); }
     await page.fill('#f-name', n + ' X'); await page.screenshot({ path: S + 'ed-' + (ex ? 'exam' : 'edu') + '.png', fullPage: true });
     await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(300);
   }
@@ -34,6 +34,6 @@ const { chromium } = require('playwright'); const fs = require('fs');
   old.activities = old.activities.map((a) => (a.typeId === 'exam' ? { ...a, id: 'oldx', cost: { ...a.cost, catId: edu.id, category: 'Eğitim' } } : a));
   await page.evaluate((o) => { localStorage.setItem('lifezone.local.v1', o); }, JSON.stringify(old)); await page.reload(); await page.waitForTimeout(900);
   const d2 = await db(), t2 = d2.types.find((t) => t.id === 'exam'), e2 = d2.activities.find((a) => a.id === 'oldx');
-  console.log('migr fields:', t2.fields.map((f) => f.name).join(', '), '| cat', e2.cost.category, '| inst', e2.values.inst);
+  console.log('migr fields:', t2.fields.map((f) => f.name).join(', '), '| suggest', JSON.stringify(t2.fields.find((f) => f.id === 'inst').suggest), '| cat', e2.cost.category, '| inst', e2.values.inst);
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();
 })();

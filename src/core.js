@@ -356,6 +356,7 @@ const HEAD_IF = ['brush', 'kind', 'Elektrikli'];
 /** Diş fırçası markası alanında hazır liste (Ahmet'in seçtikleri); başkası da yazılabilir. */
 // v0.41 (Ahmet): kitap türü ve yayınevi hazır listeleri (elle yazılanlar da öneride çıkar).
 const BOOK_GENRES = ['Hukuk', 'Roman', 'Biyografi', 'Kişisel Gelişim', 'Sağlık', 'Hobi', 'Gezi', 'Bulmaca', 'Din', 'Yemek', 'Tarih', 'Sanat', 'Felsefe'];
+const EXAM_ORGS = ['ÖSYM']; // v0.48.1 (Ahmet): hazır sınavı düzenleyen kurum
 const BOOK_PUBLISHERS = ['Türkiye İş Bankası Yayınları', 'Yapı Kredi Yayınları', 'Seçkin Kitabevi', 'Adalet Kitabevi', 'Ekin Kitabevi', 'Ötüken Neşriyat', 'Kronik Kitap', 'Can Yayınları', 'Timaş Yayıncılık'];
 const BRUSH_BRANDS = ['Oral-B', 'Colgate', 'Signal', 'Ipana', 'Parodontax'];
 const BRUSH_FIELDS = () => [fld('brush', 'Fırça', 'item', { itemTypes: ['i_toothbrush'] }), fld('head', 'Başlık', 'item', { itemTypes: ['i_brushhead'], itemIf: HEAD_IF })];
@@ -383,7 +384,7 @@ const DEFAULT_TYPES = [
   act({ id: 'measure', ...MEASURE }),
   act({ id: 'hospital', ...HOSPITAL }),
   act({ id: 'education', name: 'Eğitim', emoji: '🎓', color: '#2563eb', durationInput: true, defaultDur: 60, quick: [30, 45, 60, 90, 120, 180, 240], placeLabel: 'Eğitim yeri', usesCost: true, usesPlace: true, category: 'Eğitim', fields: [fld('name', 'Ad', 'text'), fld('inst', 'Kurum', 'text')] }),
-  act({ id: 'exam', name: 'Sınav', emoji: '✏️', color: '#ca8a04', durationInput: true, defaultDur: 60, quick: [45, 60, 90, 120, 150, 180], placeLabel: 'Sınav yeri', usesCost: true, usesPlace: true, category: 'Eğitim', fields: [fld('name', 'Ad', 'text'), fld('inst', 'Sınavı Düzenleyen Kurum', 'text', { suggest: [] }), fld('reqInst', 'Sınav Talep Eden Kurum', 'text', { suggest: [] }), fld('score', 'Sonuç puanı', 'number'), fld('rank', 'Sonuç sıralama', 'number')] }),
+  act({ id: 'exam', name: 'Sınav', emoji: '✏️', color: '#ca8a04', durationInput: true, defaultDur: 60, quick: [45, 60, 90, 120, 150, 180], placeLabel: 'Sınav yeri', usesCost: true, usesPlace: true, category: 'Eğitim', fields: [fld('name', 'Ad', 'text'), fld('inst', 'Sınavı Düzenleyen Kurum', 'text', { suggest: EXAM_ORGS }), fld('reqInst', 'Sınav Talep Eden Kurum', 'text', { suggest: [] }), fld('score', 'Sonuç puanı', 'number'), fld('rank', 'Sonuç sıralama', 'number')] }),
   act(SHOPPING),
   act({ id: 'food', ...FOOD }),
   act({ id: 'coffee', name: 'Kahve', emoji: '☕', color: '#92400e', usesDuration: false, usesCost: true, usesPlace: true, category: 'Kafe', fields: [fld('drink', 'İçecek', 'text')] }),
@@ -404,8 +405,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.48';
-const SEED_VERSION = 64;
+const APP_VERSION = 'v0.48.1';
+const SEED_VERSION = 65;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1069,6 +1070,11 @@ const Store = {
         for (const a of this.list('activities')) if (a.typeId === 'exam' && a.cost && !a.cost.income && (!a.cost.catId || a.cost.catId === ed))
           this.save('activities', { ...a, cost: { ...a.cost, catId: sid, category: M.path(sid) } });
       }
+    }
+    if (v < 65 && v > 0) {
+      // v0.48.1 (Ahmet): Sınavı Düzenleyen Kurum'da ÖSYM hazır seçenek.
+      const ex = this.get('types', 'exam');
+      if (ex) this.save('types', { ...ex, fields: (ex.fields || []).map((f) => (f.id === 'inst' ? { ...f, suggest: [...new Set([...EXAM_ORGS, ...(f.suggest || [])])] } : f)) });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
