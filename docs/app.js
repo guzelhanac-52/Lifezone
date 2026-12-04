@@ -291,7 +291,7 @@ const TICKET_KEYS = [['gate', 'Kapı no'], ['flight', 'Uçuş no'], ['tripNo', '
 // Hastane ziyareti (v0.49, Ahmet): muayene, sonra 'Neler yapıldı' (tahlil, görüntüleme, tedavi, reçete, aşı, rapor); seçilenin alanları açılır.
 // Tahlil değerleri sonradan da girilebilir; Arşiv › Sağlık › Tahliller'de iki tahlil karşılaştırılır, her değerin grafiği.
 // v0.49.7 (Ahmet): Ziyaret türü ile Neler yapıldı birleşti, tek çoklu seçim 'Ne yapıldı'.
-const HOSPITAL_DONE = ['Muayene', 'Kontrol Muayenesi', 'Tedavi-İşlem', 'Tahlil', 'Görüntüleme', 'Rapor', 'Reçete', 'Aşı'];
+const HOSPITAL_DONE = ['Muayene', 'Kontrol Muayenesi', 'Acil', 'Tedavi-İşlem', 'Tahlil', 'Görüntüleme', 'Rapor', 'Reçete', 'Aşı'];
 const TREAT_DONE = 'Tedavi-İşlem';
 // [ad, birim, referans alt, referans üst]: tahlilde hazır değerler (v0.49.4: laboratuvar raporlarındaki genel ad/birim/referans aralıkları).
 // Seçince birim ve referans kendiliğinden dolar; değiştirilen/elle yazılan sonraki tahlilde hatırlanır.
@@ -482,8 +482,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.49.9';
-const SEED_VERSION = 74;
+const APP_VERSION = 'v0.49.10';
+const SEED_VERSION = 75;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1228,6 +1228,12 @@ const Store = {
         const { meds, ...rest } = a.values, d = Array.isArray(rest.done) ? rest.done : [];
         this.save('activities', { ...a, values: { ...rest, drugs: String(meds).split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean), done: HOSPITAL_DONE.filter((k) => k === 'Reçete' || d.includes(k)) } });
       }
+    }
+    if (v < 75 && v > 0) {
+      // v0.49.10 (Ahmet): Ne yapıldı'ya Acil; eski Ziyaret türü Acil oraya taşınır.
+      const hp = this.get('types', 'hospital');
+      if (hp) this.save('types', { ...hp, fields: (hp.fields || []).map((f) => (f.id === 'done' ? HOSPITAL.fields.find((x) => x.id === 'done') : f)) });
+      for (const a of this.list('activities')) if (a.typeId === 'hospital' && a.values && a.values.visit === 'Acil') { const { visit, ...x } = a.values, d = Array.isArray(x.done) ? x.done : []; this.save('activities', { ...a, values: { ...x, done: HOSPITAL_DONE.filter((k) => k === 'Acil' || d.includes(k)) } }); }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -3731,7 +3737,7 @@ function StatsScreen({ section = 'acts', asTab = false }) {
   // Bölümler veri olmasa da hep görünür (Ahmet, v0.34): Genel, Aktiviteler, Sağlık.
   const groups = [['', [['acts', '📊 Genel'], ['money', '💰 Para'], ['items', '🗄️ Arşiv'], ['wardrobe', '👕 Gardırop']]],
     ['Aktiviteler', [['sleep', '😴 Uyku'], ['brush', '🪥 Diş fırçalama'], ['shower', '🚿 Duş'], ['haircut', '💈 Tıraş'], ['book', '📚 Kitap'], ['series', '📺 Dizi'], ['football', '⚽ Futbol'], ['basketball', '🏀 Basketbol'], ['travel', '✈️ Seyahat']]],
-    ['Sağlık', [['health', '⚖️ Boy-kilo'], ['labs', '🧪 Tahliller'], ['imaging', '🩻 Görüntüleme'], ['treats', '🩹 Tedavi / işlem'], ['drugs', '💊 İlaçlar'], ['reports', '📄 Raporlar'], ['vaccines', '💉 Aşılar'], ['intimacy', '❤️ Cinsel aktivite']]]];
+    ['Sağlık', [['health', '⚖️ Boy-kilo'], ['labs', '🧪 Tahliller'], ['imaging', '🩻 Görüntüleme'], ['treats', '🩹 Tedavi / işlem'], ['drugs', '💊 İlaçlar'], ['reports', '📄 Raporlar'], ['vaccines', '💉 Aşılar'], ['allergies', '⚠️ Alerjiler'], ['intimacy', '❤️ Cinsel aktivite']]]];
   const secs = groups.flatMap((g) => g[1]);
   const cur = secs.some((x) => x[0] === sec) ? sec : 'acts';
   const Body = { acts: ActStats, money: MoneyStats, items: ItemStats }[cur];
@@ -3749,7 +3755,7 @@ function StatsScreen({ section = 'acts', asTab = false }) {
       <span class="badge sm" style=${{ '--c': '#ca8a04' }}>📍</span><div class="main"><div class="title">Bilgisi girilmemiş ${pend} mekân</div><div class="sub">Türünü ve haritadaki yerini gir</div></div>
       <span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`}
     ${groups.map(([g, list]) => html`<div class="secgroup">${g && html`<div class="seclbl">${g}</div>`}<div class="chips sections">${list.map(([k, l]) => html`<button class=${'chip' + (cur === k ? ' on' : '')} onClick=${() => setSec(k)}>${l}</button>`)}</div></div>`)}
-    ${cur === 'sleep' ? html`<${SleepStats} />` : cur === 'brush' ? html`<${BrushStats} />` : cur === 'shower' ? html`<${ShowerStats} />` : cur === 'intimacy' ? html`<${IntimacyStats} />` : cur === 'haircut' ? html`<${HaircutStats} />` : cur === 'football' ? html`<${FootballStats} />` : cur === 'basketball' ? html`<${BasketballStats} />` : cur === 'travel' ? html`<${TravelStats} />` : cur === 'book' ? html`<${BookStats} />` : cur === 'series' ? html`<${SeriesStats} />` : cur === 'health' ? html`<${HealthStats} />` : cur === 'labs' ? html`<${LabStats} />` : cur === 'imaging' ? html`<${ImagingStats} />` : cur === 'treats' ? html`<${ImagingStats} fid="treats" />` : cur === 'drugs' ? html`<${DrugStats} />` : cur === 'reports' ? html`<${ImagingStats} fid="reports" />` : cur === 'vaccines' ? html`<${ImagingStats} fid="vaccines" />` : cur === 'wardrobe' ? html`<${Wardrobe} />`
+    ${cur === 'sleep' ? html`<${SleepStats} />` : cur === 'brush' ? html`<${BrushStats} />` : cur === 'shower' ? html`<${ShowerStats} />` : cur === 'intimacy' ? html`<${IntimacyStats} />` : cur === 'haircut' ? html`<${HaircutStats} />` : cur === 'football' ? html`<${FootballStats} />` : cur === 'basketball' ? html`<${BasketballStats} />` : cur === 'travel' ? html`<${TravelStats} />` : cur === 'book' ? html`<${BookStats} />` : cur === 'series' ? html`<${SeriesStats} />` : cur === 'health' ? html`<${HealthStats} />` : cur === 'labs' ? html`<${LabStats} />` : cur === 'imaging' ? html`<${ImagingStats} />` : cur === 'treats' ? html`<${ImagingStats} fid="treats" />` : cur === 'drugs' ? html`<${DrugStats} />` : cur === 'allergies' ? html`<${AllergyList} />` : cur === 'reports' ? html`<${ImagingStats} fid="reports" />` : cur === 'vaccines' ? html`<${ImagingStats} fid="vaccines" />` : cur === 'wardrobe' ? html`<${Wardrobe} />`
       : cur === 'items' ? html`<${ItemsList} /><div class="section-h" style=${{ marginTop: '22px' }}>Dönem istatistikleri</div>${periodBar}<${ItemStats} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`
       : html`${periodBar}<${Body} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`}`;
   const addBtn = html`<button class="linkbtn" onClick=${() => Nav.push(ItemTypePick)}>Arşive ekle</button>`;
@@ -4722,6 +4728,27 @@ function DrugStats() {
     <div class="group" id="drug-list">${rows.map(([n, l]) => html`<button class="row tap" onClick=${() => Nav.push(ActivityDetail, { id: l[0].id })}>
       <span class="badge sm" style=${{ '--c': '#db2777' }}>💊</span><div class="main"><div class="title">${n}</div>
       <div class="sub">${[l.length > 1 ? l.length + ' kez yazıldı' : null, 'son: ' + F.shortDate(l[0].start), l[0].values.doctor, l[0].values.diag].filter(Boolean).join(' · ')}</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`)}</div>
+  `;
+}
+
+// ---------- Alerjiler (v0.49.10, Ahmet): tarihsiz liste, meta/allergies ----------
+function AllergyList() {
+  useStore();
+  const list = (Store.get('meta', 'allergies') || {}).list || [];
+  const [n, setN] = useState(''), [note, setNote] = useState('');
+  const save = (l) => Store.save('meta', { id: 'allergies', list: l });
+  const add = () => { const x = n.trim(); if (!x) return; save([...list, { n: x, note: note.trim() || null }]); setN(''); setNote(''); };
+  return html`
+    <p class="note" style=${{ marginTop: '12px' }}>Bilinen alerjilerin. Tarih gerekmez; akışa, takvime ve haritaya düşmez.</p>
+    ${list.length > 0 && html`<div class="group" id="allergy-list">${list.map((a, i) => html`<div class="row"><span class="badge sm" style=${{ '--c': '#dc2626' }}>⚠️</span>
+      <div class="main"><div class="title">${a.n}</div>${a.note && html`<div class="sub">${a.note}</div>`}</div>
+      <button class="linkbtn" aria-label=${a.n + ' sil'} onClick=${() => askConfirm(a.n + ' silinsin mi?', 'Sil', () => save(list.filter((_, k) => k !== i)))}>Sil</button></div>`)}</div>`}
+    <div class="section-h">Alerji ekle</div>
+    <div class="group">
+      <div class="field"><label for="allergy-n">Neye</label><div class="ctl"><input class="in" id="allergy-n" value=${n} placeholder="ör. Penisilin, Polen, Fıstık" autocomplete="off" onInput=${(e) => setN(e.target.value)} /></div></div>
+      <div class="field"><label for="allergy-note">Tepki</label><div class="ctl"><input class="in" id="allergy-note" value=${note} placeholder="ör. Kaşıntı, nefes darlığı" autocomplete="off" onInput=${(e) => setNote(e.target.value)} /></div></div>
+    </div>
+    <button class="btn primary" id="allergy-add" style=${{ width: '100%', marginTop: '12px' }} disabled=${!n.trim()} onClick=${add}>Ekle</button>
   `;
 }
 

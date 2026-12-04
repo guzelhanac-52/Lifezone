@@ -20,7 +20,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); 
   await page.screenshot({ path: S + 'arch1-empty.png' });
   const chips = await page.$$eval('.chips.sections .chip', (x) => x.map((e) => e.textContent.trim()));
   console.log('bölümler:', chips.join(' | '));
-  ok(chips.length === 21, "veri yokken 21 bölüm görünür (v0.49.9 İlaçlar)");
+  ok(chips.length === 22, "veri yokken 22 bölüm görünür (v0.49.10 Alerjiler)");
   for (const c of chips) {
     const before = errs.length;
     await page.click(`.chips.sections .chip:has-text("${c}")`); await page.waitForTimeout(200);

@@ -291,7 +291,7 @@ const TICKET_KEYS = [['gate', 'Kapı no'], ['flight', 'Uçuş no'], ['tripNo', '
 // Hastane ziyareti (v0.49, Ahmet): muayene, sonra 'Neler yapıldı' (tahlil, görüntüleme, tedavi, reçete, aşı, rapor); seçilenin alanları açılır.
 // Tahlil değerleri sonradan da girilebilir; Arşiv › Sağlık › Tahliller'de iki tahlil karşılaştırılır, her değerin grafiği.
 // v0.49.7 (Ahmet): Ziyaret türü ile Neler yapıldı birleşti, tek çoklu seçim 'Ne yapıldı'.
-const HOSPITAL_DONE = ['Muayene', 'Kontrol Muayenesi', 'Tedavi-İşlem', 'Tahlil', 'Görüntüleme', 'Rapor', 'Reçete', 'Aşı'];
+const HOSPITAL_DONE = ['Muayene', 'Kontrol Muayenesi', 'Acil', 'Tedavi-İşlem', 'Tahlil', 'Görüntüleme', 'Rapor', 'Reçete', 'Aşı'];
 const TREAT_DONE = 'Tedavi-İşlem';
 // [ad, birim, referans alt, referans üst]: tahlilde hazır değerler (v0.49.4: laboratuvar raporlarındaki genel ad/birim/referans aralıkları).
 // Seçince birim ve referans kendiliğinden dolar; değiştirilen/elle yazılan sonraki tahlilde hatırlanır.
@@ -482,8 +482,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.49.9';
-const SEED_VERSION = 74;
+const APP_VERSION = 'v0.49.10';
+const SEED_VERSION = 75;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1228,6 +1228,12 @@ const Store = {
         const { meds, ...rest } = a.values, d = Array.isArray(rest.done) ? rest.done : [];
         this.save('activities', { ...a, values: { ...rest, drugs: String(meds).split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean), done: HOSPITAL_DONE.filter((k) => k === 'Reçete' || d.includes(k)) } });
       }
+    }
+    if (v < 75 && v > 0) {
+      // v0.49.10 (Ahmet): Ne yapıldı'ya Acil; eski Ziyaret türü Acil oraya taşınır.
+      const hp = this.get('types', 'hospital');
+      if (hp) this.save('types', { ...hp, fields: (hp.fields || []).map((f) => (f.id === 'done' ? HOSPITAL.fields.find((x) => x.id === 'done') : f)) });
+      for (const a of this.list('activities')) if (a.typeId === 'hospital' && a.values && a.values.visit === 'Acil') { const { visit, ...x } = a.values, d = Array.isArray(x.done) ? x.done : []; this.save('activities', { ...a, values: { ...x, done: HOSPITAL_DONE.filter((k) => k === 'Acil' || d.includes(k)) } }); }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
