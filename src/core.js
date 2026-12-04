@@ -290,7 +290,9 @@ const TICKET_EXTRA = { 'Uçak': [['gate', 'Kapı no', 'ör. 204'], ['flight', 'U
 const TICKET_KEYS = [['gate', 'Kapı no'], ['flight', 'Uçuş no'], ['tripNo', 'Sefer no'], ['wagon', 'Vagon no'], ['ticketNo', 'Bilet no']];
 // Hastane ziyareti (v0.49, Ahmet): muayene, sonra 'Neler yapıldı' (tahlil, görüntüleme, tedavi, reçete, aşı, rapor); seçilenin alanları açılır.
 // Tahlil değerleri sonradan da girilebilir; Arşiv › Sağlık › Tahliller'de iki tahlil karşılaştırılır, her değerin grafiği.
-const HOSPITAL_DONE = ['Tahlil', 'Görüntüleme', 'Tedavi / işlem', 'Reçete', 'Aşı', 'Rapor'];
+// v0.49.7 (Ahmet): Ziyaret türü ile Neler yapıldı birleşti, tek çoklu seçim 'Ne yapıldı'.
+const HOSPITAL_DONE = ['Muayene', 'Kontrol Muayenesi', 'Tedavi-İşlem', 'Tahlil', 'Görüntüleme', 'Rapor', 'Reçete', 'Aşı'];
+const TREAT_DONE = 'Tedavi-İşlem';
 // [ad, birim, referans alt, referans üst]: tahlilde hazır değerler (v0.49.4: laboratuvar raporlarındaki genel ad/birim/referans aralıkları).
 // Seçince birim ve referans kendiliğinden dolar; değiştirilen/elle yazılan sonraki tahlilde hatırlanır.
 const LAB_TESTS = [
@@ -346,13 +348,13 @@ const HOSPITAL = { name: 'Hastane ziyareti', emoji: '🏥', color: '#e11d48', us
   fields: [fld('diag', 'Hastalık / tanı', 'text', { suggest: DIAGS }), fld('inst', 'Kurum', 'text'),
     fld('instType', 'Kurum türü', 'choice', { options: INST_TYPES }),
     fld('branch', 'Branş', 'text', { suggest: BRANCHES }), fld('doctor', 'Doktor', 'text', { titles: DOC_TITLES }),
-    fld('visit', 'Ziyaret türü', 'choice', { options: VISIT_KINDS }),
-    fld('done', 'Neler yapıldı', 'multi', { options: HOSPITAL_DONE, hint: 'Birden fazla seçebilirsin' }),
+    fld('done', 'Ne yapıldı', 'multi', { options: HOSPITAL_DONE, hint: 'Birden fazla seçebilirsin' }),
+    fld('visit', 'Ziyaret türü (eski)', 'choice', { options: VISIT_KINDS, oldOnly: true }),
     fld('labDate', 'Tahlil tarihi', 'date', { showIf: ['done', 'Tahlil'], sub: 'labs' }), fld('labResDate', 'Sonuç tarihi', 'date', { showIf: ['done', 'Tahlil'], sub: 'labs' }),
     fld('labs', 'Tahlil sonuçları', 'labs', { showIf: ['done', 'Tahlil'], keepOld: true }),
     fld('imgs', 'Görüntüleme', 'imaging', { showIf: ['done', 'Görüntüleme'], keepOld: true }),
     fld('imaging', 'Görüntüleme (eski)', 'text', { oldOnly: true }),
-    fld('treats', 'Tedavi / işlem', 'imaging', { showIf: ['done', 'Tedavi / işlem'], keepOld: true }),
+    fld('treats', 'Tedavi / işlem', 'imaging', { showIf: ['done', TREAT_DONE], keepOld: true }),
     fld('treat', 'Tedavi / işlem (eski)', 'text', { oldOnly: true }),
     fld('meds', 'Reçete / ilaçlar', 'text', { showIf: ['done', 'Reçete'], keepOld: true }),
     fld('vaccine', 'Aşı', 'text', { suggest: ['Grip', 'Tetanoz', 'Hepatit A', 'Hepatit B', 'Zatürre (pnömokok)', 'COVID-19', 'HPV', 'Kuduz'], showIf: ['done', 'Aşı'], keepOld: true }),
@@ -474,8 +476,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.49.6';
-const SEED_VERSION = 71;
+const APP_VERSION = 'v0.49.7';
+const SEED_VERSION = 72;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1184,7 +1186,19 @@ const Store = {
       // v0.49.6 (Ahmet): tedavi / işlem listesi (treats); eski metin → listede bir işlem (tür).
       const hp = this.get('types', 'hospital');
       if (hp && !(hp.fields || []).some((f) => f.id === 'treats')) { const fl = (hp.fields || []).filter((f) => f.id !== 'treat'), i = fl.findIndex((f) => f.id === 'imaging'); fl.splice(i >= 0 ? i + 1 : fl.length, 0, ...HOSPITAL.fields.filter((f) => ['treats', 'treat'].includes(f.id))); this.save('types', { ...hp, fields: fl }); }
-      for (const a of this.list('activities')) if (a.typeId === 'hospital' && a.values && a.values.treat && String(a.values.treat).trim() && !a.values.treats) { const { treat, ...rest } = a.values; const done = Array.isArray(rest.done) ? rest.done : []; this.save('activities', { ...a, values: { ...rest, done: HOSPITAL_DONE.filter((d) => d === 'Tedavi / işlem' || done.includes(d)), treats: [{ k: String(treat).trim() }] } }); }
+      for (const a of this.list('activities')) if (a.typeId === 'hospital' && a.values && a.values.treat && String(a.values.treat).trim() && !a.values.treats) { const { treat, ...rest } = a.values; const done = Array.isArray(rest.done) ? rest.done : []; this.save('activities', { ...a, values: { ...rest, done: HOSPITAL_DONE.filter((d) => d === TREAT_DONE || done.includes(d)), treats: [{ k: String(treat).trim() }] } }); }
+    }
+    if (v < 72 && v > 0) {
+      // v0.49.7 (Ahmet): Ziyaret türü 'Ne yapıldı'ya taşınır (Muayene-Tedavi → Muayene, Kontrol Muayenesi, Aşı, Rapor Talebi → Rapor); Acil/Diğer eski alanda görünür kalır.
+      const hp = this.get('types', 'hospital');
+      if (hp) { const fl = (hp.fields || []).filter((f) => f.id !== 'visit').map((f) => (f.id === 'done' || f.id === 'treats' ? HOSPITAL.fields.find((x) => x.id === f.id) : f)), i = fl.findIndex((f) => f.id === 'done'); fl.splice(i >= 0 ? i + 1 : fl.length, 0, HOSPITAL.fields.find((f) => f.id === 'visit')); this.save('types', { ...hp, fields: fl }); }
+      const MV = { 'Muayene-Tedavi': 'Muayene', Muayene: 'Muayene', 'Kontrol Muayenesi': 'Kontrol Muayenesi', Kontrol: 'Kontrol Muayenesi', 'Aşı': 'Aşı', 'Rapor Talebi': 'Rapor', 'Sadece rapor': 'Rapor' };
+      for (const a of this.list('activities')) if (a.typeId === 'hospital' && a.values && (a.values.visit || (a.values.done || []).includes('Tedavi / işlem'))) {
+        const x = { ...a.values }, done = (Array.isArray(x.done) ? x.done : []).map((d) => (d === 'Tedavi / işlem' ? TREAT_DONE : d));
+        if (MV[x.visit]) { done.push(MV[x.visit]); delete x.visit; }
+        x.done = HOSPITAL_DONE.filter((d) => done.includes(d)); if (!x.done.length) delete x.done;
+        this.save('activities', { ...a, values: x });
+      }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
