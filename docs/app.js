@@ -290,10 +290,35 @@ const TICKET_KEYS = [['gate', 'Kapı no'], ['flight', 'Uçuş no'], ['tripNo', '
 // Hastane ziyareti (v0.49, Ahmet): muayene, sonra 'Neler yapıldı' (tahlil, görüntüleme, tedavi, reçete, aşı, rapor); seçilenin alanları açılır.
 // Tahlil değerleri sonradan da girilebilir; Arşiv › Sağlık › Tahliller'de iki tahlil karşılaştırılır, her değerin grafiği.
 const HOSPITAL_DONE = ['Tahlil', 'Görüntüleme', 'Tedavi / işlem', 'Reçete', 'Aşı', 'Rapor'];
-// [ad, birim]: tahlilde hazır değerler (elle yazılan da hatırlanır, birimi de).
-const LAB_TESTS = [['Hemoglobin', 'g/dL'], ['Lökosit (WBC)', '10³/µL'], ['Trombosit', '10³/µL'], ['Açlık kan şekeri', 'mg/dL'], ['HbA1c', '%'],
-  ['Total kolesterol', 'mg/dL'], ['LDL kolesterol', 'mg/dL'], ['HDL kolesterol', 'mg/dL'], ['Trigliserit', 'mg/dL'], ['Kreatinin', 'mg/dL'], ['Ürik asit', 'mg/dL'],
-  ['ALT', 'U/L'], ['AST', 'U/L'], ['TSH', 'mIU/L'], ['B12 vitamini', 'pg/mL'], ['D vitamini', 'ng/mL'], ['Ferritin', 'ng/mL'], ['Demir', 'µg/dL'], ['CRP', 'mg/L'], ['Sedimantasyon', 'mm/sa']];
+// [ad, birim, referans alt, referans üst]: tahlilde hazır değerler (v0.49.4: laboratuvar raporlarındaki genel ad/birim/referans aralıkları).
+// Seçince birim ve referans kendiliğinden dolar; değiştirilen/elle yazılan sonraki tahlilde hatırlanır.
+const LAB_TESTS = [
+  // Tam kan sayımı (hemogram)
+  ['Hemoglobin (HGB)', 'g/dL', 12.2, 18.1], ['Hematokrit (HCT)', '%', 37.7, 53.7], ['Eritrosit (RBC)', 'M/uL', 4.69, 6.13], ['Lökosit (WBC)', 'K/uL', 4.6, 10.2],
+  ['Trombosit (PLT)', 'K/uL', 142, 424], ['MCV', 'fL', 80, 97], ['MCH', 'pg', 25, 31.2], ['MCHC', '%', 30, 35.4], ['RDW', '%', 11.8, 14.8],
+  ['MPV', 'fL', 0, 99.9], ['PCT', '%', 0, 9.99], ['PDW', '', 0, 99.9],
+  ['Nötrofil (NEU#)', 'K/uL', 2, 6.9], ['Nötrofil % (NEU%)', '%', 37, 80], ['Lenfosit (LY#)', 'K/uL', 0.6, 3.4], ['Lenfosit % (LY%)', '%', 10, 50],
+  ['Monosit (MON#)', 'K/uL', 0, 0.9], ['Monosit % (MON%)', '%', 0, 12], ['Eozinofil (EOS#)', 'K/uL', 0, 0.7], ['Eozinofil % (EOS%)', '%', 0, 7],
+  ['Bazofil (BAS#)', 'K/uL', 0, 0.2], ['Bazofil % (BAS%)', '%', 0, 2.5], ['Sedimantasyon', 'mm/sa', null, null],
+  // Şeker
+  ['Glukoz (açlık kan şekeri)', 'mg/dL', 70, 105], ['HbA1c', '%', 4.5, 6.5], ['HbA1c (IFCC)', 'mmol/mol', 26, 48], ['İnsülin', 'mU/L', 3, 25],
+  // Kolesterol
+  ['Kolesterol (total)', 'mg/dL', 100, 200], ['LDL kolesterol', 'mg/dL', 90, 130], ['HDL kolesterol', 'mg/dL', 35, 70], ['Trigliserit', 'mg/dL', 40, 200], ['VLDL kolesterol', 'mg/dL', 0, 100],
+  // Karaciğer, kas, pankreas
+  ['ALT', 'U/L', 0, 55], ['AST', 'U/L', 5, 34], ['GGT', 'U/L', 12, 64], ['ALP (alkalen fosfataz)', 'U/L', 40, 150], ['LDH', 'U/L', 125, 243], ['CK (kreatin kinaz)', 'U/L', 30, 200],
+  ['Amilaz', 'U/L', 25, 101], ['Bilirubin total', 'mg/dL', 0, 1.1], ['Bilirubin direkt', 'mg/dL', 0, 0.3], ['Albümin', 'g/L', 35, 52], ['Total protein', 'g/L', 60, 80],
+  // Böbrek
+  ['Kreatinin', 'mg/dL', 0.72, 1.25], ['eGFR', 'mL/dk/1.73m²', 60, null], ['Üre', 'mg/dL', 18.04, 44.08], ['BUN (üre azotu)', 'mg/dL', 8.9, 20.6], ['Ürik asit', 'mg/dL', 3.7, 7.9],
+  // Elektrolitler
+  ['Sodyum', 'mmol/L', 136, 145], ['Potasyum', 'mmol/L', 3.5, 5.1], ['Kalsiyum', 'mg/dL', 8.4, 10.2], ['Fosfor', 'mg/dL', 2.3, 4.7], ['Magnezyum', 'mg/dL', 1.6, 2.6],
+  // Demir, vitaminler
+  ['Demir', 'µg/dL', 31, 144], ['Demir bağlama kapasitesi', 'µg/dL', 120, 370], ['Ferritin', 'µg/L', 22, 322], ['Folat', 'µg/L', 5.38, 34.8],
+  ['B12 vitamini', 'ng/L', 211, 911], ['D vitamini (25-OH)', 'ng/mL', 30, 100],
+  // Tiroit
+  ['TSH', 'mIU/L', 0.55, 4.78], ['Serbest T4', 'ng/dL', 0.8, 1.76], ['Serbest T3', 'ng/L', 2, 4.4],
+  // Diğer
+  ['CRP', 'mg/L', 0, 5], ['Romatoid faktör (RF)', 'IU/mL', 0, 14], ['PSA total', 'µg/L', 0, 1.4], ['PSA serbest', 'µg/L', 0, 1],
+  ['HBsAg', 'COI', 0, 0.9], ['Anti HBs', 'IU/L', null, null], ['Anti HCV', 'COI', 0, 0.9], ['Anti HIV', 'COI', 0, 0.9], ['Anti HAV IgM', 'COI', 0, 1], ['Anti HAV total', 'COI', null, null]];
 // v0.49.1 (Ahmet): hazır listeler (elle yazılan da hatırlanır); doktor = akademik unvan + isim ('Uzm. Dr. Ali KOÇ').
 const DIAGS = ['Soğuk Algınlığı', 'Baş Ağrısı', 'Diş Ağrısı'];
 const INST_TYPES = ['Devlet Hastanesi', 'Şehir Hastanesi', 'Eğitim ve Araştırma Hastanesi', 'Üniversite Hastanesi', 'Ağız ve Diş Sağlığı Merkezi', 'Aile Hekimliği', 'Özel Hastane', 'Özel Tıp Merkezi', 'Özel Muayenehane'];
@@ -435,7 +460,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.49.3';
+const APP_VERSION = 'v0.49.4';
 const SEED_VERSION = 69;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -2375,7 +2400,7 @@ function NamesInput({ f, value, onChange, typeId }) {
 // v0.49.3 (Ahmet): her değer İsim · Sonuç · Birim · Referans aralığı (alt–üst). İlk girilen birim ve referans sonraki tahlillerde kendiliğinden gelir.
 /** [{n, u, lo, hi}]: hazır liste + önceki tahlillerde yazılanlar (en son girilen birim/referans geçerli). */
 function labCatalog() {
-  const out = LAB_TESTS.map(([n, u]) => ({ n, u, lo: null, hi: null }));
+  const out = LAB_TESTS.map(([n, u, lo, hi]) => ({ n, u, lo: lo ?? null, hi: hi ?? null }));
   const acts = Store.list('activities').filter((a) => a.values && Array.isArray(a.values.labs)).sort((a, b) => a.start - b.start);
   for (const a of acts) for (const r of a.values.labs) if (r && r.n) {
     let c = out.find((x) => suggestNorm(x.n) === suggestNorm(r.n)); if (!c) { c = { n: r.n, u: '', lo: null, hi: null }; out.push(c); }
@@ -2401,7 +2426,7 @@ function LabsInput({ f, value, onChange }) {
   const cat = labCatalog(), nq = suggestNorm(q);
   const sugg = cat.filter((c) => (!nq || suggestNorm(c.n).includes(nq)) && !rows.some((r) => suggestNorm(r.n) === suggestNorm(c.n))).slice(0, 8);
   const set = (n) => onChange(n.length ? n : null);
-  const add = (n) => { n = String(n || '').trim(); if (!n) return; if (!rows.some((r) => suggestNorm(r.n) === suggestNorm(n))) { const c = cat.find((x) => suggestNorm(x.n) === suggestNorm(n)); set([...rows, { n: c ? c.n : n, v: null, u: c ? c.u : '', lo: c ? c.lo : null, hi: c ? c.hi : null }]); } setQ(''); setOpen(false); };
+  const add = (n) => { n = String(n || '').trim(); if (!n) return; if (!rows.some((r) => suggestNorm(r.n) === suggestNorm(n))) { const c = cat.find((x) => suggestNorm(x.n) === suggestNorm(n)) || (() => { const m = cat.filter((x) => suggestNorm(x.n).startsWith(suggestNorm(n))); return m.length === 1 ? m[0] : null; })(); set([...rows, { n: c ? c.n : n, v: null, u: c ? c.u : '', lo: c ? c.lo : null, hi: c ? c.hi : null }]); } setQ(''); setOpen(false); };
   const upd = (i, patch) => set(rows.map((r, k) => (k === i ? { ...r, ...patch } : r)));
   return html`<div class="field" style=${{ display: 'block' }}><span class="lbl">${f.name}</span>
       <p class="note" style=${{ margin: '4px 0 0' }}>Değerin adını seç ya da yaz. Sonuç çıkmadıysa boş bırak, sonra kaydı düzenleyip gir. Birim ve referans aralığını bir kez yazman yeter, sonraki tahlillerde kendiliğinden gelir.</p></div>

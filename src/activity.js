@@ -444,7 +444,7 @@ function NamesInput({ f, value, onChange, typeId }) {
 // v0.49.3 (Ahmet): her değer İsim · Sonuç · Birim · Referans aralığı (alt–üst). İlk girilen birim ve referans sonraki tahlillerde kendiliğinden gelir.
 /** [{n, u, lo, hi}]: hazır liste + önceki tahlillerde yazılanlar (en son girilen birim/referans geçerli). */
 function labCatalog() {
-  const out = LAB_TESTS.map(([n, u]) => ({ n, u, lo: null, hi: null }));
+  const out = LAB_TESTS.map(([n, u, lo, hi]) => ({ n, u, lo: lo ?? null, hi: hi ?? null }));
   const acts = Store.list('activities').filter((a) => a.values && Array.isArray(a.values.labs)).sort((a, b) => a.start - b.start);
   for (const a of acts) for (const r of a.values.labs) if (r && r.n) {
     let c = out.find((x) => suggestNorm(x.n) === suggestNorm(r.n)); if (!c) { c = { n: r.n, u: '', lo: null, hi: null }; out.push(c); }
@@ -470,7 +470,7 @@ function LabsInput({ f, value, onChange }) {
   const cat = labCatalog(), nq = suggestNorm(q);
   const sugg = cat.filter((c) => (!nq || suggestNorm(c.n).includes(nq)) && !rows.some((r) => suggestNorm(r.n) === suggestNorm(c.n))).slice(0, 8);
   const set = (n) => onChange(n.length ? n : null);
-  const add = (n) => { n = String(n || '').trim(); if (!n) return; if (!rows.some((r) => suggestNorm(r.n) === suggestNorm(n))) { const c = cat.find((x) => suggestNorm(x.n) === suggestNorm(n)); set([...rows, { n: c ? c.n : n, v: null, u: c ? c.u : '', lo: c ? c.lo : null, hi: c ? c.hi : null }]); } setQ(''); setOpen(false); };
+  const add = (n) => { n = String(n || '').trim(); if (!n) return; if (!rows.some((r) => suggestNorm(r.n) === suggestNorm(n))) { const c = cat.find((x) => suggestNorm(x.n) === suggestNorm(n)) || (() => { const m = cat.filter((x) => suggestNorm(x.n).startsWith(suggestNorm(n))); return m.length === 1 ? m[0] : null; })(); set([...rows, { n: c ? c.n : n, v: null, u: c ? c.u : '', lo: c ? c.lo : null, hi: c ? c.hi : null }]); } setQ(''); setOpen(false); };
   const upd = (i, patch) => set(rows.map((r, k) => (k === i ? { ...r, ...patch } : r)));
   return html`<div class="field" style=${{ display: 'block' }}><span class="lbl">${f.name}</span>
       <p class="note" style=${{ margin: '4px 0 0' }}>Değerin adını seç ya da yaz. Sonuç çıkmadıysa boş bırak, sonra kaydı düzenleyip gir. Birim ve referans aralığını bir kez yazman yeter, sonraki tahlillerde kendiliğinden gelir.</p></div>
