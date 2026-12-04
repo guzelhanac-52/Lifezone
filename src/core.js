@@ -111,6 +111,8 @@ function fieldDisplay(f, v) {
 const fld = (id, name, kind, extra = {}) => ({ id, name, kind, ...extra });
 const opts = (...o) => ({ options: o });
 const PLATFORMS = ['Sinema', 'Netflix', 'Disney+', 'Prime Video', 'BluTV', 'Exxen', 'TV', 'YouTube', 'Diğer'];
+// v0.52 (Ahmet): oyun, dergi, gazete gibi alınınca biter; aktivitesi yok (Oyun oynama türü gizlendi, eski kayıtlar duruyor).
+const GAME_DONE = { instant: true, noAutoDate: true, defaultStatus: 'done' };
 const GAME_FIELDS = () => [fld('genre', 'Tür', 'text'), fld('dev', 'Geliştirici', 'text'), fld('pub', 'Dağıtıcı', 'text'), fld('year', 'Yıl', 'number'), fld('release', 'Çıkış tarihi', 'date')];
 // mode: 'activity' (yapılan şey) | 'item' (arşive giren, sonra tekrar tekrar kullanılan şey: kitap, oyun, dizi…)
 // usesTicket: önceden bilet/rezervasyon alınabilir (satın alma tarihi ve yeri, koltuk, bilet no).
@@ -209,7 +211,7 @@ const FILM_PAY = { costUnless: ['pay', 'Abonelik'], defaultVals: { pay: 'Aboneli
 // Film arşivden seçilir (bir kere eklenir); aynı filmi tekrar izleyince "2. izleyiş" sayılır.
 const FILM = { name: 'Film izleme', emoji: '🎬', color: '#dc2626', usesDuration: true, durationInput: true, defaultDur: 120, quick: [90, 100, 120, 135, 150, 180],
   usesCost: true, usesPlace: true, usesTicket: true, placeBy: 'platform', ticketIf: ['platform', 'Sinema'], category: 'Eğlence',
-  ...FILM_PAY, ...FILM_HOME,
+  ...FILM_PAY, ...FILM_HOME, ownedFree: 'film', // v0.52: alışverişte satın alınmış film izlenince ücret sorulmaz
   fields: [fld('film', 'Film', 'item', { itemTypes: ['i_film'] }), fld('platform', 'Platform', 'choice', opts('Sinema', ...SERIES_PLATFORMS)), FILM_PAY_FIELD, fld('rating', 'Puanım', 'rating', { max: 10 })] }; // v0.44: 10 üzerinden
 // Arşivdeki film: izlenince arşive girer; durum sorulmaz, kartında izleyişler ve puanlar birikir.
 const FILM_ITEM = { name: 'Film', emoji: '🎬', color: '#dc2626', usesCost: false, noBuy: true, instant: true, noAutoDate: true, defaultStatus: 'done', doneLabel: 'İzlendi', useLabel: 'İzleme', category: 'Eğlence',
@@ -374,9 +376,14 @@ const MEASURE = { name: 'Sağlık ölçümü', emoji: '🩺', color: '#0f766e', 
     fld('pulse', 'Nabız', 'number', { unit: 'atım/dk' }), fld('sys', 'Büyük tansiyon', 'number', { unit: 'mmHg' }), fld('dia', 'Küçük tansiyon', 'number', { unit: 'mmHg' })] };
 // Alışveriş: mağazada (akışta ve haritada görünür) ya da internetten sipariş (sadece gelir-gider ve arşiv).
 const ONLINE = 'İnternetten';
+// v0.52 (Ahmet): internette site (hazır liste + elle yazılan hatırlanır); sonra kullanılan eşyalar (fırça, başlık, krampon, kitap, film)
+// ve alınınca biten dergi/gazete/oyun aynı alışverişte arşive eklenir. Tek alışveriş = tek gider (eşyaların kendi ücreti yazılmaz).
+const SHOP_SITES = ['Trendyol', 'Hepsiburada', 'Amazon', 'n11', 'D&R'];
+const SHOP_ITEMS = ['i_toothbrush', 'i_brushhead', 'i_cleats', 'i_book', 'i_film', 'i_magazine', 'i_newspaper', 'i_ps5', 'i_pc'];
+const SHOP_FIELDS = () => [fld('where', 'Nereden', 'choice', { options: ['Mağazada', ONLINE], seg: true }), fld('site', 'Site', 'text', { suggest: SHOP_SITES, showIf: ['where', ONLINE] }), fld('what', 'Ne aldım', 'text')];
 const SHOPPING = { id: 'shopping', name: 'Alışveriş', emoji: '🛍️', color: '#059669', usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60, 90, 120], usesCost: true, usesPlace: true, category: 'Alışveriş',
   placeIf: ['where', 'Mağazada'], defaultVals: { where: 'Mağazada' }, quietIf: ['where', ONLINE],
-  fields: [fld('where', 'Nereden', 'choice', { options: ['Mağazada', ONLINE], seg: true }), fld('what', 'Ne aldım', 'text')] };
+  buyItems: SHOP_ITEMS, fields: SHOP_FIELDS() };
 // v0.50 EĞİTİM (Ahmet): Online → Platform (mekân yok), Yüz Yüze → mekân; sertifika; genel başlangıç/bitiş yalnız bilgi (takvime/akışa düşmez). Gider Eğitim › Eğitim Ücreti.
 const EDU_PLATFORMS = ['Udemy', 'Coursera', 'YouTube', 'Zoom', 'Microsoft Teams', 'Google Meet', 'BTK Akademi', 'Türkiye Yüzyılı Maarif', 'USES', 'Uzaktan Eğitim Kapısı'];
 const EDU_FACE = 'Yüz Yüze';
@@ -460,11 +467,11 @@ const DEFAULT_TYPES = [
   act({ id: 'book', ...BOOK_READ, fields: [fld('book', 'Kitap', 'item', { itemTypes: ['i_book'] }), fld('pages', 'Okunan sayfa', 'number', { unit: 'sayfa' })] }),
   act({ id: 'series_watch', ...SERIES_WATCH, category: 'Eğlence' }),
   act({ id: 'film', ...FILM }),
-  act({ id: 'game_play', name: 'Oyun oynama', emoji: '🎮', color: '#4f46e5', fields: [fld('game', 'Oyun', 'item', { itemTypes: ['i_ps5', 'i_pc'] })] }),
+  act({ id: 'game_play', name: 'Oyun oynama', emoji: '🎮', color: '#4f46e5', archived: true, fields: [fld('game', 'Oyun', 'item', { itemTypes: ['i_ps5', 'i_pc'] })] }),
   act({ id: 'theatre', ...THEATRE }),
   act({ id: 'concert', ...CONCERT }),
   act({ id: 'match', ...MATCH, atHome: true, homeIf: ['where', 'Evde / TV'] }),
-  act({ id: 'transport', ...TRANSPORT }),
+  act({ id: 'transport', ...TRANSPORT, noAdd: true }), // v0.52: + ekranında yok (kendiliğinden oluşur)
   act({ id: 'travel', ...TRAVEL }),
   act({ id: 'visit', ...VISIT }),
   act({ id: 'measure', ...MEASURE }),
@@ -473,7 +480,7 @@ const DEFAULT_TYPES = [
   act({ id: 'exam', name: 'Sınav', emoji: '✏️', color: '#ca8a04', durationInput: true, defaultDur: 60, quick: [45, 60, 90, 120, 150, 180], placeLabel: 'Sınav yeri', usesCost: true, usesPlace: true, category: 'Eğitim', fields: [fld('name', 'Ad', 'text'), fld('inst', 'Sınavı Düzenleyen Kurum', 'text', { suggest: EXAM_ORGS }), fld('reqInst', 'Sınav Talep Eden Kurum', 'text', { suggest: [] }), fld('score', 'Sonuç puanı', 'number'), fld('rank', 'Sonuç sıralama', 'number')] }),
   act(SHOPPING),
   act({ id: 'food', ...FOOD }),
-  act({ id: 'coffee', name: 'Kahve', emoji: '☕', color: '#92400e', usesDuration: false, usesCost: true, usesPlace: true, category: 'Kafe', fields: [fld('drink', 'İçecek', 'text')] }),
+  act({ id: 'coffee', archived: true, name: 'Kahve', emoji: '☕', color: '#92400e', usesDuration: false, usesCost: true, usesPlace: true, category: 'Kafe', fields: [fld('drink', 'İçecek', 'text')] }),
   // Arşiv türleri
   itm({ id: 'i_book', name: 'Kitap', emoji: '📚', color: '#d97706', acquire: true, shelf: true, fields: [fld('author', 'Yazar', 'text'), fld('genre', 'Tür', 'text', { suggest: BOOK_GENRES }), fld('publisher', 'Yayınevi', 'text', { suggest: BOOK_PUBLISHERS }), fld('year', 'Çıkış yılı', 'number'), fld('printYear', 'Baskı yılı', 'number'), fld('printNo', 'Baskı sayısı', 'number'), fld('pages', 'Sayfa sayısı', 'number', { unit: 'sayfa' }), fld('rating', 'Puanım', 'rating')] }),
   itm({ id: 'i_magazine', name: 'Dergi', emoji: '📰', color: '#0d9488', instant: true, defaultStatus: 'done', fields: [fld('issue', 'Sayı', 'number'), fld('year', 'Yıl', 'number'), fld('publisher', 'Yayınevi', 'text'), fld('pages', 'Sayfa sayısı', 'number', { unit: 'sayfa' })] }),
@@ -482,17 +489,17 @@ const DEFAULT_TYPES = [
   itm({ id: 'i_series', ...SERIES }),
   itm({ id: 'i_film', ...FILM_ITEM }),
   itm({ id: 'i_clothes', ...CLOTHES }),
-  itm({ id: 'i_ps5', name: 'PS5 oyunu', emoji: '🕹️', color: '#1d4ed8', category: 'Eğlence', acquire: true, fields: GAME_FIELDS() }),
+  itm({ id: 'i_ps5', name: 'PS5 oyunu', emoji: '🕹️', color: '#1d4ed8', category: 'Eğlence', acquire: true, ...GAME_DONE, fields: GAME_FIELDS() }),
   // Manuel fırça 4 ayda bir değişir; elektriklide (başlığı değişen) gövde ömür boyu, başlık 6 ayda bir.
   itm({ id: 'i_toothbrush', name: 'Diş fırçası', emoji: '🪥', color: '#0891b2', replaceDays: 120, replaceNever: ['kind', 'Elektrikli'], defaultVals: { kind: 'Manuel' }, fields: [fld('kind', 'Tür', 'choice', opts('Manuel', 'Elektrikli')), fld('brand', 'Marka', 'text', { suggest: BRUSH_BRANDS }), fld('model', 'Model', 'text')] }),
   itm({ id: 'i_brushhead', name: 'Fırça başlığı', emoji: '🔩', color: '#0e7490', replaceDays: 180, fields: [fld('brand', 'Marka', 'text', { suggest: BRUSH_BRANDS }), fld('model', 'Model', 'text')] }),
-  itm({ id: 'i_pc', name: 'PC oyunu', emoji: '💻', color: '#334155', category: 'Eğlence', acquire: true, fields: GAME_FIELDS() }),
+  itm({ id: 'i_pc', name: 'PC oyunu', emoji: '💻', color: '#334155', category: 'Eğlence', acquire: true, ...GAME_DONE, fields: GAME_FIELDS() }),
 ];
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.51';
-const SEED_VERSION = 78;
+const APP_VERSION = 'v0.52';
+const SEED_VERSION = 79;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1265,6 +1272,28 @@ const Store = {
       // v0.50.2 (Ahmet): Eğitimi Veren Kurum'da Sağlık Bakanlığı hazır seçenek.
       const et = this.get('types', 'education');
       if (et) this.save('types', { ...et, fields: (et.fields || []).map((f) => (f.id === 'inst' ? { ...f, suggest: [...new Set([...EDU_ORGS, ...(f.suggest || [])])] } : f)) });
+    }
+    if (v < 79 && v > 0) {
+      // v0.52 ALIŞVERİŞ (Ahmet): internette Site; alışverişte arşive eşya eklenir; satın alınmış film izlenince ücret sorulmaz;
+      // oyun alınınca biter (durum yok), Oyun oynama türü gizlenir (eski kayıtlar silinmez).
+      const sh = this.get('types', 'shopping');
+      if (sh) {
+        const fl = [...(sh.fields || [])];
+        if (!fl.some((f) => f.id === 'site')) fl.splice(Math.max(0, fl.findIndex((f) => f.id === 'where')) + 1, 0, SHOP_FIELDS()[1]);
+        this.save('types', { ...sh, buyItems: SHOP_ITEMS, fields: fl });
+      }
+      const fm = this.get('types', 'film');
+      if (fm) this.save('types', { ...fm, ownedFree: 'film' });
+      for (const id of ['i_ps5', 'i_pc']) { const t = this.get('types', id); if (t) this.save('types', { ...t, ...GAME_DONE }); }
+      for (const it of this.list('items')) if ((it.typeId === 'i_ps5' || it.typeId === 'i_pc') && it.status !== 'done')
+        this.save('items', { ...it, status: 'done', finishedAt: it.finishedAt || (it.buy && it.buy.date) || it.gotAt || it.createdAt || Date.now() });
+      const gp = this.get('types', 'game_play');
+      if (gp && !gp.archived) this.save('types', { ...gp, archived: true });
+      // v0.52 (Ahmet): + ekranından Kahve (şimdilik hiçbir yerde) ve Ulaşım (kendiliğinden oluşuyor) kalkar; eski kayıtlar durur.
+      const cf = this.get('types', 'coffee');
+      if (cf && !cf.archived) this.save('types', { ...cf, archived: true });
+      const tr = this.get('types', 'transport');
+      if (tr && !tr.noAdd) this.save('types', { ...tr, noAdd: true });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },

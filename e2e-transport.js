@@ -22,7 +22,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
     if (u.startsWith('http://app.test')) return route.fulfill({ body: `<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"></head><body>${body}</body></html>`, contentType: 'text/html' });
     return route.abort(); });
   await page.goto('http://app.test/'); await page.waitForTimeout(900);
-  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Ulaşım")'); await page.waitForTimeout(200);
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.evaluate(() => Nav.push(ActivityEditor, { typeId: 'transport', closeAll: true })); await page.waitForTimeout(200);
   console.log('from prefill:', await page.textContent('#f-from'));
   await page.click('#f-to'); await page.click('.sheet:last-child .row:has-text("Ev")'); await page.waitForTimeout(100);
   await page.selectOption('#f-by', 'Taksi'); await page.fill('#act-amount', '180');

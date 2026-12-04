@@ -15,7 +15,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
     return route.abort(); });
   await page.goto('http://app.test/'); await page.waitForTimeout(900);
   console.log('old migrated:', await page.evaluate(() => JSON.parse(localStorage.getItem('lifezone.local.v1')).items.find((i) => i.id === 'm1').status));
-  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Dergi")'); await page.waitForTimeout(200);
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.evaluate(() => Nav.push(ItemEditor, { typeId: 'i_magazine', closeAll: true })); await page.waitForTimeout(200);
   console.log('seg count:', await page.locator('.sheet:last-child .seg').count());
   await page.fill('#item-title', 'National Geographic'); await page.fill('#f-issue', '245'); await page.fill('#f-year', '2026'); await page.fill('#f-publisher', 'Doğan'); await page.fill('#f-pages', '120');
   await page.fill('#buy-amount', '150');

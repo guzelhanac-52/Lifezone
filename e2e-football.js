@@ -38,7 +38,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   console.log('gym hidden:', await page.locator('.tcell:has-text("Spor salonu")').count() === 0);
   await page.click('.tcell:has-text("Futbol")'); await page.waitForTimeout(150); console.log('boots prefilled:', await page.textContent('#f-boots'));
   await page.click('.sheet >> nth=-1 >> .linkbtn:has-text("Geri")'); await page.waitForTimeout(150);
-  await page.click('.tcell:has-text("Gazete")'); await page.waitForTimeout(150);
+  await page.evaluate(() => Nav.push(ItemEditor, { typeId: 'i_newspaper', closeAll: true })); await page.waitForTimeout(150);
   await page.fill('#item-title', 'Sözcü'); console.log('np date:', await page.inputValue('#f-pubDate'));
   await page.fill('#buy-amount', '20'); await page.fill('#buy-seller', 'Bakkal');
   await page.screenshot({ path: S + 'np1-form.png', fullPage: true });

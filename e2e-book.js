@@ -21,7 +21,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
     if (u.startsWith('http://app.test')) return route.fulfill({ body: `<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"></head><body>${body}</body></html>`, contentType: 'text/html' });
     return route.abort(); });
   await page.goto('http://app.test/'); await page.waitForTimeout(900);
-  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Kitap") >> nth=-1'); await page.waitForTimeout(200);
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.evaluate(() => Nav.push(ItemEditor, { typeId: 'i_book', closeAll: true })); await page.waitForTimeout(200);
   // v0.41: tür / yayınevi hazır liste, Çıkış yılı + Baskı yılı
   await page.click('#f-genre'); await page.waitForTimeout(100);
   console.log('genre list:', (await page.locator('#f-genre-list .row').allTextContents()).join(','));
@@ -40,7 +40,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   const nt = await page.evaluate(() => JSON.parse(localStorage.getItem('lifezone.local.v1')).items.find((i) => i.title === 'Nutuk'));
   console.log('nutuk:', JSON.stringify({ acq: nt.acq, from: nt.giftFrom, got: !!nt.gotAt, buy: nt.buy }));
   console.log('nutuk vals:', nt.values.genre, '|', nt.values.publisher);
-  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Kitap") >> nth=-1'); await page.click('#f-publisher'); await page.fill('#f-publisher', 'ben'); await page.waitForTimeout(100);
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.evaluate(() => Nav.push(ItemEditor, { typeId: 'i_book', closeAll: true })); await page.click('#f-publisher'); await page.fill('#f-publisher', 'ben'); await page.waitForTimeout(100);
   console.log('manual remembered:', (await page.locator('#f-publisher-list .row').allTextContents()).join(','));
   await page.goto('http://app.test/'); await page.waitForTimeout(700);
   await page.click('button[aria-label="Aktivite ekle"]'); await page.waitForTimeout(200);

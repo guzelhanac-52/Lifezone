@@ -61,7 +61,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
     activities: [{ id: 'a1', typeId: 'shopping', start: hours, placeId: 'p1', values: { what: 'Eski' } }, { id: 'a2', typeId: 'measure', start: hours, values: { weight: 80 } }] });
   r = await page.evaluate(() => { const a = Store.get('activities', 'a1'), t = Store.get('types', 'shopping'); return { where: a.values.where, place: a.placeId, f0: t.fields[0].id, nf: t.fields.length, feed: Q.feedActivities().map((x) => x.id), map: Q.mapActivities().map((x) => x.id), v: Store.get('meta', 'seed').v }; });
   console.log(JSON.stringify(r));
-  ok(r.where === 'Mağazada' && r.place === 'p1' && r.f0 === 'where' && r.nf === 2, 'shopping migrated');
+  ok(r.where === 'Mağazada' && r.place === 'p1' && r.f0 === 'where' && r.nf === 3, 'shopping migrated');
   ok(r.feed.join() === 'a1' && r.map.join() === 'a1' && r.v >= 32, 'measure hidden after migration');
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();
 })();

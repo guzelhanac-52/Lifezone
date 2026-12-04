@@ -24,7 +24,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
 
   // 1) Temiz kurulum: + ekranından diş fırçası, ad boş, sadece marka.
   let page = await open(null);
-  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Diş fırçası")'); await page.waitForTimeout(200);
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.evaluate(() => Nav.push(ItemEditor, { typeId: 'i_toothbrush', closeAll: true })); await page.waitForTimeout(200);
   ok(await page.inputValue('#f-kind') === 'Manuel', 'yeni fırça varsayılan Manuel');
   ok((await page.textContent('.sheet >> nth=-1 >> .note')).includes('4 ayda bir'), 'not: 4 ayda bir + değiştirme günü');
   await page.click('#f-brand'); await page.waitForTimeout(100);
@@ -39,20 +39,20 @@ const { chromium } = require('playwright'); const fs = require('fs');
   ok(it && it.title === 'Colgate' && it.typeId === 'i_toothbrush', 'ad boşken marka ile kaydedildi: ' + (it && it.title));
   ok(it && Math.round((it.startedAt + 120 * D - now) / D) === 120, 'değiştirme 120 gün sonra');
   // Elektrikli: hiç ad/marka yok
-  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Diş fırçası")'); await page.waitForTimeout(200);
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.evaluate(() => Nav.push(ItemEditor, { typeId: 'i_toothbrush', closeAll: true })); await page.waitForTimeout(200);
   await page.selectOption('#f-kind', 'Elektrikli'); await page.waitForTimeout(100);
   ok((await page.textContent('.sheet >> nth=-1 >> .note')).includes('ömür boyu'), 'elektrikli not: gövde ömür boyu');
   await save(page); await page.waitForTimeout(250);
   const el = (await items(page)).find((x) => x.values.kind === 'Elektrikli');
   ok(el && el.title === 'Elektrikli diş fırçası', 'boş adla elektrikli kaydedildi: ' + (el && el.title));
   // Listede olmayan marka yazılabilir ve sonra listede çıkar
-  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Diş fırçası")'); await page.waitForTimeout(200);
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.evaluate(() => Nav.push(ItemEditor, { typeId: 'i_toothbrush', closeAll: true })); await page.waitForTimeout(200);
   await page.fill('#f-brand', 'Sensodyne'); await page.click('#f-model'); await page.waitForTimeout(200);
   await page.click('#f-brand'); await page.fill('#f-brand', 's'); await page.waitForTimeout(100);
   ok((await page.locator('#f-brand-list .row').allTextContents()).join(',') === 'Signal', 'yazılırken: s → Signal');
   await page.fill('#f-brand', 'Sensodyne'); await save(page); await page.waitForTimeout(250);
   ok((await items(page)).some((x) => x.values.brand === 'Sensodyne'), 'listede olmayan marka kaydedildi');
-  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Diş fırçası")'); await page.waitForTimeout(200);
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.evaluate(() => Nav.push(ItemEditor, { typeId: 'i_toothbrush', closeAll: true })); await page.waitForTimeout(200);
   await page.click('#f-brand'); await page.fill('#f-brand', 'se'); await page.waitForTimeout(100);
   ok((await page.locator('#f-brand-list .row').allTextContents()).join(',') === 'Sensodyne', 'yeni marka bir dahakine listede');
   await page.screenshot({ path: S + 'bb5-brand.png' });

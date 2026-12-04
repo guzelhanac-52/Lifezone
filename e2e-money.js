@@ -50,7 +50,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.screenshot({ path: S + 'f4-cats.png' });
   await page.click('.sheet >> nth=-1 >> .linkbtn:has-text("Geri")'); await page.click('.sheet >> nth=-1 >> .linkbtn:has-text("Kapat")');
   // Aktivite ücreti: hesap seçimi
-  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Kahve")');
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.evaluate(() => Nav.push(ActivityEditor, { typeId: 'coffee', closeAll: true }));
   await page.fill('#act-amount', '80');
   console.log('activity default cat:', await page.textContent('#act-cat'), '| acc:', await page.$eval('#act-acc', (e) => e.options[e.selectedIndex].text));
   await page.selectOption('#act-acc', { label: 'Nakit' });

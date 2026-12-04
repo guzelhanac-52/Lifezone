@@ -111,6 +111,8 @@ function fieldDisplay(f, v) {
 const fld = (id, name, kind, extra = {}) => ({ id, name, kind, ...extra });
 const opts = (...o) => ({ options: o });
 const PLATFORMS = ['Sinema', 'Netflix', 'Disney+', 'Prime Video', 'BluTV', 'Exxen', 'TV', 'YouTube', 'Diğer'];
+// v0.52 (Ahmet): oyun, dergi, gazete gibi alınınca biter; aktivitesi yok (Oyun oynama türü gizlendi, eski kayıtlar duruyor).
+const GAME_DONE = { instant: true, noAutoDate: true, defaultStatus: 'done' };
 const GAME_FIELDS = () => [fld('genre', 'Tür', 'text'), fld('dev', 'Geliştirici', 'text'), fld('pub', 'Dağıtıcı', 'text'), fld('year', 'Yıl', 'number'), fld('release', 'Çıkış tarihi', 'date')];
 // mode: 'activity' (yapılan şey) | 'item' (arşive giren, sonra tekrar tekrar kullanılan şey: kitap, oyun, dizi…)
 // usesTicket: önceden bilet/rezervasyon alınabilir (satın alma tarihi ve yeri, koltuk, bilet no).
@@ -209,7 +211,7 @@ const FILM_PAY = { costUnless: ['pay', 'Abonelik'], defaultVals: { pay: 'Aboneli
 // Film arşivden seçilir (bir kere eklenir); aynı filmi tekrar izleyince "2. izleyiş" sayılır.
 const FILM = { name: 'Film izleme', emoji: '🎬', color: '#dc2626', usesDuration: true, durationInput: true, defaultDur: 120, quick: [90, 100, 120, 135, 150, 180],
   usesCost: true, usesPlace: true, usesTicket: true, placeBy: 'platform', ticketIf: ['platform', 'Sinema'], category: 'Eğlence',
-  ...FILM_PAY, ...FILM_HOME,
+  ...FILM_PAY, ...FILM_HOME, ownedFree: 'film', // v0.52: alışverişte satın alınmış film izlenince ücret sorulmaz
   fields: [fld('film', 'Film', 'item', { itemTypes: ['i_film'] }), fld('platform', 'Platform', 'choice', opts('Sinema', ...SERIES_PLATFORMS)), FILM_PAY_FIELD, fld('rating', 'Puanım', 'rating', { max: 10 })] }; // v0.44: 10 üzerinden
 // Arşivdeki film: izlenince arşive girer; durum sorulmaz, kartında izleyişler ve puanlar birikir.
 const FILM_ITEM = { name: 'Film', emoji: '🎬', color: '#dc2626', usesCost: false, noBuy: true, instant: true, noAutoDate: true, defaultStatus: 'done', doneLabel: 'İzlendi', useLabel: 'İzleme', category: 'Eğlence',
@@ -374,9 +376,14 @@ const MEASURE = { name: 'Sağlık ölçümü', emoji: '🩺', color: '#0f766e', 
     fld('pulse', 'Nabız', 'number', { unit: 'atım/dk' }), fld('sys', 'Büyük tansiyon', 'number', { unit: 'mmHg' }), fld('dia', 'Küçük tansiyon', 'number', { unit: 'mmHg' })] };
 // Alışveriş: mağazada (akışta ve haritada görünür) ya da internetten sipariş (sadece gelir-gider ve arşiv).
 const ONLINE = 'İnternetten';
+// v0.52 (Ahmet): internette site (hazır liste + elle yazılan hatırlanır); sonra kullanılan eşyalar (fırça, başlık, krampon, kitap, film)
+// ve alınınca biten dergi/gazete/oyun aynı alışverişte arşive eklenir. Tek alışveriş = tek gider (eşyaların kendi ücreti yazılmaz).
+const SHOP_SITES = ['Trendyol', 'Hepsiburada', 'Amazon', 'n11', 'D&R'];
+const SHOP_ITEMS = ['i_toothbrush', 'i_brushhead', 'i_cleats', 'i_book', 'i_film', 'i_magazine', 'i_newspaper', 'i_ps5', 'i_pc'];
+const SHOP_FIELDS = () => [fld('where', 'Nereden', 'choice', { options: ['Mağazada', ONLINE], seg: true }), fld('site', 'Site', 'text', { suggest: SHOP_SITES, showIf: ['where', ONLINE] }), fld('what', 'Ne aldım', 'text')];
 const SHOPPING = { id: 'shopping', name: 'Alışveriş', emoji: '🛍️', color: '#059669', usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60, 90, 120], usesCost: true, usesPlace: true, category: 'Alışveriş',
   placeIf: ['where', 'Mağazada'], defaultVals: { where: 'Mağazada' }, quietIf: ['where', ONLINE],
-  fields: [fld('where', 'Nereden', 'choice', { options: ['Mağazada', ONLINE], seg: true }), fld('what', 'Ne aldım', 'text')] };
+  buyItems: SHOP_ITEMS, fields: SHOP_FIELDS() };
 // v0.50 EĞİTİM (Ahmet): Online → Platform (mekân yok), Yüz Yüze → mekân; sertifika; genel başlangıç/bitiş yalnız bilgi (takvime/akışa düşmez). Gider Eğitim › Eğitim Ücreti.
 const EDU_PLATFORMS = ['Udemy', 'Coursera', 'YouTube', 'Zoom', 'Microsoft Teams', 'Google Meet', 'BTK Akademi', 'Türkiye Yüzyılı Maarif', 'USES', 'Uzaktan Eğitim Kapısı'];
 const EDU_FACE = 'Yüz Yüze';
@@ -460,11 +467,11 @@ const DEFAULT_TYPES = [
   act({ id: 'book', ...BOOK_READ, fields: [fld('book', 'Kitap', 'item', { itemTypes: ['i_book'] }), fld('pages', 'Okunan sayfa', 'number', { unit: 'sayfa' })] }),
   act({ id: 'series_watch', ...SERIES_WATCH, category: 'Eğlence' }),
   act({ id: 'film', ...FILM }),
-  act({ id: 'game_play', name: 'Oyun oynama', emoji: '🎮', color: '#4f46e5', fields: [fld('game', 'Oyun', 'item', { itemTypes: ['i_ps5', 'i_pc'] })] }),
+  act({ id: 'game_play', name: 'Oyun oynama', emoji: '🎮', color: '#4f46e5', archived: true, fields: [fld('game', 'Oyun', 'item', { itemTypes: ['i_ps5', 'i_pc'] })] }),
   act({ id: 'theatre', ...THEATRE }),
   act({ id: 'concert', ...CONCERT }),
   act({ id: 'match', ...MATCH, atHome: true, homeIf: ['where', 'Evde / TV'] }),
-  act({ id: 'transport', ...TRANSPORT }),
+  act({ id: 'transport', ...TRANSPORT, noAdd: true }), // v0.52: + ekranında yok (kendiliğinden oluşur)
   act({ id: 'travel', ...TRAVEL }),
   act({ id: 'visit', ...VISIT }),
   act({ id: 'measure', ...MEASURE }),
@@ -473,7 +480,7 @@ const DEFAULT_TYPES = [
   act({ id: 'exam', name: 'Sınav', emoji: '✏️', color: '#ca8a04', durationInput: true, defaultDur: 60, quick: [45, 60, 90, 120, 150, 180], placeLabel: 'Sınav yeri', usesCost: true, usesPlace: true, category: 'Eğitim', fields: [fld('name', 'Ad', 'text'), fld('inst', 'Sınavı Düzenleyen Kurum', 'text', { suggest: EXAM_ORGS }), fld('reqInst', 'Sınav Talep Eden Kurum', 'text', { suggest: [] }), fld('score', 'Sonuç puanı', 'number'), fld('rank', 'Sonuç sıralama', 'number')] }),
   act(SHOPPING),
   act({ id: 'food', ...FOOD }),
-  act({ id: 'coffee', name: 'Kahve', emoji: '☕', color: '#92400e', usesDuration: false, usesCost: true, usesPlace: true, category: 'Kafe', fields: [fld('drink', 'İçecek', 'text')] }),
+  act({ id: 'coffee', archived: true, name: 'Kahve', emoji: '☕', color: '#92400e', usesDuration: false, usesCost: true, usesPlace: true, category: 'Kafe', fields: [fld('drink', 'İçecek', 'text')] }),
   // Arşiv türleri
   itm({ id: 'i_book', name: 'Kitap', emoji: '📚', color: '#d97706', acquire: true, shelf: true, fields: [fld('author', 'Yazar', 'text'), fld('genre', 'Tür', 'text', { suggest: BOOK_GENRES }), fld('publisher', 'Yayınevi', 'text', { suggest: BOOK_PUBLISHERS }), fld('year', 'Çıkış yılı', 'number'), fld('printYear', 'Baskı yılı', 'number'), fld('printNo', 'Baskı sayısı', 'number'), fld('pages', 'Sayfa sayısı', 'number', { unit: 'sayfa' }), fld('rating', 'Puanım', 'rating')] }),
   itm({ id: 'i_magazine', name: 'Dergi', emoji: '📰', color: '#0d9488', instant: true, defaultStatus: 'done', fields: [fld('issue', 'Sayı', 'number'), fld('year', 'Yıl', 'number'), fld('publisher', 'Yayınevi', 'text'), fld('pages', 'Sayfa sayısı', 'number', { unit: 'sayfa' })] }),
@@ -482,17 +489,17 @@ const DEFAULT_TYPES = [
   itm({ id: 'i_series', ...SERIES }),
   itm({ id: 'i_film', ...FILM_ITEM }),
   itm({ id: 'i_clothes', ...CLOTHES }),
-  itm({ id: 'i_ps5', name: 'PS5 oyunu', emoji: '🕹️', color: '#1d4ed8', category: 'Eğlence', acquire: true, fields: GAME_FIELDS() }),
+  itm({ id: 'i_ps5', name: 'PS5 oyunu', emoji: '🕹️', color: '#1d4ed8', category: 'Eğlence', acquire: true, ...GAME_DONE, fields: GAME_FIELDS() }),
   // Manuel fırça 4 ayda bir değişir; elektriklide (başlığı değişen) gövde ömür boyu, başlık 6 ayda bir.
   itm({ id: 'i_toothbrush', name: 'Diş fırçası', emoji: '🪥', color: '#0891b2', replaceDays: 120, replaceNever: ['kind', 'Elektrikli'], defaultVals: { kind: 'Manuel' }, fields: [fld('kind', 'Tür', 'choice', opts('Manuel', 'Elektrikli')), fld('brand', 'Marka', 'text', { suggest: BRUSH_BRANDS }), fld('model', 'Model', 'text')] }),
   itm({ id: 'i_brushhead', name: 'Fırça başlığı', emoji: '🔩', color: '#0e7490', replaceDays: 180, fields: [fld('brand', 'Marka', 'text', { suggest: BRUSH_BRANDS }), fld('model', 'Model', 'text')] }),
-  itm({ id: 'i_pc', name: 'PC oyunu', emoji: '💻', color: '#334155', category: 'Eğlence', acquire: true, fields: GAME_FIELDS() }),
+  itm({ id: 'i_pc', name: 'PC oyunu', emoji: '💻', color: '#334155', category: 'Eğlence', acquire: true, ...GAME_DONE, fields: GAME_FIELDS() }),
 ];
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.51';
-const SEED_VERSION = 78;
+const APP_VERSION = 'v0.52';
+const SEED_VERSION = 79;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1265,6 +1272,28 @@ const Store = {
       // v0.50.2 (Ahmet): Eğitimi Veren Kurum'da Sağlık Bakanlığı hazır seçenek.
       const et = this.get('types', 'education');
       if (et) this.save('types', { ...et, fields: (et.fields || []).map((f) => (f.id === 'inst' ? { ...f, suggest: [...new Set([...EDU_ORGS, ...(f.suggest || [])])] } : f)) });
+    }
+    if (v < 79 && v > 0) {
+      // v0.52 ALIŞVERİŞ (Ahmet): internette Site; alışverişte arşive eşya eklenir; satın alınmış film izlenince ücret sorulmaz;
+      // oyun alınınca biter (durum yok), Oyun oynama türü gizlenir (eski kayıtlar silinmez).
+      const sh = this.get('types', 'shopping');
+      if (sh) {
+        const fl = [...(sh.fields || [])];
+        if (!fl.some((f) => f.id === 'site')) fl.splice(Math.max(0, fl.findIndex((f) => f.id === 'where')) + 1, 0, SHOP_FIELDS()[1]);
+        this.save('types', { ...sh, buyItems: SHOP_ITEMS, fields: fl });
+      }
+      const fm = this.get('types', 'film');
+      if (fm) this.save('types', { ...fm, ownedFree: 'film' });
+      for (const id of ['i_ps5', 'i_pc']) { const t = this.get('types', id); if (t) this.save('types', { ...t, ...GAME_DONE }); }
+      for (const it of this.list('items')) if ((it.typeId === 'i_ps5' || it.typeId === 'i_pc') && it.status !== 'done')
+        this.save('items', { ...it, status: 'done', finishedAt: it.finishedAt || (it.buy && it.buy.date) || it.gotAt || it.createdAt || Date.now() });
+      const gp = this.get('types', 'game_play');
+      if (gp && !gp.archived) this.save('types', { ...gp, archived: true });
+      // v0.52 (Ahmet): + ekranından Kahve (şimdilik hiçbir yerde) ve Ulaşım (kendiliğinden oluşuyor) kalkar; eski kayıtlar durur.
+      const cf = this.get('types', 'coffee');
+      if (cf && !cf.archived) this.save('types', { ...cf, archived: true });
+      const tr = this.get('types', 'transport');
+      if (tr && !tr.noAdd) this.save('types', { ...tr, noAdd: true });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -2070,8 +2099,7 @@ function AddFlow({ placeId, day }) {
   // Sabit sıra: önce hazır liste, sonra listede olmayan diğer türler.
   const main = ADD_ORDER.map(([id, o]) => [live(id), o || {}]).filter((x) => x[0]);
   const inMain = new Set(ADD_ORDER.map((x) => x[0]));
-  const rest = Q.types().filter((t) => !inMain.has(t.id));
-  const itemTypes = Q.itemTypes();
+  const rest = Q.types().filter((t) => !inMain.has(t.id) && !t.noAdd);
   // Ziyaret: geçmiş ziyaretleri arka arkaya eklemek için ayrı hızlı ekran.
   const cell = (t, o = {}) => html`<button class="tcell" onClick=${() => t.visit ? Nav.push(VisitEditor, { placeId, day, closeAll: true }) : Nav.push(ActivityEditor, { typeId: t.id, placeId, startAt, closeAll: true, initValues: o.init, presetDur: o.dur })}>
     <${Badge} emoji=${o.emoji || t.emoji} color=${t.color} size="lg" /><span>${o.label || t.name}</span>
@@ -2081,11 +2109,7 @@ function AddFlow({ placeId, day }) {
     <div class="tgrid">${main.map(([t, o]) => cell(t, o))}</div>
     ${rest.length > 0 && html`<div class="section-h">Diğer</div><div class="tgrid">${rest.map((t) => cell(t))}</div>`}
     <p class="note">Süre, kayıt açılınca "az önce bitti" diye dolu gelir; istersen değiştirirsin. İleri bir tarih seçersen kayıt <b>planlı</b> olur.</p>
-    ${itemTypes.length > 0 && html`<div class="section-h">Satın aldım / arşive ekle <span class="right muted">saklananlar</span></div>
-    <div class="tgrid">${itemTypes.map((t) => html`<button class="tcell" onClick=${() => Nav.push(ItemEditor, { typeId: t.id, closeAll: true })}>
-      <${Badge} emoji=${t.emoji} color=${t.color} size="lg" /><span>${t.name}</span></button>`)}
-    </div>
-    <p class="note">Kitap, dergi, oyun gibi saklananlar buradan girilir; ücreti Gelir-gider'e yazılır. Market, temizlik gibi tüketilenler için yukarıdaki <b>Alışveriş</b>'i kullan.</p>`}
+    <p class="note" id="add-shop-note">Kitap, krampon, diş fırçası, film, dergi, gazete, oyun gibi eşyaları <b>Alışveriş</b>'in içinden arşive eklersin; eskiden aldıklarını ya da hediyeleri Arşiv sekmesinden ya da aktivitede seçerken eklersin.</p>
     <div style=${{ marginTop: '14px', textAlign: 'center' }}>
       <button class="linkbtn" onClick=${() => Nav.push(TypesScreen)}>Türleri düzenle veya yeni tür ekle</button>
     </div>
@@ -2283,9 +2307,12 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     const n = Math.max(total, typeof cur === 'number' ? cur : 0);
     return { ...f, numOpts: Array.from({ length: n }, (_, i) => [i + 1, `${pr.seen.has(sn + ':' + (i + 1)) ? '✅ ' : ''}${i + 1}. bölüm`]) };
   };
+  // v0.52: alışverişte satın alınmış film (arşivde satın alma bilgisi var) izlenince Ödeme ve ücret sorulmaz.
+  const ownedIt = type.ownedFree && Store.get('items', s.values[type.ownedFree]);
+  const owned = !!(ownedIt && ownedIt.buy) && !(existing && existing.cost && existing.cost.amount > 0);
   const isPlanned = s.start > Date.now() + 60000;
   // Ücret bazı türlerde bir seçime bağlı (ör. tıraşta sadece "Berberde").
-  const showCost = type.usesCost && (!type.costIf || s.values[type.costIf[0]] === type.costIf[1])
+  const showCost = type.usesCost && !owned && (!type.costIf || s.values[type.costIf[0]] === type.costIf[1])
     && (!type.homeSrc || !atHomeNow || s.values[type.homeSrc[0]] !== type.homeSrc[1]) // Yemek: Ev yapımında ücret yok
     && (!type.costHideIf || !type.costHideIf[1].includes(s.values[type.costHideIf[0]]) || !!(existing && existing.cost && existing.cost.amount > 0)) // eski ücret kaybolmasın; v0.44.1 Film: TV/YouTube'da ücret yok
     && (!type.costUnless || s.values[type.costUnless[0]] !== type.costUnless[1] || !shownFields.some((f) => f.id === type.costUnless[0])); // v0.44 Film: Abonelikte ücret yok
@@ -2326,7 +2353,16 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
       createdAt: existing ? existing.createdAt || Date.now() : Date.now(),
     };
     if (clashBlock(rec)) return;
-    Store.save('activities', rec);
+    const drafts = type.buyItems ? s.drafts || [] : [];
+    if (drafts.length && !rec.values.what) rec.values.what = drafts.map((d) => d.title).join(', ');
+    const aid = Store.save('activities', rec);
+    // v0.52 Alışveriş: eklenen eşyalar arşive yazılır; satın alma bilgisi bu alışverişe bağlı, kendi ücreti yok (gider tek).
+    if (drafts.length) {
+      const seller = rec.values.where === 'İnternetten' ? rec.values.site || '' : (place && place.name) || '';
+      const ids = drafts.map((d) => Store.save('items', { ...d, buy: { amount: null, date: rec.start, seller, catId: d.buy && d.buy.catId, category: d.buy && d.buy.category, accountId: null, shopId: aid },
+        finishedAt: d.status === 'done' ? rec.start : d.finishedAt || null }));
+      Store.save('activities', { ...rec, id: aid, values: { ...rec.values, bought: [...(rec.values.bought || []), ...ids] } });
+    }
     if (rec.cost && rec.cost.accountId) touchAccount(rec.cost.accountId);
     // Arşivden seçilen öğe "Sırada" ise artık "Devam ediyor" olur.
     if (!Q.planned(rec)) for (const f of type.fields || []) {
@@ -2390,7 +2426,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
 
     ${shownFields.length > 0 && html`
       <div class="section-h">Bilgiler</div>
-      <div class="group">${shownFields.filter((f) => !shownFields.some((g) => g.pair === f.id)).map((f) => f.pair ? html`<${PairInput} f=${f} g=${shownFields.find((x) => x.id === f.pair)} values=${s.values} setVal=${setVal} typeId=${typeId} />` : html`${type.episodes && f.kind === 'rating' && html`<${SeriesAvgRow} it=${epItem} f=${f} exceptId=${existing && existing.id} />`}<${FieldInput} f=${epField(f)} typeId=${typeId} values=${s.values} setVal=${setVal} type=${type} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
+      <div class="group">${shownFields.filter((f) => !shownFields.some((g) => g.pair === f.id) && !(owned && type.costUnless && f.id === type.costUnless[0])).map((f) => f.pair ? html`<${PairInput} f=${f} g=${shownFields.find((x) => x.id === f.pair)} values=${s.values} setVal=${setVal} typeId=${typeId} />` : html`${type.episodes && f.kind === 'rating' && html`<${SeriesAvgRow} it=${epItem} f=${f} exceptId=${existing && existing.id} />`}<${FieldInput} f=${epField(f)} typeId=${typeId} values=${s.values} setVal=${setVal} type=${type} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
     ${type.tripTitle && tripMove(s.values) && tripMove(s.values).draw && html`<${RouteSection} values=${tripMove(s.values)} route=${s.route} onRoute=${(r) => setS((x) => ({ ...x, route: r }))} />`}
     ${type.tripTitle && TRIP_HUBS[s.values.by] && !TRIP_HUBS[s.values.by][3] && (() => { const h = TRIP_HUBS[s.values.by], f = Store.get('places', s.values[h[0]]), to = Store.get('places', s.values[h[1]]), veh = vehicleOf(s.values.by);
       return hasLoc(f) && hasLoc(to) && f.id !== to.id && html`<div id="flight-map" style=${{ marginTop: '10px' }}><${RouteMini} pts=${[[f.lat, f.lon], [to.lat, to.lon]]} color=${veh[2]} dash=${veh[3]} /></div>`; })()}
@@ -2402,6 +2438,13 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     ${type.episodes && html`<${EpisodeProgress} type=${type} values=${s.values} exceptId=${existing && existing.id} start=${s.start} />`}
     ${type.measure && bmiOf(s.values.weight, s.values.height) && html`<div class="group" id="bmi-card" style=${{ marginTop: '10px' }}><div class="field"><span class="lbl">Vücut kitle endeksi</span><div class="ctl"><b class="num">${F.num(bmiOf(s.values.weight, s.values.height))}</b> <span class="muted small">${bmiLabel(bmiOf(s.values.weight, s.values.height))}</span></div></div></div>`}
     ${type.measure && html`<p class="note">Hangisini ölçtüysen onu doldur, diğerlerini boş bırak. Boy son ölçümden gelir.</p>`}
+    ${owned && html`<p class="note" id="film-owned">🛍️ Bu filmi ${ownedIt.buy.date ? F.shortDate(ownedIt.buy.date) + ' tarihinde ' : ''}satın aldın; ücret tekrar sorulmaz.</p>`}
+    ${type.buyItems && html`<${ShopItems} type=${type} drafts=${s.drafts || []} linked=${(s.values.bought || []).filter((x) => Store.get('items', x))}
+      onAdd=${(rec) => setS((x) => { const t2 = Store.get('types', rec.typeId), first = !(x.drafts || []).length && !(x.values.bought || []).length;
+        // İlk eşya eklenince kategori, ücret elle değiştirilmediyse eşyanın türünden gelir (kitap → Eğitim › Kitap).
+        const cost = first && x.cost && !x.cost.income && x.cost.catId === M.typeCat(type) && t2 ? { ...x.cost, catId: M.typeCat(t2) } : x.cost;
+        return { ...x, cost, drafts: [...(x.drafts || []), rec] }; })}
+      onDel=${(i) => setS((x) => ({ ...x, drafts: (x.drafts || []).filter((_, j) => j !== i) }))} />`}
     ${type.progress && html`<${ReadProgress} itemId=${s.values[type.progress[0]]} add=${s.values[type.progress[1]]} exceptId=${existing && existing.id} />`}
 
     ${showCost && html`
@@ -2745,6 +2788,7 @@ function ActivityDetail({ id }) {
       ${TICKET_KEYS.filter(([k]) => a.ticket[k]).map(([k, l]) => html`<div class="field"><span class="lbl">${l}</span><div class="ctl">${a.ticket[k]}</div></div>`)}
       ${a.ticket.seat && html`<div class="field"><span class="lbl">Koltuk</span><div class="ctl">${a.ticket.seat}</div></div>`}
       ${a.ticket.code && html`<div class="field"><span class="lbl">${a.values && (a.values.by === 'Uçak' || TRAINS.includes(a.values.by)) ? 'PNR no' : 'Bilet / PNR no'}</span><div class="ctl">${a.ticket.code}</div></div>`}</div>`}
+    ${a.values && Array.isArray(a.values.bought) && a.values.bought.some((x) => Store.get('items', x)) && html`<div class="section-h">Arşive eklenenler</div><div class="group" id="det-bought">${a.values.bought.map((x) => Store.get('items', x)).filter(Boolean).map((it) => html`<${ItemRow} it=${it} />`)}</div>`}
     ${a.cost && html`<div class="section-h">Ücret</div><div class="group">
       <div class="field"><span class="lbl">${a.cost.income ? 'Gelir' : 'Gider'}</span><div class=${'ctl num ' + (a.cost.income ? 'income' : 'expense')}>${F.money(a.cost.amount)}</div></div>
       <div class="field"><span class="lbl">Kategori</span><div class="ctl">${M.path(M.resolve(a.cost, !!a.cost.income))}</div></div>
@@ -2759,6 +2803,18 @@ function ActivityDetail({ id }) {
       <button class="btn danger block" onClick=${del}>Aktiviteyi sil</button>
     </div>
   <//>`;
+}
+
+/** v0.52 Alışveriş: aynı alışverişte arşive eklenen eşyalar (fırça, başlık, krampon, kitap, film, dergi, gazete, oyun). */
+function ShopItems({ type, drafts, linked, onAdd, onDel }) {
+  const types = (type.buyItems || []).map((id) => Store.get('types', id)).filter((t) => t && !t.archived);
+  return html`<div class="section-h">Arşive eklenenler <span class="right muted">isteğe bağlı</span></div>
+    ${(linked.length > 0 || drafts.length > 0) && html`<div class="group" id="shop-items">
+      ${linked.map((id) => html`<${ItemRow} it=${Store.get('items', id)} />`)}
+      ${drafts.map((d, i) => { const t = Store.get('types', d.typeId); return html`<div class="field"><span class="lbl">${t ? t.emoji + ' ' : ''}${d.title}</span><div class="ctl"><button class="linkbtn expense" onClick=${() => onDel(i)}>Kaldır</button></div></div>`; })}
+    </div>`}
+    <div class="chips" id="shop-add" style=${{ marginTop: '8px', flexWrap: 'wrap' }}>${types.map((t) => html`<button class="chip" onClick=${() => Nav.push(ItemEditor, { typeId: t.id, onDraft: onAdd })}>+ ${t.emoji} ${t.name}</button>`)}</div>
+    <p class="note">Sonra kullanacağın (diş fırçası, krampon, kitap, film) ya da alınca biten (dergi, gazete, oyun) şeyleri buradan ekle; bilgileriyle arşive girer, ücret bu alışverişte tek gider olarak yazılır.</p>`;
 }
 
 /* Arşivim: satın alınıp sonra tekrar tekrar kullanılan şeyler (kitap, dergi, oyun, dizi…). */
@@ -2889,7 +2945,7 @@ function ItemTypePick({ onSaved }) {
   <//>`;
 }
 
-function ItemEditor({ typeId, id, closeAll, onSaved, initialTitle = '' }) {
+function ItemEditor({ typeId, id, closeAll, onSaved, onDraft, initialTitle = '' }) {
   useStore();
   const existing = Store.get('items', id);
   const type = Store.get('types', existing ? existing.typeId : typeId);
@@ -2929,6 +2985,10 @@ function ItemEditor({ typeId, id, closeAll, onSaved, initialTitle = '' }) {
       giftFrom: type.acquire && s.acq === 'gift' ? (s.giftFrom || '').trim() : '',
       createdAt: existing ? existing.createdAt || Date.now() : Date.now(),
     };
+    // v0.52: alışveriş içinden eklenen eşya alışverişle birlikte kaydedilir (satın alma bilgisi oradan).
+    if (onDraft) { delete rec.id; onDraft({ ...rec, buy: { catId: (s.buy && s.buy.catId) || M.typeCat(type), category: M.path((s.buy && s.buy.catId) || M.typeCat(type)) }, acq: type.acquire ? 'buy' : undefined }); Nav.pop(); return; }
+    // Alışverişe bağlı satın alma bilgisi korunur (ücret alışverişte).
+    if (existing && existing.buy && existing.buy.shopId && (!type.acquire || (s.acq || 'buy') === 'buy')) rec.buy = { ...existing.buy, ...(rec.buy || {}), amount: null, shopId: existing.buy.shopId };
     const nid = Store.save('items', rec);
     toast(existing ? 'Güncellendi' : 'Arşive eklendi');
     if (closeAll) Nav.popAll(); else Nav.pop();
@@ -2951,7 +3011,8 @@ function ItemEditor({ typeId, id, closeAll, onSaved, initialTitle = '' }) {
       <div class="group">${type.fields.filter((f) => fieldShown(f, s.values)).map((f) => html`<${FieldInput} f=${f} typeId=${type.id} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
     ${type.episodic && !isFlat(s) && html`<${SeasonEditor} seasons=${s.seasons || []} onChange=${(v) => up({ seasons: v })} />`}
     ${type.episodic && isFlat(s) && html`<p class="note">Sıralı bölümde sezon sorulmaz; bölümler 1'den başlayıp sırayla gider. Toplam bölüm bilinmiyorsa boş bırak.</p>`}
-    ${type.acquire && html`<div class="section-h">Nasıl edindin?</div>
+    ${(onDraft || (existing && existing.buy && existing.buy.shopId)) ? html`<div class="section-h">Satın alma</div><p class="note" id="item-shop">🛍️ ${onDraft ? 'Bu alışverişle birlikte kaydedilir; ücret alışverişin ücretidir.' : html`${F.shortDate(existing.buy.date)} tarihindeki alışverişte alındı${existing.buy.seller ? ' (' + existing.buy.seller + ')' : ''}; ücret o alışverişte. ${Store.get('activities', existing.buy.shopId) ? html`<button class="linkbtn" onClick=${() => Nav.push(ActivityDetail, { id: existing.buy.shopId })}>Alışverişi aç</button>` : ''}`}</p>`
+    : html`${type.acquire && html`<div class="section-h">Nasıl edindin?</div>
       <${Seg} value=${s.acq || 'buy'} options=${ACQ} onChange=${(v) => up(v === 'buy' ? { acq: v, buy: s.buy || { amount: null, date: s.gotAt || Date.now(), seller: '', catId: M.typeCat(type), accountId: lastAccount() } } : { acq: v, gotAt: s.gotAt || (s.buy && s.buy.date) || Date.now() })} />`}
     ${type.acquire && (s.acq || 'buy') !== 'buy' ? html`<div class="group" style=${{ marginTop: '12px' }}>
         <div class="field"><label for="got-date">${s.acq === 'gift' ? 'Hediye edildiği tarih' : 'Edinme tarihi'}</label><div class="ctl">
@@ -2969,7 +3030,7 @@ function ItemEditor({ typeId, id, closeAll, onSaved, initialTitle = '' }) {
         <button class="row tap" onClick=${() => up({ buy: null })}><span class="expense small" style=${{ fontWeight: 600 }}>Satın alma bilgisini kaldır</span></button>
       </div>
       <p class="note">Ücret, Para sekmesine satın alma tarihinde gider olarak yazılır.</p>`
-    : html`<div class="group"><button class="row tap" onClick=${() => setBuy({})}><span style=${{ color: 'var(--accent)', fontWeight: 700 }}>+ Satın alma bilgisi ekle</span></button></div>`}`}
+    : html`<div class="group"><button class="row tap" onClick=${() => setBuy({})}><span style=${{ color: 'var(--accent)', fontWeight: 700 }}>+ Satın alma bilgisi ekle</span></button></div>`}`}`}
     <div class="section-h">Not</div>
     <div class="group"><div class="field stack"><textarea class="in" id="item-note" placeholder="Not ekle" value=${s.note} onInput=${(e) => up({ note: e.target.value })}></textarea></div></div>
     <div style=${{ marginTop: '20px' }}><button class="btn primary block" onClick=${save}>Kaydet</button></div>

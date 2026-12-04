@@ -126,7 +126,7 @@ function ItemTypePick({ onSaved }) {
   <//>`;
 }
 
-function ItemEditor({ typeId, id, closeAll, onSaved, initialTitle = '' }) {
+function ItemEditor({ typeId, id, closeAll, onSaved, onDraft, initialTitle = '' }) {
   useStore();
   const existing = Store.get('items', id);
   const type = Store.get('types', existing ? existing.typeId : typeId);
@@ -166,6 +166,10 @@ function ItemEditor({ typeId, id, closeAll, onSaved, initialTitle = '' }) {
       giftFrom: type.acquire && s.acq === 'gift' ? (s.giftFrom || '').trim() : '',
       createdAt: existing ? existing.createdAt || Date.now() : Date.now(),
     };
+    // v0.52: alışveriş içinden eklenen eşya alışverişle birlikte kaydedilir (satın alma bilgisi oradan).
+    if (onDraft) { delete rec.id; onDraft({ ...rec, buy: { catId: (s.buy && s.buy.catId) || M.typeCat(type), category: M.path((s.buy && s.buy.catId) || M.typeCat(type)) }, acq: type.acquire ? 'buy' : undefined }); Nav.pop(); return; }
+    // Alışverişe bağlı satın alma bilgisi korunur (ücret alışverişte).
+    if (existing && existing.buy && existing.buy.shopId && (!type.acquire || (s.acq || 'buy') === 'buy')) rec.buy = { ...existing.buy, ...(rec.buy || {}), amount: null, shopId: existing.buy.shopId };
     const nid = Store.save('items', rec);
     toast(existing ? 'Güncellendi' : 'Arşive eklendi');
     if (closeAll) Nav.popAll(); else Nav.pop();
@@ -188,7 +192,8 @@ function ItemEditor({ typeId, id, closeAll, onSaved, initialTitle = '' }) {
       <div class="group">${type.fields.filter((f) => fieldShown(f, s.values)).map((f) => html`<${FieldInput} f=${f} typeId=${type.id} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
     ${type.episodic && !isFlat(s) && html`<${SeasonEditor} seasons=${s.seasons || []} onChange=${(v) => up({ seasons: v })} />`}
     ${type.episodic && isFlat(s) && html`<p class="note">Sıralı bölümde sezon sorulmaz; bölümler 1'den başlayıp sırayla gider. Toplam bölüm bilinmiyorsa boş bırak.</p>`}
-    ${type.acquire && html`<div class="section-h">Nasıl edindin?</div>
+    ${(onDraft || (existing && existing.buy && existing.buy.shopId)) ? html`<div class="section-h">Satın alma</div><p class="note" id="item-shop">🛍️ ${onDraft ? 'Bu alışverişle birlikte kaydedilir; ücret alışverişin ücretidir.' : html`${F.shortDate(existing.buy.date)} tarihindeki alışverişte alındı${existing.buy.seller ? ' (' + existing.buy.seller + ')' : ''}; ücret o alışverişte. ${Store.get('activities', existing.buy.shopId) ? html`<button class="linkbtn" onClick=${() => Nav.push(ActivityDetail, { id: existing.buy.shopId })}>Alışverişi aç</button>` : ''}`}</p>`
+    : html`${type.acquire && html`<div class="section-h">Nasıl edindin?</div>
       <${Seg} value=${s.acq || 'buy'} options=${ACQ} onChange=${(v) => up(v === 'buy' ? { acq: v, buy: s.buy || { amount: null, date: s.gotAt || Date.now(), seller: '', catId: M.typeCat(type), accountId: lastAccount() } } : { acq: v, gotAt: s.gotAt || (s.buy && s.buy.date) || Date.now() })} />`}
     ${type.acquire && (s.acq || 'buy') !== 'buy' ? html`<div class="group" style=${{ marginTop: '12px' }}>
         <div class="field"><label for="got-date">${s.acq === 'gift' ? 'Hediye edildiği tarih' : 'Edinme tarihi'}</label><div class="ctl">
@@ -206,7 +211,7 @@ function ItemEditor({ typeId, id, closeAll, onSaved, initialTitle = '' }) {
         <button class="row tap" onClick=${() => up({ buy: null })}><span class="expense small" style=${{ fontWeight: 600 }}>Satın alma bilgisini kaldır</span></button>
       </div>
       <p class="note">Ücret, Para sekmesine satın alma tarihinde gider olarak yazılır.</p>`
-    : html`<div class="group"><button class="row tap" onClick=${() => setBuy({})}><span style=${{ color: 'var(--accent)', fontWeight: 700 }}>+ Satın alma bilgisi ekle</span></button></div>`}`}
+    : html`<div class="group"><button class="row tap" onClick=${() => setBuy({})}><span style=${{ color: 'var(--accent)', fontWeight: 700 }}>+ Satın alma bilgisi ekle</span></button></div>`}`}`}
     <div class="section-h">Not</div>
     <div class="group"><div class="field stack"><textarea class="in" id="item-note" placeholder="Not ekle" value=${s.note} onInput=${(e) => up({ note: e.target.value })}></textarea></div></div>
     <div style=${{ marginTop: '20px' }}><button class="btn primary block" onClick=${save}>Kaydet</button></div>

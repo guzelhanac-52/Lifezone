@@ -44,7 +44,7 @@ const fs = require('fs');
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")');
   // coffee different place
   await page.click('button[aria-label="Aktivite ekle"]');
-  await page.click('.tcell:has-text("Kahve")');
+  await page.evaluate(() => Nav.push(ActivityEditor, { typeId: 'coffee', closeAll: true }));
   await page.fill('#act-amount', '95,5');
   await page.click('.row:has-text("Yer seç")');
   await page.click('text=Yeni mekân ekle');

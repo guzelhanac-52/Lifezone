@@ -18,7 +18,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.goto('http://app.test/'); await page.waitForTimeout(900);
   const db = () => page.evaluate(() => JSON.parse(localStorage.getItem('lifezone.local.v1')));
   for (const [title, kind, brand, amt] of [['Beyaz sneaker', 'Ayakkabı', 'Adidas', '3500'], ['Lacivert kazak', 'Kazak', 'Mavi', '1200'], ['Kot pantolon', 'Pantolon', 'Mavi', '1800']]) {
-    await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Giysi")'); await page.waitForTimeout(200);
+    await page.click('button[aria-label="Aktivite ekle"]'); await page.evaluate(() => Nav.push(ItemEditor, { typeId: 'i_clothes', closeAll: true })); await page.waitForTimeout(200);
     await page.fill('#item-title', title); await page.selectOption('#f-kind', kind); await page.fill('#f-brand', brand); await page.fill('#buy-amount', amt); await page.waitForTimeout(100);
     if (kind === 'Ayakkabı') { console.log('seg:', (await page.locator('.sheet:last-child .seg >> nth=0 >> button').allTextContents()).join('/'), '| cat:', await page.textContent('#buy-cat')); await page.screenshot({ path: S + 'wd1.png', fullPage: true }); }
     await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(300);

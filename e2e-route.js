@@ -32,7 +32,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.goto('http://app.test/'); await page.waitForTimeout(900);
 
   // 1) Ulaşım: Nereden → Ara "gim" → OSM önerisi → mekân editörü dolu gelir.
-  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Ulaşım")'); await page.waitForTimeout(200);
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.evaluate(() => Nav.push(ActivityEditor, { typeId: 'transport', closeAll: true })); await page.waitForTimeout(200);
   await page.click('#f-from'); await page.fill('#place-q', 'gim'); await page.waitForTimeout(700);
   ok(await page.locator('.osm-sugg .row:has-text("Gimsa Park")').count() === 1, 'OSM önerisi: gim → Gimsa Park');
   await page.click('.osm-sugg .row:has-text("Gimsa Park")'); await page.waitForTimeout(400);
@@ -80,7 +80,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
 
   // 5) Otobüs: yola hizalanmaz, parmakla çizilir.
   const n0 = osrmCalls.length;
-  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Ulaşım")'); await page.waitForTimeout(200);
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.evaluate(() => Nav.push(ActivityEditor, { typeId: 'transport', closeAll: true })); await page.waitForTimeout(200);
   await page.click('#f-to'); await page.click('.sheet:last-child .row:has-text("Gimsa Park")'); await page.waitForTimeout(100);
   await page.selectOption('#f-by', 'Otobüs'); await page.waitForTimeout(400);
   ok(osrmCalls.length === n0 && (await page.textContent('#route-label')).includes('Düz çizgi'), 'otobüs: yola oturtulmadı, düz çizgi');
@@ -106,7 +106,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   ok(await page.locator('.route-mini').count() === 1, 'ayrıntıda rota haritası');
   await page.click('.sheet >> nth=-1 >> .head button:has-text("Kapat")').catch(() => {}); await page.evaluate(() => Nav.popAll()); await page.waitForTimeout(200);
   // 8) Acil: mekânı sadece adıyla kaydet, sonra Arşiv'den tamamla.
-  await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Kahve")').catch(async () => { await page.click('.tcell >> nth=0'); }); await page.waitForTimeout(200);
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.evaluate(() => Nav.push(ActivityEditor, { typeId: 'coffee', closeAll: true })).catch(async () => { await page.click('.tcell >> nth=0'); }); await page.waitForTimeout(200);
   const hasPlaceBtn = await page.locator('.sheet:last-child .row:has-text("Yer seç")').count();
   if (hasPlaceBtn) {
     await page.click('.sheet:last-child .row:has-text("Yer seç")'); await page.fill('#place-q', 'Dayımın dükkanı'); await page.waitForTimeout(500);

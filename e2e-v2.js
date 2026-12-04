@@ -54,7 +54,7 @@ const fs = require('fs');
   await page.evaluate(() => ([...document.querySelectorAll('.sheet-b')].pop() || document.scrollingElement).scrollTo(0, 99999)); await page.waitForTimeout(200);
   await page.screenshot({ path: S + 'n2-add-bottom.png' });
   // Kitap satın al
-  await page.click('.tcell:has-text("Kitap") >> nth=-1');
+  await page.evaluate(() => Nav.push(ItemEditor, { typeId: 'i_book', closeAll: true }));
   await page.fill('#item-title', 'Suç ve Ceza');
   await page.fill('#f-author', 'Dostoyevski');
   await page.fill('#f-pages', '687');
