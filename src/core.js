@@ -380,9 +380,10 @@ const SHOPPING = { id: 'shopping', name: 'Alışveriş', emoji: '🛍️', color
 // v0.50 EĞİTİM (Ahmet): Online → Platform (mekân yok), Yüz Yüze → mekân; sertifika; genel başlangıç/bitiş yalnız bilgi (takvime/akışa düşmez). Gider Eğitim › Eğitim Ücreti.
 const EDU_PLATFORMS = ['Udemy', 'Coursera', 'YouTube', 'Zoom', 'Microsoft Teams', 'Google Meet', 'BTK Akademi', 'Türkiye Yüzyılı Maarif', 'USES', 'Uzaktan Eğitim Kapısı'];
 const EDU_FACE = 'Yüz Yüze';
+const EDU_ORGS = ['Sağlık Bakanlığı'];
 const EDUCATION = { name: 'Eğitim', emoji: '🎓', color: '#2563eb', durationInput: true, defaultDur: 60, quick: [30, 45, 60, 90, 120, 180, 240], placeLabel: 'Eğitim yeri', usesCost: true, usesPlace: true, category: 'Eğitim',
   atHome: true, placeBy: 'mode', homeUnless: ['mode', EDU_FACE], defaultVals: { mode: EDU_FACE }, // v0.50.1: online'da da mekân (varsayılan Ev)
-  fields: [fld('name', 'Eğitim Adı', 'text'), fld('inst', 'Eğitimi Veren Kurum', 'text', { suggest: [] }), fld('mode', 'Eğitim Şekli', 'choice', { options: [EDU_FACE, 'Online'], seg: true }),
+  fields: [fld('name', 'Eğitim Adı', 'text'), fld('inst', 'Eğitimi Veren Kurum', 'text', { suggest: EDU_ORGS }), fld('mode', 'Eğitim Şekli', 'choice', { options: [EDU_FACE, 'Online'], seg: true }),
     fld('platform', 'Platform', 'text', { suggest: EDU_PLATFORMS, showIf: ['mode', 'Online'] }), fld('cert', 'Sertifika', 'choice', { options: ['Sertifikalı', 'Sertifikasız'], seg: true }),
     fld('eduStart', 'Eğitim genel başlangıç tarihi', 'date'), fld('eduEnd', 'Eğitim genel bitiş tarihi', 'date')] };
 const bmiOf = (kg, cm) => (kg > 0 && cm > 0 ? Math.round((kg / ((cm / 100) ** 2)) * 10) / 10 : null);
@@ -490,8 +491,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.50.1';
-const SEED_VERSION = 77;
+const APP_VERSION = 'v0.50.2';
+const SEED_VERSION = 78;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1259,6 +1260,11 @@ const Store = {
       // v0.50.1 (Ahmet): Online eğitimde de mekân (varsayılan Ev); Platform'a USES ve Uzaktan Eğitim Kapısı.
       const et = this.get('types', 'education');
       if (et) { const { placeIf, ...rest } = et; this.save('types', { ...rest, atHome: true, placeBy: 'mode', homeUnless: EDUCATION.homeUnless, fields: (rest.fields || []).map((f) => (f.id === 'platform' ? { ...f, suggest: [...new Set([...EDU_PLATFORMS, ...(f.suggest || [])])] } : f)) }); }
+    }
+    if (v < 78 && v > 0) {
+      // v0.50.2 (Ahmet): Eğitimi Veren Kurum'da Sağlık Bakanlığı hazır seçenek.
+      const et = this.get('types', 'education');
+      if (et) this.save('types', { ...et, fields: (et.fields || []).map((f) => (f.id === 'inst' ? { ...f, suggest: [...new Set([...EDU_ORGS, ...(f.suggest || [])])] } : f)) });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },

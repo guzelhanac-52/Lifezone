@@ -49,7 +49,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   const d3 = await db(), ed3 = d3.activities.filter((a) => a.typeId === 'education').pop();
   console.log('edu saved:', JSON.stringify(ed3.values), '| place', ed3.placeId || null, '| cat', ed3.cost && ed3.cost.category, '| start day', new Date(ed3.start).toDateString() === new Date().toDateString());
   await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has(span:text-is("Eğitim"))'); await page.waitForTimeout(200);
-  await page.click('#f-inst'); await page.waitForTimeout(150); console.log('remembered inst:', await page.locator('text=Akademi X').count());
+  await page.click('#f-inst'); await page.waitForTimeout(150); console.log('remembered inst:', await page.locator('text=Akademi X').count(), '| Sağlık Bakanlığı', await page.locator('text=Sağlık Bakanlığı').count());
   await page.click('.seg button:text-is("Online")'); await page.click('#f-platform'); await page.waitForTimeout(150); console.log('remembered platform:', await page.locator('text=Benim Platformum').count());
   // eski eğitim kaydı göçü (seed 75)
   const o3 = JSON.parse(JSON.stringify(d3)); o3.meta = o3.meta.map((m) => (m.id === 'seed' ? { ...m, v: 75 } : m));
