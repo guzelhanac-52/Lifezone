@@ -101,7 +101,7 @@ function fieldDisplay(f, v) {
     case 'place': { const p = Store.get('places', v); return p ? p.name : null; }
     case 'item': { const it = Store.get('items', v); return it ? it.title || 'Adsız' : null; }
     case 'names': case 'multi': return Array.isArray(v) ? (v.length ? v.join(', ') : null) : String(v);
-    case 'labs': { const r = (Array.isArray(v) ? v : []).filter((x) => x && x.n); return r.length ? r.map((x) => x.n + (x.v != null ? ' ' + F.num(x.v) + (x.u ? ' ' + x.u : '') : ' (sonuç bekleniyor)')).join(' · ') : null; }
+    case 'labs': { const r = (Array.isArray(v) ? v : []).filter((x) => x && x.n); return r.length ? r.map((x) => x.n + (x.v != null ? ' ' + F.num(x.v) + (x.u ? ' ' + x.u : '') + (x.hi != null && x.v > x.hi ? ' ↑' : x.lo != null && x.v < x.lo ? ' ↓' : '') : ' (sonuç bekleniyor)')).join(' · ') : null; }
     default: return String(v);
   }
 }
@@ -311,6 +311,7 @@ const HOSPITAL = { name: 'Hastane ziyareti', emoji: '🏥', color: '#e11d48', us
     fld('branch', 'Branş', 'text', { suggest: BRANCHES }), fld('doctor', 'Doktor', 'text', { titles: DOC_TITLES }),
     fld('visit', 'Ziyaret türü', 'choice', { options: VISIT_KINDS }),
     fld('done', 'Neler yapıldı', 'multi', { options: HOSPITAL_DONE, hint: 'Birden fazla seçebilirsin' }),
+    fld('labDate', 'Tahlil tarihi', 'date', { showIf: ['done', 'Tahlil'], sub: 'labs' }), fld('labResDate', 'Sonuç tarihi', 'date', { showIf: ['done', 'Tahlil'], sub: 'labs' }),
     fld('labs', 'Tahlil sonuçları', 'labs', { showIf: ['done', 'Tahlil'], keepOld: true }),
     fld('imaging', 'Görüntüleme', 'text', { suggest: ['Röntgen', 'MR', 'Tomografi (BT)', 'Ultrason', 'EKG', 'Ekokardiyografi', 'Mamografi'], showIf: ['done', 'Görüntüleme'], keepOld: true }),
     fld('treat', 'Tedavi / işlem', 'text', { suggest: ['Serum', 'İğne', 'Pansuman', 'Dikiş', 'Alçı', 'Ameliyat', 'Fizik tedavi'], showIf: ['done', 'Tedavi / işlem'], keepOld: true }),
@@ -434,8 +435,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.49.2';
-const SEED_VERSION = 68;
+const APP_VERSION = 'v0.49.3';
+const SEED_VERSION = 69;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1128,6 +1129,11 @@ const Store = {
       const hp = this.get('types', 'hospital');
       if (hp) this.save('types', { ...hp, fields: (hp.fields || []).map((f) => HOSPITAL.fields.find((x) => x.id === f.id && ['visit', 'done'].includes(x.id)) || f) });
       for (const a of this.list('activities')) if (a.typeId === 'hospital' && a.values && VISIT_RN[a.values.visit]) this.save('activities', { ...a, values: { ...a.values, visit: VISIT_RN[a.values.visit] } });
+    }
+    if (v < 69 && v > 0) {
+      // v0.49.3 (Ahmet): tahlilde Tahlil tarihi ve Sonuç tarihi.
+      const hp = this.get('types', 'hospital');
+      if (hp && !(hp.fields || []).some((f) => f.id === 'labDate')) { const fl = [...(hp.fields || [])], i = fl.findIndex((f) => f.id === 'labs'); fl.splice(i >= 0 ? i : fl.length, 0, ...HOSPITAL.fields.filter((f) => ['labDate', 'labResDate'].includes(f.id))); this.save('types', { ...hp, fields: fl }); }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -2129,7 +2135,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
   // v0.42.1 (Ahmet): "Kaç bölüm" sorulmaz (her kayıt 1 bölüm); eski çok bölümlü kayıt düzenlenirken görünür.
   // keepOld: gizlenen alan eski kayıtta doluysa görünür kalır (veri kaybolmasın).
   const keptOld = (f) => !!(f.keepOld && existing && existing.values && existing.values[f.id] != null && existing.values[f.id] !== '');
-  const shownFields = (type.fields || []).filter((f) => !(type.episodes && f.id === type.episodes[1] && isFlat(epItem)) && !(type.episodes && f.id === type.episodes[3] && !(existing && existing.values && existing.values[f.id] > 1)) && (fieldShown(f, s.values) || keptOld(f)) && !homeHidden(f) && !(f.oldOnly && !(existing && existing.values && existing.values[f.id] != null))); // oldOnly: yalnız eski kayıtta değer varsa görünür
+  const shownFields = (type.fields || []).filter((f) => !(type.episodes && f.id === type.episodes[1] && isFlat(epItem)) && !(type.episodes && f.id === type.episodes[3] && !(existing && existing.values && existing.values[f.id] > 1)) && (fieldShown(f, s.values) || keptOld(f)) && !homeHidden(f) && !f.sub && !(f.oldOnly && !(existing && existing.values && existing.values[f.id] != null))); // oldOnly: yalnız eski kayıtta değer varsa görünür
   // v0.42: sezon/bölüm seçim listesi; sayıları bilinmiyorsa eskisi gibi elle yazılır.
   const epField = (f) => {
     if (!type.episodes || !epItem || (f.id !== type.episodes[1] && f.id !== type.episodes[2])) return f;
@@ -2253,7 +2259,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
 
     ${shownFields.length > 0 && html`
       <div class="section-h">Bilgiler</div>
-      <div class="group">${shownFields.filter((f) => !shownFields.some((g) => g.pair === f.id)).map((f) => f.pair ? html`<${PairInput} f=${f} g=${shownFields.find((x) => x.id === f.pair)} values=${s.values} setVal=${setVal} typeId=${typeId} />` : html`${type.episodes && f.kind === 'rating' && html`<${SeriesAvgRow} it=${epItem} f=${f} exceptId=${existing && existing.id} />`}<${FieldInput} f=${epField(f)} typeId=${typeId} values=${s.values} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
+      <div class="group">${shownFields.filter((f) => !shownFields.some((g) => g.pair === f.id)).map((f) => f.pair ? html`<${PairInput} f=${f} g=${shownFields.find((x) => x.id === f.pair)} values=${s.values} setVal=${setVal} typeId=${typeId} />` : html`${type.episodes && f.kind === 'rating' && html`<${SeriesAvgRow} it=${epItem} f=${f} exceptId=${existing && existing.id} />`}<${FieldInput} f=${epField(f)} typeId=${typeId} values=${s.values} setVal=${setVal} type=${type} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
     ${type.tripTitle && tripMove(s.values) && tripMove(s.values).draw && html`<${RouteSection} values=${tripMove(s.values)} route=${s.route} onRoute=${(r) => setS((x) => ({ ...x, route: r }))} />`}
     ${type.tripTitle && TRIP_HUBS[s.values.by] && !TRIP_HUBS[s.values.by][3] && (() => { const h = TRIP_HUBS[s.values.by], f = Store.get('places', s.values[h[0]]), to = Store.get('places', s.values[h[1]]), veh = vehicleOf(s.values.by);
       return hasLoc(f) && hasLoc(to) && f.id !== to.id && html`<div id="flight-map" style=${{ marginTop: '10px' }}><${RouteMini} pts=${[[f.lat, f.lon], [to.lat, to.lon]]} color=${veh[2]} dash=${veh[3]} /></div>`; })()}
@@ -2366,31 +2372,51 @@ function NamesInput({ f, value, onChange, typeId }) {
 }
 
 /** v0.49: tahlil sonuçları: her satır değer adı (hazır liste + önceden yazılanlar), sonuç ve birim. Sonuç boş bırakılıp sonradan girilebilir. */
+// v0.49.3 (Ahmet): her değer İsim · Sonuç · Birim · Referans aralığı (alt–üst). İlk girilen birim ve referans sonraki tahlillerde kendiliğinden gelir.
+/** [{n, u, lo, hi}]: hazır liste + önceki tahlillerde yazılanlar (en son girilen birim/referans geçerli). */
 function labCatalog() {
-  const out = LAB_TESTS.map(([n, u]) => [n, u]);
-  for (const a of Store.list('activities')) for (const r of ((a.values || {}).labs || [])) if (r && r.n && !out.some((x) => suggestNorm(x[0]) === suggestNorm(r.n))) out.push([r.n, r.u || '']);
+  const out = LAB_TESTS.map(([n, u]) => ({ n, u, lo: null, hi: null }));
+  const acts = Store.list('activities').filter((a) => a.values && Array.isArray(a.values.labs)).sort((a, b) => a.start - b.start);
+  for (const a of acts) for (const r of a.values.labs) if (r && r.n) {
+    let c = out.find((x) => suggestNorm(x.n) === suggestNorm(r.n)); if (!c) { c = { n: r.n, u: '', lo: null, hi: null }; out.push(c); }
+    if (r.u) c.u = r.u; if (r.lo != null) c.lo = r.lo; if (r.hi != null) c.hi = r.hi;
+  }
   return out;
+}
+/** Referans dışı mı: '↑' yüksek, '↓' düşük, '' normal/bilinmiyor. */
+const labFlag = (r) => (!r || r.v == null ? '' : r.hi != null && r.v > r.hi ? '↑' : r.lo != null && r.v < r.lo ? '↓' : '');
+/** v0.49.3: tahlil penceresi: tahlil/sonuç tarihi ve değerler; Tamam ile forma döner. */
+function LabsSheet({ f, subs, values, onDone }) {
+  const [v, setV] = useState(() => Object.fromEntries([f, ...subs].map((x) => [x.id, values[x.id] ?? null])));
+  const done = () => { onDone(v); Nav.pop(); };
+  return html`<${Sheet} title="🧪 Tahlil" left=${html`<button class="linkbtn" onClick=${() => Nav.pop()}>Vazgeç</button>`} right=${html`<button class="linkbtn" id="lab-done" onClick=${done}><b>Tamam</b></button>`}>
+    ${subs.length > 0 && html`<div class="group">${subs.map((x) => html`<${FieldInput} f=${x} value=${v[x.id]} onChange=${(nv) => setV((o) => ({ ...o, [x.id]: nv }))} />`)}</div>`}
+    <div class="group" style=${{ marginTop: '12px' }}><${LabsInput} f=${f} value=${v[f.id]} onChange=${(nv) => setV((o) => ({ ...o, [f.id]: nv }))} /></div>
+    <button class="btn primary" style=${{ width: '100%', marginTop: '16px' }} onClick=${done}>Tamam</button>
+  <//>`;
 }
 function LabsInput({ f, value, onChange }) {
   const rows = Array.isArray(value) ? value : [];
   const [q, setQ] = useState(''), [open, setOpen] = useState(false);
   const cat = labCatalog(), nq = suggestNorm(q);
-  const sugg = cat.filter(([n]) => (!nq || suggestNorm(n).includes(nq)) && !rows.some((r) => suggestNorm(r.n) === suggestNorm(n))).slice(0, 8);
+  const sugg = cat.filter((c) => (!nq || suggestNorm(c.n).includes(nq)) && !rows.some((r) => suggestNorm(r.n) === suggestNorm(c.n))).slice(0, 8);
   const set = (n) => onChange(n.length ? n : null);
-  const add = (n) => { n = String(n || '').trim(); if (!n) return; if (!rows.some((r) => suggestNorm(r.n) === suggestNorm(n))) { const c = cat.find((x) => suggestNorm(x[0]) === suggestNorm(n)); set([...rows, { n: c ? c[0] : n, v: null, u: c ? c[1] : '' }]); } setQ(''); setOpen(false); };
+  const add = (n) => { n = String(n || '').trim(); if (!n) return; if (!rows.some((r) => suggestNorm(r.n) === suggestNorm(n))) { const c = cat.find((x) => suggestNorm(x.n) === suggestNorm(n)); set([...rows, { n: c ? c.n : n, v: null, u: c ? c.u : '', lo: c ? c.lo : null, hi: c ? c.hi : null }]); } setQ(''); setOpen(false); };
   const upd = (i, patch) => set(rows.map((r, k) => (k === i ? { ...r, ...patch } : r)));
   return html`<div class="field" style=${{ display: 'block' }}><span class="lbl">${f.name}</span>
-      <p class="note" style=${{ margin: '4px 0 0' }}>Sonuçlar çıkmadıysa değeri boş bırak, sonra kaydı düzenleyip gir.</p></div>
-    ${rows.map((r, i) => html`<div class="field lab-row" style=${{ gap: '6px' }}><span class="lbl" style=${{ flex: '1 1 40%' }}>${r.n}</span>
-      <div class="ctl" style=${{ display: 'flex', gap: '6px', alignItems: 'center' }}><${NumInput} id=${'lab-v-' + i} value=${r.v} placeholder="Sonuç" onChange=${(v) => upd(i, { v })} />
-        ${LAB_TESTS.some((x) => x[0] === r.n) ? html`<span class="unit" id=${'lab-u-' + i}>${r.u}</span>` : html`<input class="in" id=${'lab-u-' + i} value=${r.u || ''} placeholder="Birim" style=${{ width: '80px', textAlign: 'right' }} onInput=${(e) => upd(i, { u: e.target.value })} />`}
-        <button type="button" aria-label=${r.n + ' sil'} class="linkbtn" onClick=${() => set(rows.filter((_, k) => k !== i))}>×</button></div></div>`)}
+      <p class="note" style=${{ margin: '4px 0 0' }}>Değerin adını seç ya da yaz. Sonuç çıkmadıysa boş bırak, sonra kaydı düzenleyip gir. Birim ve referans aralığını bir kez yazman yeter, sonraki tahlillerde kendiliğinden gelir.</p></div>
+    ${rows.map((r, i) => { const fl = labFlag(r); return html`<div class="lab-card" id=${'lab-row-' + i}>
+      <div class="lab-h"><b>${r.n}</b>${fl && html`<span class="lab-flag">${fl === '↑' ? '↑ Yüksek' : '↓ Düşük'}</span>`}<button type="button" aria-label=${r.n + ' sil'} class="linkbtn" onClick=${() => set(rows.filter((_, k) => k !== i))}>Sil</button></div>
+      <div class="lab-line"><label for=${'lab-v-' + i}>Sonuç</label><${NumInput} id=${'lab-v-' + i} value=${r.v} placeholder="—" onChange=${(v) => upd(i, { v })} />
+        <input class="in" id=${'lab-u-' + i} value=${r.u || ''} placeholder="Birim (mg/dL)" autocomplete="off" onInput=${(e) => upd(i, { u: e.target.value })} /></div>
+      <div class="lab-line"><label for=${'lab-lo-' + i}>Referans</label><${NumInput} id=${'lab-lo-' + i} value=${r.lo} placeholder="alt" onChange=${(v) => upd(i, { lo: v })} /><span>–</span><${NumInput} id=${'lab-hi-' + i} value=${r.hi} placeholder="üst" onChange=${(v) => upd(i, { hi: v })} /></div>
+    </div>`; })}
     <div class="field"><div class="ctl" style=${{ display: 'flex', gap: '8px', width: '100%' }}>
-      <input class="in" id="lab-add" value=${q} placeholder="Değer ekle (ör. LDL, B12)" autocomplete="off" enterkeyhint="done"
+      <input class="in" id="lab-add" value=${q} placeholder="Değer ekle (ör. LDL, B12)" autocomplete="off" enterkeyhint="done" style=${{ textAlign: 'left' }}
         onFocus=${() => setOpen(true)} onBlur=${() => setTimeout(() => setOpen(false), 150)} onInput=${(e) => { setQ(e.target.value); setOpen(true); }}
         onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); add(q); } }} />
       <button type="button" class="btn small" id="lab-add-btn" onClick=${() => add(q)}>Ekle</button></div></div>
-    ${open && sugg.length > 0 && html`<div class="sugg" id="lab-add-list">${sugg.map(([n, u]) => html`<button class="row tap" onPointerDown=${(e) => e.preventDefault()} onMouseDown=${(e) => e.preventDefault()} onClick=${() => add(n)}><span class="main">${n}</span><span class="muted">${u}</span></button>`)}</div>`}`;
+    ${open && sugg.length > 0 && html`<div class="sugg" id="lab-add-list">${sugg.map((c) => html`<button class="row tap" onPointerDown=${(e) => e.preventDefault()} onMouseDown=${(e) => e.preventDefault()} onClick=${() => add(c.n)}><span class="main">${c.n}</span><span class="muted">${c.u}${c.lo != null || c.hi != null ? ' · ' + (c.lo ?? '') + '–' + (c.hi ?? '') : ''}</span></button>`)}</div>`}`;
 }
 
 /** v0.46.1: iki alan yan yana tek satırda (spor müsabakasında Takımlar ve Skor). Metinde önceki takımlar öneride. */
@@ -2416,7 +2442,7 @@ function flightSellers(by = 'Uçak') {
   return out;
 }
 
-function FieldInput({ f, value, onChange, typeId, values }) {
+function FieldInput({ f, value, onChange, typeId, values, setVal, type }) {
   const id = 'f-' + f.id;
   const [open, setOpen] = useState(false);
   if (f.kind === 'place' && f.airport) return html`<${AirportInput} f=${f} value=${value} onChange=${onChange} />`;
@@ -2427,7 +2453,15 @@ function FieldInput({ f, value, onChange, typeId, values }) {
       <select class="in" id=${id + '-title'} value=${t} style=${{ flex: '0 0 auto', width: 'auto' }} onChange=${(e) => put(e.target.value, n)}><option value="">Unvan</option>${f.titles.map((o) => html`<option value=${o}>${o}</option>`)}</select>
       <input class="in" id=${id} value=${n} placeholder="Ad Soyad" autocomplete="off" onInput=${(e) => put(t, e.target.value)} /></div></div>`;
   }
-  if (f.kind === 'labs') return html`<${LabsInput} f=${f} value=${value} onChange=${onChange} />`;
+  if (f.kind === 'labs') { // v0.49.3 (Ahmet): tahlil ayrı pencerede; formda tek satır özet
+    const rows = (Array.isArray(value) ? value : []).filter((r) => r && r.n), out = rows.filter((r) => labFlag(r)).length, wait = rows.filter((r) => r.v == null).length;
+    const subs = ((type && type.fields) || []).filter((x) => x.sub === f.id);
+    const sum = rows.length ? [rows.length + ' değer', out && out + ' referans dışı', wait && wait + ' sonuç bekleniyor'].filter(Boolean).join(' · ') : 'Değer ekle';
+    const dates = subs.map((x) => (values || {})[x.id] && x.name + ' ' + F.shortDate(values[x.id])).filter(Boolean).join(' · ');
+    return html`<button class="row tap" id=${id} onClick=${() => Nav.push(LabsSheet, { f, subs, values: values || {}, onDone: (patch) => { for (const [k, v] of Object.entries(patch)) (setVal ? setVal(k, v) : k === f.id && onChange(v)); } })}>
+      <span class="badge sm" style=${{ '--c': '#e11d48' }}>🧪</span><div class="main"><div class="title">${f.name}</div><div class=${'sub' + (out ? ' lab-out' : '')}>${sum}${dates && html`<br/>${dates}`}</div></div>
+      <span class="chev"><${Icon} name="right" size=${18} /></span></button>`;
+  }
   if (f.kind === 'multi') { // v0.49: çoklu seçim (dokun: seç / kaldır)
     const cur = Array.isArray(value) ? value : (value ? [value] : []);
     const tog = (o) => { const n = cur.includes(o) ? cur.filter((x) => x !== o) : (f.options || []).filter((x) => x === o || cur.includes(x)); onChange(n.length ? n : null); };
@@ -4460,33 +4494,40 @@ function HealthStats() {
 // ---------- Tahliller (v0.49, Ahmet) ----------
 /** Hastane ziyaretlerindeki tahlil sonuçları: iki tahlili yan yana karşılaştırma (fark), her değerin grafiği ve tablosu. */
 const labDiff = (a, b) => { if (a == null || b == null) return ''; const d = Math.round((b - a) * 100) / 100; return d === 0 ? '=' : (d > 0 ? '▲ +' : '▼ −') + F.num(Math.abs(d)); };
+/** v0.49.3: tahlilin tarihi (Tahlil tarihi girildiyse o, yoksa ziyaret günü). */
+const labTime = (a) => a.values.labDate || a.start;
 function LabStats() {
   useStore();
-  const tests = Store.list('activities').filter((a) => a.start <= Date.now() && !a.approx && a.values && Array.isArray(a.values.labs) && a.values.labs.some((r) => r && r.n)).sort((a, b) => a.start - b.start);
+  const tests = Store.list('activities').filter((a) => a.start <= Date.now() && !a.approx && a.values && Array.isArray(a.values.labs) && a.values.labs.some((r) => r && r.n)).sort((a, b) => labTime(a) - labTime(b));
   const [ia, setA] = useState(null), [ib, setB] = useState(null), [sel, setSel] = useState(null);
   if (!tests.length) return html`<${Empty} title="Henüz tahlil yok">+ › Hastane ziyareti › Neler yapıldı: Tahlil. Sonuçları o kayda girersin.<//>`;
   const names = [];
   for (const a of tests) for (const r of a.values.labs) if (r && r.n && !names.includes(r.n)) names.push(r.n);
-  const unitOf = (n) => { for (const a of [...tests].reverse()) { const r = a.values.labs.find((x) => x.n === n); if (r && r.u) return r.u; } return ''; };
-  const val = (a, n) => { const r = a && a.values.labs.find((x) => x.n === n); return r && r.v != null ? r.v : null; };
-  const lbl = (a) => F.shortDate(a.start) + (a.values.inst ? ' · ' + a.values.inst : '');
+  const lastOf = (n, k) => { for (const a of [...tests].reverse()) { const r = a.values.labs.find((x) => x.n === n); if (r && r[k] != null && r[k] !== '') return r[k]; } return k === 'u' ? '' : null; };
+  const row = (a, n) => a && a.values.labs.find((x) => x.n === n);
+  const val = (a, n) => { const r = row(a, n); return r && r.v != null ? r.v : null; };
+  const cell = (a, n) => { const r = row(a, n), v = val(a, n); if (v == null) return '–'; const fl = labFlag({ ...r, lo: r.lo ?? lastOf(n, 'lo'), hi: r.hi ?? lastOf(n, 'hi') }); return html`<span class=${fl ? 'lab-out' : ''}>${F.num(v)}${fl ? ' ' + fl : ''}</span>`; };
+  const refTxt = (n) => { const lo = lastOf(n, 'lo'), hi = lastOf(n, 'hi'); return lo != null || hi != null ? (lo != null ? F.num(lo) : '') + '–' + (hi != null ? F.num(hi) : '') : ''; };
+  const lbl = (a) => F.shortDate(labTime(a)) + (a.values.inst ? ' · ' + a.values.inst : '');
   const A = tests[ia ?? Math.max(0, tests.length - 2)], B = tests[ib ?? tests.length - 1];
   const cmpNames = names.filter((n) => val(A, n) != null || val(B, n) != null);
   const cur = names.includes(sel) ? sel : names[0];
-  const pts = tests.filter((a) => val(a, cur) != null).map((a) => ({ t: a.start, v: val(a, cur), id: a.id }));
-  const u = unitOf(cur), fmt = (v) => F.num(v) + (u ? ' ' + u : '');
+  const pts = tests.filter((a) => val(a, cur) != null).map((a) => ({ t: labTime(a), v: val(a, cur), id: a.id }));
+  const u = lastOf(cur, 'u'), fmt = (v) => F.num(v) + (u ? ' ' + u : '');
+  const lo = lastOf(cur, 'lo'), hi = lastOf(cur, 'hi'), band = lo != null && hi != null ? [lo, hi] : null;
   return html`
-    <div class="tiles" style=${{ marginTop: '12px' }}><${Tile} k="Tahlil" v=${tests.length} /><${Tile} k="Değer" v=${names.length} /><${Tile} k="Son tahlil" v=${F.shortDate(tests[tests.length - 1].start)} /></div>
+    <div class="tiles" style=${{ marginTop: '12px' }}><${Tile} k="Tahlil" v=${tests.length} /><${Tile} k="Değer" v=${names.length} /><${Tile} k="Son tahlil" v=${F.shortDate(labTime(tests[tests.length - 1]))} /></div>
     ${tests.length > 1 && html`<div class="section-h">İki tahlili karşılaştır</div>
       <div class="group"><div class="field"><label for="lab-a">Önceki</label><div class="ctl"><select class="in" id="lab-a" value=${String(tests.indexOf(A))} onChange=${(e) => setA(Number(e.target.value))}>${tests.map((a, i) => html`<option value=${String(i)}>${lbl(a)}</option>`)}</select></div></div>
         <div class="field"><label for="lab-b">Sonraki</label><div class="ctl"><select class="in" id="lab-b" value=${String(tests.indexOf(B))} onChange=${(e) => setB(Number(e.target.value))}>${tests.map((a, i) => html`<option value=${String(i)}>${lbl(a)}</option>`)}</select></div></div></div>
-      <div class="group"><table class="ltab" id="lab-cmp"><thead><tr><th>Değer</th><th>${F.shortDate(A.start)}</th><th>${F.shortDate(B.start)}</th><th>Fark</th></tr></thead>
-        <tbody>${cmpNames.map((n) => html`<tr><td>${n}${unitOf(n) && html` <small class="muted">${unitOf(n)}</small>`}</td><td class="num">${val(A, n) != null ? F.num(val(A, n)) : '–'}</td><td class="num">${val(B, n) != null ? F.num(val(B, n)) : '–'}</td><td class="num">${labDiff(val(A, n), val(B, n))}</td></tr>`)}</tbody></table></div>`}
+      <div class="group"><table class="ltab" id="lab-cmp"><thead><tr><th>Değer</th><th>${F.shortDate(labTime(A))}</th><th>${F.shortDate(labTime(B))}</th><th>Fark</th></tr></thead>
+        <tbody>${cmpNames.map((n) => html`<tr><td>${n}<br/><small class="muted">${[lastOf(n, 'u'), refTxt(n) && 'ref. ' + refTxt(n)].filter(Boolean).join(' · ')}</small></td><td class="num">${cell(A, n)}</td><td class="num">${cell(B, n)}</td><td class="num">${labDiff(val(A, n), val(B, n))}</td></tr>`)}</tbody></table></div>`}
     <div class="section-h">Değerler</div>
     <div class="chips" id="lab-names" style=${{ flexWrap: 'wrap' }}>${names.map((n) => html`<button class=${'chip' + (cur === n ? ' on' : '')} onClick=${() => setSel(n)}>${n}</button>`)}</div>
-    ${pts.length ? html`<${LineChart} points=${pts} fmt=${fmt} title=${cur + ' · son sonuç'} color="#e11d48" />
+    ${pts.length ? html`<${LineChart} points=${pts} fmt=${fmt} title=${cur + ' · son sonuç'} color="#e11d48" band=${band} />
+      ${refTxt(cur) && html`<p class="note">Referans aralığı (senin girdiğin): ${refTxt(cur)}${u ? ' ' + u : ''}${band ? '. Soluk şerit bu aralık.' : ''}</p>`}
       <div class="group"><table class="ltab" id="lab-hist"><thead><tr><th>Tarih</th><th>Sonuç</th><th>Önceki tahlile göre</th></tr></thead>
-        <tbody>${[...pts].reverse().map((p, i, arr) => html`<tr><td>${F.shortDate(p.t)}</td><td class="num">${fmt(p.v)}</td><td class="num">${arr[i + 1] ? labDiff(arr[i + 1].v, p.v) : '–'}</td></tr>`)}</tbody></table></div>`
+        <tbody>${[...pts].reverse().map((p, i, arr) => html`<tr><td>${F.shortDate(p.t)}</td><td class="num">${cell(tests.find((a) => a.id === p.id), cur)}${u ? ' ' + u : ''}</td><td class="num">${arr[i + 1] ? labDiff(arr[i + 1].v, p.v) : '–'}</td></tr>`)}</tbody></table></div>`
       : html`<div class="group"><div class="row muted">${cur} için henüz sonuç girilmedi.</div></div>`}
     <div class="section-h"><span>Tahliller</span><span class="right muted">${tests.length}</span></div>
     <div class="group">${[...tests].reverse().map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>

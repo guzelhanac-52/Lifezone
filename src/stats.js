@@ -1030,33 +1030,40 @@ function HealthStats() {
 // ---------- Tahliller (v0.49, Ahmet) ----------
 /** Hastane ziyaretlerindeki tahlil sonuçları: iki tahlili yan yana karşılaştırma (fark), her değerin grafiği ve tablosu. */
 const labDiff = (a, b) => { if (a == null || b == null) return ''; const d = Math.round((b - a) * 100) / 100; return d === 0 ? '=' : (d > 0 ? '▲ +' : '▼ −') + F.num(Math.abs(d)); };
+/** v0.49.3: tahlilin tarihi (Tahlil tarihi girildiyse o, yoksa ziyaret günü). */
+const labTime = (a) => a.values.labDate || a.start;
 function LabStats() {
   useStore();
-  const tests = Store.list('activities').filter((a) => a.start <= Date.now() && !a.approx && a.values && Array.isArray(a.values.labs) && a.values.labs.some((r) => r && r.n)).sort((a, b) => a.start - b.start);
+  const tests = Store.list('activities').filter((a) => a.start <= Date.now() && !a.approx && a.values && Array.isArray(a.values.labs) && a.values.labs.some((r) => r && r.n)).sort((a, b) => labTime(a) - labTime(b));
   const [ia, setA] = useState(null), [ib, setB] = useState(null), [sel, setSel] = useState(null);
   if (!tests.length) return html`<${Empty} title="Henüz tahlil yok">+ › Hastane ziyareti › Neler yapıldı: Tahlil. Sonuçları o kayda girersin.<//>`;
   const names = [];
   for (const a of tests) for (const r of a.values.labs) if (r && r.n && !names.includes(r.n)) names.push(r.n);
-  const unitOf = (n) => { for (const a of [...tests].reverse()) { const r = a.values.labs.find((x) => x.n === n); if (r && r.u) return r.u; } return ''; };
-  const val = (a, n) => { const r = a && a.values.labs.find((x) => x.n === n); return r && r.v != null ? r.v : null; };
-  const lbl = (a) => F.shortDate(a.start) + (a.values.inst ? ' · ' + a.values.inst : '');
+  const lastOf = (n, k) => { for (const a of [...tests].reverse()) { const r = a.values.labs.find((x) => x.n === n); if (r && r[k] != null && r[k] !== '') return r[k]; } return k === 'u' ? '' : null; };
+  const row = (a, n) => a && a.values.labs.find((x) => x.n === n);
+  const val = (a, n) => { const r = row(a, n); return r && r.v != null ? r.v : null; };
+  const cell = (a, n) => { const r = row(a, n), v = val(a, n); if (v == null) return '–'; const fl = labFlag({ ...r, lo: r.lo ?? lastOf(n, 'lo'), hi: r.hi ?? lastOf(n, 'hi') }); return html`<span class=${fl ? 'lab-out' : ''}>${F.num(v)}${fl ? ' ' + fl : ''}</span>`; };
+  const refTxt = (n) => { const lo = lastOf(n, 'lo'), hi = lastOf(n, 'hi'); return lo != null || hi != null ? (lo != null ? F.num(lo) : '') + '–' + (hi != null ? F.num(hi) : '') : ''; };
+  const lbl = (a) => F.shortDate(labTime(a)) + (a.values.inst ? ' · ' + a.values.inst : '');
   const A = tests[ia ?? Math.max(0, tests.length - 2)], B = tests[ib ?? tests.length - 1];
   const cmpNames = names.filter((n) => val(A, n) != null || val(B, n) != null);
   const cur = names.includes(sel) ? sel : names[0];
-  const pts = tests.filter((a) => val(a, cur) != null).map((a) => ({ t: a.start, v: val(a, cur), id: a.id }));
-  const u = unitOf(cur), fmt = (v) => F.num(v) + (u ? ' ' + u : '');
+  const pts = tests.filter((a) => val(a, cur) != null).map((a) => ({ t: labTime(a), v: val(a, cur), id: a.id }));
+  const u = lastOf(cur, 'u'), fmt = (v) => F.num(v) + (u ? ' ' + u : '');
+  const lo = lastOf(cur, 'lo'), hi = lastOf(cur, 'hi'), band = lo != null && hi != null ? [lo, hi] : null;
   return html`
-    <div class="tiles" style=${{ marginTop: '12px' }}><${Tile} k="Tahlil" v=${tests.length} /><${Tile} k="Değer" v=${names.length} /><${Tile} k="Son tahlil" v=${F.shortDate(tests[tests.length - 1].start)} /></div>
+    <div class="tiles" style=${{ marginTop: '12px' }}><${Tile} k="Tahlil" v=${tests.length} /><${Tile} k="Değer" v=${names.length} /><${Tile} k="Son tahlil" v=${F.shortDate(labTime(tests[tests.length - 1]))} /></div>
     ${tests.length > 1 && html`<div class="section-h">İki tahlili karşılaştır</div>
       <div class="group"><div class="field"><label for="lab-a">Önceki</label><div class="ctl"><select class="in" id="lab-a" value=${String(tests.indexOf(A))} onChange=${(e) => setA(Number(e.target.value))}>${tests.map((a, i) => html`<option value=${String(i)}>${lbl(a)}</option>`)}</select></div></div>
         <div class="field"><label for="lab-b">Sonraki</label><div class="ctl"><select class="in" id="lab-b" value=${String(tests.indexOf(B))} onChange=${(e) => setB(Number(e.target.value))}>${tests.map((a, i) => html`<option value=${String(i)}>${lbl(a)}</option>`)}</select></div></div></div>
-      <div class="group"><table class="ltab" id="lab-cmp"><thead><tr><th>Değer</th><th>${F.shortDate(A.start)}</th><th>${F.shortDate(B.start)}</th><th>Fark</th></tr></thead>
-        <tbody>${cmpNames.map((n) => html`<tr><td>${n}${unitOf(n) && html` <small class="muted">${unitOf(n)}</small>`}</td><td class="num">${val(A, n) != null ? F.num(val(A, n)) : '–'}</td><td class="num">${val(B, n) != null ? F.num(val(B, n)) : '–'}</td><td class="num">${labDiff(val(A, n), val(B, n))}</td></tr>`)}</tbody></table></div>`}
+      <div class="group"><table class="ltab" id="lab-cmp"><thead><tr><th>Değer</th><th>${F.shortDate(labTime(A))}</th><th>${F.shortDate(labTime(B))}</th><th>Fark</th></tr></thead>
+        <tbody>${cmpNames.map((n) => html`<tr><td>${n}<br/><small class="muted">${[lastOf(n, 'u'), refTxt(n) && 'ref. ' + refTxt(n)].filter(Boolean).join(' · ')}</small></td><td class="num">${cell(A, n)}</td><td class="num">${cell(B, n)}</td><td class="num">${labDiff(val(A, n), val(B, n))}</td></tr>`)}</tbody></table></div>`}
     <div class="section-h">Değerler</div>
     <div class="chips" id="lab-names" style=${{ flexWrap: 'wrap' }}>${names.map((n) => html`<button class=${'chip' + (cur === n ? ' on' : '')} onClick=${() => setSel(n)}>${n}</button>`)}</div>
-    ${pts.length ? html`<${LineChart} points=${pts} fmt=${fmt} title=${cur + ' · son sonuç'} color="#e11d48" />
+    ${pts.length ? html`<${LineChart} points=${pts} fmt=${fmt} title=${cur + ' · son sonuç'} color="#e11d48" band=${band} />
+      ${refTxt(cur) && html`<p class="note">Referans aralığı (senin girdiğin): ${refTxt(cur)}${u ? ' ' + u : ''}${band ? '. Soluk şerit bu aralık.' : ''}</p>`}
       <div class="group"><table class="ltab" id="lab-hist"><thead><tr><th>Tarih</th><th>Sonuç</th><th>Önceki tahlile göre</th></tr></thead>
-        <tbody>${[...pts].reverse().map((p, i, arr) => html`<tr><td>${F.shortDate(p.t)}</td><td class="num">${fmt(p.v)}</td><td class="num">${arr[i + 1] ? labDiff(arr[i + 1].v, p.v) : '–'}</td></tr>`)}</tbody></table></div>`
+        <tbody>${[...pts].reverse().map((p, i, arr) => html`<tr><td>${F.shortDate(p.t)}</td><td class="num">${cell(tests.find((a) => a.id === p.id), cur)}${u ? ' ' + u : ''}</td><td class="num">${arr[i + 1] ? labDiff(arr[i + 1].v, p.v) : '–'}</td></tr>`)}</tbody></table></div>`
       : html`<div class="group"><div class="row muted">${cur} için henüz sonuç girilmedi.</div></div>`}
     <div class="section-h"><span>Tahliller</span><span class="right muted">${tests.length}</span></div>
     <div class="group">${[...tests].reverse().map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>

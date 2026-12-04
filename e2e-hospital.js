@@ -28,7 +28,12 @@ const { chromium } = require('playwright'); const fs = require('fs');
     await page.selectOption('#f-visit', 'Muayene-Tedavi'); console.log('visit opts:', (await page.locator('#f-visit option').allInnerTexts()).join('|'));
     console.log('before choose: labs', await page.locator('#lab-add').count(), 'meds', await page.locator('#f-meds').count());
     await page.click('#f-done >> text=Tahlil'); await page.click('#f-done >> text=Reçete');
+    await page.click('#f-labs'); await page.waitForTimeout(250);
     for (const [n, v] of labs) { await page.fill('#lab-add', n); await page.click('#lab-add-btn'); if (v != null) await page.fill('#lab-v-' + labs.findIndex((x) => x[0] === n), String(v)); }
+    if (!dayStr) console.log('remembered LDL unit/ref:', await page.inputValue('#lab-u-0'), await page.inputValue('#lab-lo-0'), await page.inputValue('#lab-hi-0'), '| flag', await page.locator('#lab-row-0 .lab-flag').innerText().catch(() => '-'));
+    else { await page.fill('#lab-lo-0', '0'); await page.fill('#lab-hi-0', '130'); await page.fill('#lab-u-2', 'g/dL'); await page.fill('#f-labDate', dayStr); console.log('flag first:', await page.locator('#lab-row-0 .lab-flag').innerText()); }
+    await page.screenshot({ path: S + 'hp-labsheet-' + (dayStr || 'now') + '.png', fullPage: true });
+    await page.click('#lab-done'); await page.waitForTimeout(250); console.log('summary:', (await page.innerText('#f-labs')).replace(/\s+/g, ' '));
     await page.fill('#f-meds', 'Parol'); await page.fill('#f-nextCheck', '2026-11-23'); await page.fill('#act-amount', '1200');
     if (extra) await extra();
     await page.screenshot({ path: S + 'hp-' + (dayStr || 'now') + '.png', fullPage: true });
