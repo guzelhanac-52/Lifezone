@@ -130,6 +130,19 @@ function exifJpeg(date, lat, lon) {
   await page.click('.tcell:has-text("Ziyaret")'); await page.waitForTimeout(300);
   ok(await page.isVisible('#v-again'), '+ › Ziyaret hızlı ekranı açıyor');
 
+  // v0.51: Başlangıç + Bitiş (bugün); bitiş başlangıçtan önceyse ertesi gün.
+  await page.click('.vwhen >> text=Tam tarih'); await page.waitForTimeout(200);
+  ok(await page.isVisible('#v-end') && /Başlangıç/.test(await page.textContent('label[for="v-time"]')), 'Başlangıç / Bitiş alanları var');
+  await page.fill('#v-day', '2024-05-10'); await page.fill('#v-time', '14:00'); await page.fill('#v-end', '15:30');
+  await page.click('.chip:has-text("Kızılay Meydanı")'); await page.click('#v-save'); await page.waitForTimeout(400);
+  const nv = (await visits()).find((a) => !a.approx && a.placeId === 'p2' && new Date(a.start).getHours() === 14);
+  ok(nv && nv.end - nv.start === 90 * 60000, 'bitiş kaydedildi (90 dk)');
+  await page.evaluate((id) => Nav.push(VisitEditor, { id }), nv.id); await page.waitForTimeout(300);
+  ok(await page.inputValue('#v-end') === '15:30', 'düzenlemede bitiş geliyor');
+  await page.fill('#v-end', '01:00'); await page.click('#v-save'); await page.waitForTimeout(400);
+  const nv2 = (await visits()).find((a) => a.id === nv.id);
+  ok(nv2.end - nv2.start === 11 * 3600000, 'gece yarısını geçen bitiş ertesi gün');
+
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); if (errs.length) process.exitCode = 1;
   await b.close();
 })();

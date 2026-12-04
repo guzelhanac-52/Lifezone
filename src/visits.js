@@ -63,14 +63,18 @@ const thisYear = () => new Date().getFullYear();
 function whenOf(a) {
   if (a && a.approx) return { p: a.approx.p, y: a.approx.y || null, m: a.approx.m || 1, y2: a.approx.y2 || null, label: a.approx.label || '', day: dayKey(Date.now()), time: '12:00' };
   const t = a ? a.start : Date.now(), d = new Date(t);
-  return { p: 'day', y: d.getFullYear(), m: d.getMonth() + 1, y2: null, label: '', day: dayKey(t), time: a ? toLocalInput(t).slice(11) : '12:00' };
+  return { p: 'day', y: d.getFullYear(), m: d.getMonth() + 1, y2: null, label: '', day: dayKey(t), time: a ? toLocalInput(t).slice(11) : '12:00', endTime: a && a.end && a.end > a.start ? toLocalInput(a.end).slice(11) : '' };
 }
 /** Formdaki tarihten kaydın start/approx alanları; eksikse hata metni. */
 function whenToRec(w) {
   if (w.p === 'day') {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(w.day || '')) return { err: 'Tarih seç' };
     const t = new Date(w.day + 'T' + (/^\d\d:\d\d$/.test(w.time || '') ? w.time : '12:00') + ':00').getTime();
-    return Number.isFinite(t) ? { start: t, approx: null } : { err: 'Tarih seç' };
+    if (!Number.isFinite(t)) return { err: 'Tarih seç' };
+    // v0.51: Bitiş saati (isteğe bağlı); başlangıçtan önceyse ertesi gün sayılır.
+    let end = null;
+    if (/^\d\d:\d\d$/.test(w.endTime || '')) { end = new Date(w.day + 'T' + w.endTime + ':00').getTime(); if (end <= t) end += 86400000; }
+    return { start: t, end, approx: null };
   }
   const okY = (y) => typeof y === 'number' && y >= 1900 && y <= thisYear();
   if ((w.p === 'month' || w.p === 'year') && !okY(w.y)) return { err: 'Yılı yaz' };
@@ -83,7 +87,7 @@ function whenToRec(w) {
   return { start: approxStart(approx), approx };
 }
 
-function WhenInput({ w, onChange, kinds = APPROX_KINDS, unknownText, noteText }) {
+function WhenInput({ w, onChange, kinds = APPROX_KINDS, unknownText, noteText, withEnd }) {
   const up = (p) => onChange({ ...w, ...p });
   const yearIn = (k, id, ph) => html`<${NumInput} id=${id} value=${w[k]} placeholder=${ph || String(thisYear())} onChange=${(v) => up({ [k]: v === null ? null : Math.round(v) })} />`;
   return html`
@@ -91,7 +95,8 @@ function WhenInput({ w, onChange, kinds = APPROX_KINDS, unknownText, noteText })
     <div class="group" style=${{ marginTop: '8px' }}>
       ${w.p === 'day' && html`
         <div class="field"><label for="v-day">Tarih</label><div class="ctl"><input class="in" type="date" id="v-day" max=${dayKey(new Date())} value=${w.day} onChange=${(e) => up({ day: e.target.value })} /></div></div>
-        <div class="field"><label for="v-time">Saat</label><div class="ctl"><input class="in" type="time" id="v-time" value=${w.time} onChange=${(e) => up({ time: e.target.value })} /></div></div>`}
+        <div class="field"><label for="v-time">${withEnd ? 'Başlangıç' : 'Saat'}</label><div class="ctl"><input class="in" type="time" id="v-time" value=${w.time} onChange=${(e) => up({ time: e.target.value })} /></div></div>
+        ${withEnd && html`<div class="field"><label for="v-end">Bitiş</label><div class="ctl"><input class="in" type="time" id="v-end" value=${w.endTime || ''} onChange=${(e) => up({ endTime: e.target.value })} />${w.endTime && html`<button type="button" class="linkbtn" id="v-end-clear" onClick=${() => up({ endTime: '' })}>Sil</button>`}</div></div>`}`}
       ${w.p === 'month' && html`
         <div class="field"><label for="v-month">Ay</label><div class="ctl"><select class="in" id="v-month" value=${w.m} onChange=${(e) => up({ m: +e.target.value })}>${MONTHS.map((n, i) => html`<option value=${i + 1}>${n}</option>`)}</select></div></div>
         <div class="field"><label for="v-year">Yıl</label><div class="ctl">${yearIn('y', 'v-year')}</div></div>`}
@@ -113,8 +118,10 @@ function VisitEditor({ id, placeId, day, closeAll }) {
   const [w, setW] = useState(() => {
     if (existing) return whenOf(existing);
     const x = whenOf(null);
+    x.time = toLocalInput(Date.now()).slice(11); // v0.51: yeni ziyaret şimdiden başlar
     if (day) x.day = day;
-    try { const last = JSON.parse(localStorage.getItem('lifezone.visitWhen') || 'null'); if (last && last.p && !day) return { ...x, ...last }; } catch (e) { /* yok say */ }
+    // Belirsiz tarih türü (ay/yıl/dönem) hatırlanır; tam tarihte bugün/şimdi gelir.
+    try { const last = JSON.parse(localStorage.getItem('lifezone.visitWhen') || 'null'); if (last && last.p && last.p !== 'day' && !day) return { ...x, ...last }; } catch (e) { /* yok say */ }
     return x;
   });
   const [note, setNote] = useState(existing ? existing.note || '' : '');
@@ -155,7 +162,7 @@ function VisitEditor({ id, placeId, day, closeAll }) {
       ...(existing || {}),
       id: existing ? existing.id : undefined,
       typeId: existing ? existing.typeId : 'visit', title: existing ? existing.title || '' : '',
-      start: r.start, end: existing && !r.approx && existing.end && existing.end > r.start ? existing.end : null,
+      start: r.start, end: r.approx ? null : r.end || null,
       values: (() => { const v = { ...((existing && existing.values) || {}) }; if (rate > 0 && placeRatable(place)) v.placeRate = rate; else delete v.placeRate; return v; })(), note: (note || '').trim(), placeId: pid,
       cost: existing ? existing.cost || null : null, ticket: existing ? existing.ticket || null : null,
       approx: r.approx, createdAt: existing ? existing.createdAt || Date.now() : Date.now(),
@@ -165,7 +172,7 @@ function VisitEditor({ id, placeId, day, closeAll }) {
     Store.save('places', { ...place, lastUsed: Date.now() });
     try { const { p, y, m, y2, label, day: d, time } = w; localStorage.setItem('lifezone.visitWhen', JSON.stringify({ p, y, m, y2, label, day: d, time })); } catch (e) { /* yok say */ }
     if (again) {
-      setAdded((l) => [nid, ...l]); setPid(null); setNote(''); setRate(null);
+      setAdded((l) => [nid, ...l]); setPid(null); setNote(''); setRate(null); setW((x) => ({ ...x, endTime: '' }));
       toast('Eklendi: ' + place.name);
       return;
     }
@@ -174,9 +181,9 @@ function VisitEditor({ id, placeId, day, closeAll }) {
   }
   const del = () => askConfirm('Bu ziyaret silinsin mi?', 'Sil', () => { Nav.popAll(); Store.remove('activities', existing.id); toast('Silindi'); });
 
-  return html`<${Sheet} title=${existing ? 'Ziyareti düzenle' : 'Geçmiş ziyaret'} left=${html`<${Back} />`}
+  return html`<${Sheet} title=${existing ? 'Ziyareti düzenle' : 'Ziyaret'} left=${html`<${Back} />`}
       right=${html`<button class="linkbtn" id="v-save-top" onClick=${() => save(false)}>${existing ? 'Kaydet' : 'Bitti'}</button>`}>
-    ${!existing && html`<p class="note" style=${{ marginTop: 0 }}>Fotoğraflarına bakarak nerede, ne zaman bulunduğunu ekle. <b>Kaydet ve yenisi</b> tarihi tutar, sadece yeri değiştirirsin.</p>`}
+    ${!existing && html`<p class="note" style=${{ marginTop: 0 }}>Başka aktivitenin uymadığı, sadece bulunduğun yer. Geçmiş için fotoğraflarına bakarak da ekleyebilirsin; <b>Kaydet ve yenisi</b> tarihi tutar, sadece yeri değiştirirsin.</p>`}
     <div class="group">
       <button class="row tap" id="v-photo" disabled=${busy} onClick=${() => fileRef.current && fileRef.current.click()}>
         <span class="badge sm" style=${{ '--c': '#0284c7' }}>📷</span>
@@ -196,7 +203,7 @@ function VisitEditor({ id, placeId, day, closeAll }) {
     ${recent.length > 0 && html`<div class="chips vchips" style=${{ marginTop: '8px' }}>${recent.map((rid) => { const p = Store.get('places', rid); return html`<button type="button" class=${'chip' + (rid === pid ? ' on' : '')} onClick=${() => setPid(rid)}>${p.name}</button>`; })}</div>`}
 
     <div class="section-h">Ne zaman</div>
-    <${WhenInput} w=${w} onChange=${setW} />
+    <${WhenInput} w=${w} onChange=${setW} withEnd=${true} />
 
     ${placeRatable(place) && html`<div class="group" style=${{ marginTop: '12px' }}><${PlaceRateRow} value=${rate} onChange=${setRate} /></div><${PlaceRating} place=${place} exceptId=${existing && existing.id} />`}
     <div class="section-h">Not <span class="right muted">isteğe bağlı</span></div>
