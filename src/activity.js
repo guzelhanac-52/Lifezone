@@ -506,7 +506,7 @@ function FieldInput({ f, value, onChange, typeId, values }) {
   if (f.kind === 'multi') { // v0.49: çoklu seçim (dokun: seç / kaldır)
     const cur = Array.isArray(value) ? value : (value ? [value] : []);
     const tog = (o) => { const n = cur.includes(o) ? cur.filter((x) => x !== o) : (f.options || []).filter((x) => x === o || cur.includes(x)); onChange(n.length ? n : null); };
-    return html`<div class="field" style=${{ display: 'block' }}><span class="lbl">${f.name}</span><div class="chips" id=${id} style=${{ marginTop: '6px', flexWrap: 'wrap' }}>
+    return html`<div class="field" style=${{ display: 'block' }}><span class="lbl">${f.name}</span>${f.hint && html` <small class="muted">· ${f.hint}</small>`}<div class="chips" id=${id} style=${{ marginTop: '6px', flexWrap: 'wrap' }}>
       ${(f.options || []).map((o) => html`<button type="button" class=${'chip' + (cur.includes(o) ? ' on' : '')} onClick=${() => tog(o)}>${cur.includes(o) ? '✓ ' : ''}${o}</button>`)}</div></div>`;
   }
   if (f.suggest && (!f.kind || f.kind === 'text')) {

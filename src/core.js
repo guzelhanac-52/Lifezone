@@ -302,12 +302,15 @@ const BRANCHES = ['Acil Tıp', 'Göğüs Hastalıkları', 'Göz Hastalıkları',
 const DOC_TITLES = ['Dr.', 'Uzm. Dr.', 'Doç. Dr.', 'Prof. Dr.', 'Dt.'];
 /** 'Uzm. Dr. Ali KOÇ' → ['Uzm. Dr.', 'Ali KOÇ'] (en uzun eşleşen unvan). */
 const splitDocTitle = (v) => { const s = String(v || '').replace(/^\s+/, ''), t = [...DOC_TITLES].sort((a, b) => b.length - a.length).find((x) => s.toLocaleLowerCase('tr').startsWith(x.toLocaleLowerCase('tr') + ' ') || s.toLocaleLowerCase('tr') === x.toLocaleLowerCase('tr')); return t ? [t, s.slice(t.length).replace(/^\s+/, '')] : ['', s]; };
+// v0.49.2 (Ahmet): ziyaret türleri; eski Muayene/Kontrol/Sadece rapor yeni adlara taşınır (seed 68).
+const VISIT_KINDS = ['Muayene-Tedavi', 'Kontrol Muayenesi', 'Acil', 'Aşı', 'Rapor Talebi'];
+const VISIT_RN = { Muayene: 'Muayene-Tedavi', Kontrol: 'Kontrol Muayenesi', 'Sadece rapor': 'Rapor Talebi' };
 const HOSPITAL = { name: 'Hastane ziyareti', emoji: '🏥', color: '#e11d48', usesDuration: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30, 45, 60], usesCost: true, usesPlace: true, category: 'Sağlık',
   fields: [fld('diag', 'Hastalık / tanı', 'text', { suggest: DIAGS }), fld('inst', 'Kurum', 'text'),
     fld('instType', 'Kurum türü', 'choice', { options: INST_TYPES }),
     fld('branch', 'Branş', 'text', { suggest: BRANCHES }), fld('doctor', 'Doktor', 'text', { titles: DOC_TITLES }),
-    fld('visit', 'Ziyaret türü', 'choice', opts('Muayene', 'Kontrol', 'Acil', 'Sadece rapor', 'Diğer')),
-    fld('done', 'Neler yapıldı', 'multi', { options: HOSPITAL_DONE }),
+    fld('visit', 'Ziyaret türü', 'choice', { options: VISIT_KINDS }),
+    fld('done', 'Neler yapıldı', 'multi', { options: HOSPITAL_DONE, hint: 'Birden fazla seçebilirsin' }),
     fld('labs', 'Tahlil sonuçları', 'labs', { showIf: ['done', 'Tahlil'], keepOld: true }),
     fld('imaging', 'Görüntüleme', 'text', { suggest: ['Röntgen', 'MR', 'Tomografi (BT)', 'Ultrason', 'EKG', 'Ekokardiyografi', 'Mamografi'], showIf: ['done', 'Görüntüleme'], keepOld: true }),
     fld('treat', 'Tedavi / işlem', 'text', { suggest: ['Serum', 'İğne', 'Pansuman', 'Dikiş', 'Alçı', 'Ameliyat', 'Fizik tedavi'], showIf: ['done', 'Tedavi / işlem'], keepOld: true }),
@@ -431,8 +434,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.49.1';
-const SEED_VERSION = 67;
+const APP_VERSION = 'v0.49.2';
+const SEED_VERSION = 68;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1120,6 +1123,11 @@ const Store = {
       const hp = this.get('types', 'hospital');
       if (hp) this.save('types', { ...hp, fields: (hp.fields || []).map((f) => HOSPITAL.fields.find((x) => x.id === f.id && ['diag', 'instType', 'branch', 'doctor'].includes(x.id)) || f) });
       for (const a of this.list('activities')) if (a.typeId === 'hospital' && a.values && INST_TYPE_RN[a.values.instType]) this.save('activities', { ...a, values: { ...a.values, instType: INST_TYPE_RN[a.values.instType] } });
+    }
+    if (v < 68 && v > 0) {
+      const hp = this.get('types', 'hospital');
+      if (hp) this.save('types', { ...hp, fields: (hp.fields || []).map((f) => HOSPITAL.fields.find((x) => x.id === f.id && ['visit', 'done'].includes(x.id)) || f) });
+      for (const a of this.list('activities')) if (a.typeId === 'hospital' && a.values && VISIT_RN[a.values.visit]) this.save('activities', { ...a, values: { ...a.values, visit: VISIT_RN[a.values.visit] } });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
