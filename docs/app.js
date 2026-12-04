@@ -88,7 +88,7 @@ const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toStri
 
 // ---------- Alan tipleri ----------
 const KINDS = {
-  text: 'Metin', number: 'Sayı', duration: 'Süre', money: 'Para', rating: 'Puan', choice: 'Seçim listesi', place: 'Konum', item: 'Arşivden seçim', date: 'Tarih', names: 'Birden fazla isim', multi: 'Çoklu seçim', labs: 'Tahlil sonuçları',
+  text: 'Metin', number: 'Sayı', duration: 'Süre', money: 'Para', rating: 'Puan', choice: 'Seçim listesi', place: 'Konum', item: 'Arşivden seçim', date: 'Tarih', names: 'Birden fazla isim', multi: 'Çoklu seçim', labs: 'Tahlil sonuçları', imaging: 'Görüntüleme listesi',
 };
 function fieldDisplay(f, v) {
   if (v === undefined || v === null || v === '') return null;
@@ -101,6 +101,7 @@ function fieldDisplay(f, v) {
     case 'place': { const p = Store.get('places', v); return p ? p.name : null; }
     case 'item': { const it = Store.get('items', v); return it ? it.title || 'Adsız' : null; }
     case 'names': case 'multi': return Array.isArray(v) ? (v.length ? v.join(', ') : null) : String(v);
+    case 'imaging': { const r = (Array.isArray(v) ? v : []).filter((x) => x && (x.k || x.area)); return r.length ? r.map((x) => [x.k, x.area && '(' + x.area + ')', x.res, x.date && F.shortDate(x.date)].filter(Boolean).join(' ')).join(' · ') : null; }
     case 'labs': { const r = (Array.isArray(v) ? v : []).filter((x) => x && x.n); return r.length ? r.map((x) => x.n + (x.v != null ? ' ' + F.num(x.v) + (x.u ? ' ' + x.u : '') + (x.hi != null && x.v > x.hi ? ' ↑' : x.lo != null && x.v < x.lo ? ' ↓' : '') : ' (sonuç bekleniyor)')).join(' · ') : null; }
     default: return String(v);
   }
@@ -330,6 +331,9 @@ const splitDocTitle = (v) => { const s = String(v || '').replace(/^\s+/, ''), t 
 // v0.49.2 (Ahmet): ziyaret türleri; eski Muayene/Kontrol/Sadece rapor yeni adlara taşınır (seed 68).
 const VISIT_KINDS = ['Muayene-Tedavi', 'Kontrol Muayenesi', 'Acil', 'Aşı', 'Rapor Talebi'];
 const VISIT_RN = { Muayene: 'Muayene-Tedavi', Kontrol: 'Kontrol Muayenesi', 'Sadece rapor': 'Rapor Talebi' };
+// v0.49.5 (Ahmet): görüntüleme ayrı pencerede, birden fazla çekim: tür, bölge, çekim tarihi, sonuç (Normal / Anormal), not.
+const IMG_KINDS = ['Röntgen', 'MR', 'Tomografi (BT)', 'Ultrason', 'Doppler', 'EKG', 'Ekokardiyografi', 'Mamografi', 'Kemik yoğunluğu', 'Endoskopi', 'Kolonoskopi'];
+const IMG_AREAS = ['Akciğer', 'Beyin', 'Boyun', 'Bel', 'Sırt', 'Diz', 'Omuz', 'Ayak bileği', 'El bileği', 'Karın', 'Batın', 'Kalp', 'Tiroit', 'Sinüs', 'Diş (panoramik)'];
 const HOSPITAL = { name: 'Hastane ziyareti', emoji: '🏥', color: '#e11d48', usesDuration: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30, 45, 60], usesCost: true, usesPlace: true, category: 'Sağlık',
   fields: [fld('diag', 'Hastalık / tanı', 'text', { suggest: DIAGS }), fld('inst', 'Kurum', 'text'),
     fld('instType', 'Kurum türü', 'choice', { options: INST_TYPES }),
@@ -338,7 +342,8 @@ const HOSPITAL = { name: 'Hastane ziyareti', emoji: '🏥', color: '#e11d48', us
     fld('done', 'Neler yapıldı', 'multi', { options: HOSPITAL_DONE, hint: 'Birden fazla seçebilirsin' }),
     fld('labDate', 'Tahlil tarihi', 'date', { showIf: ['done', 'Tahlil'], sub: 'labs' }), fld('labResDate', 'Sonuç tarihi', 'date', { showIf: ['done', 'Tahlil'], sub: 'labs' }),
     fld('labs', 'Tahlil sonuçları', 'labs', { showIf: ['done', 'Tahlil'], keepOld: true }),
-    fld('imaging', 'Görüntüleme', 'text', { suggest: ['Röntgen', 'MR', 'Tomografi (BT)', 'Ultrason', 'EKG', 'Ekokardiyografi', 'Mamografi'], showIf: ['done', 'Görüntüleme'], keepOld: true }),
+    fld('imgs', 'Görüntüleme', 'imaging', { showIf: ['done', 'Görüntüleme'], keepOld: true }),
+    fld('imaging', 'Görüntüleme (eski)', 'text', { oldOnly: true }),
     fld('treat', 'Tedavi / işlem', 'text', { suggest: ['Serum', 'İğne', 'Pansuman', 'Dikiş', 'Alçı', 'Ameliyat', 'Fizik tedavi'], showIf: ['done', 'Tedavi / işlem'], keepOld: true }),
     fld('meds', 'Reçete / ilaçlar', 'text', { showIf: ['done', 'Reçete'], keepOld: true }),
     fld('vaccine', 'Aşı', 'text', { suggest: ['Grip', 'Tetanoz', 'Hepatit A', 'Hepatit B', 'Zatürre (pnömokok)', 'COVID-19', 'HPV', 'Kuduz'], showIf: ['done', 'Aşı'], keepOld: true }),
@@ -460,8 +465,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.49.4';
-const SEED_VERSION = 69;
+const APP_VERSION = 'v0.49.5';
+const SEED_VERSION = 70;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1159,6 +1164,12 @@ const Store = {
       // v0.49.3 (Ahmet): tahlilde Tahlil tarihi ve Sonuç tarihi.
       const hp = this.get('types', 'hospital');
       if (hp && !(hp.fields || []).some((f) => f.id === 'labDate')) { const fl = [...(hp.fields || [])], i = fl.findIndex((f) => f.id === 'labs'); fl.splice(i >= 0 ? i : fl.length, 0, ...HOSPITAL.fields.filter((f) => ['labDate', 'labResDate'].includes(f.id))); this.save('types', { ...hp, fields: fl }); }
+    }
+    if (v < 70 && v > 0) {
+      // v0.49.5 (Ahmet): görüntüleme listesi (imgs); eski metin Görüntüleme → listede bir çekim (tür).
+      const hp = this.get('types', 'hospital');
+      if (hp && !(hp.fields || []).some((f) => f.id === 'imgs')) { const fl = (hp.fields || []).filter((f) => f.id !== 'imaging'), i = fl.findIndex((f) => f.id === 'labs'); fl.splice(i >= 0 ? i + 1 : fl.length, 0, ...HOSPITAL.fields.filter((f) => ['imgs', 'imaging'].includes(f.id))); this.save('types', { ...hp, fields: fl }); }
+      for (const a of this.list('activities')) if (a.typeId === 'hospital' && a.values && a.values.imaging && String(a.values.imaging).trim() && !a.values.imgs) { const { imaging, ...rest } = a.values; const done = Array.isArray(rest.done) ? rest.done : []; this.save('activities', { ...a, values: { ...rest, done: HOSPITAL_DONE.filter((d) => d === 'Görüntüleme' || done.includes(d)), imgs: [{ k: String(imaging).trim() }] } }); }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -2420,6 +2431,28 @@ function LabsSheet({ f, subs, values, onDone }) {
     <button class="btn primary" style=${{ width: '100%', marginTop: '16px' }} onClick=${done}>Tamam</button>
   <//>`;
 }
+/** v0.49.5: görüntüleme penceresi: her çekim tür (dokun), bölge (hazır + önceden yazılanlar), çekim tarihi, sonuç, not. */
+function ImagingSheet({ f, value, onDone }) {
+  const [rows, setRows] = useState(() => (Array.isArray(value) && value.length ? value : [{}]));
+  const upd = (i, patch) => setRows((o) => o.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+  const areas = [...IMG_AREAS]; for (const a of Store.list('activities')) for (const r of ((a.values || {}).imgs || [])) if (r && r.area && !areas.some((x) => suggestNorm(x) === suggestNorm(r.area))) areas.push(r.area);
+  const done = () => { const n = rows.filter((r) => r && (r.k || r.area || r.note)); onDone(n.length ? n : null); Nav.pop(); };
+  return html`<${Sheet} title="🩻 Görüntüleme" left=${html`<button class="linkbtn" onClick=${() => Nav.pop()}>Vazgeç</button>`} right=${html`<button class="linkbtn" id="img-done" onClick=${done}><b>Tamam</b></button>`}>
+    <datalist id="img-areas">${areas.map((a) => html`<option value=${a} />`)}</datalist>
+    ${rows.map((r, i) => html`<div class="group" style=${{ marginTop: i ? '12px' : 0 }} id=${'img-row-' + i}>
+      <div class="lab-card" style=${{ borderTop: 0 }}>
+        <div class="lab-h"><b>${(i + 1) + '. çekim'}</b>${rows.length > 1 && html`<button type="button" class="linkbtn" onClick=${() => setRows((o) => o.filter((_, k) => k !== i))}>Sil</button>`}</div>
+        <div class="chips" id=${'img-k-' + i} style=${{ flexWrap: 'wrap', marginTop: '4px' }}>${[...IMG_KINDS, ...(r.k && !IMG_KINDS.includes(r.k) ? [r.k] : [])].map((k) => html`<button type="button" class=${'chip' + (r.k === k ? ' on' : '')} onClick=${() => upd(i, { k: r.k === k ? null : k })}>${k}</button>`)}</div>
+        <div class="lab-line"><label for=${'img-area-' + i}>Bölge</label><input class="in" id=${'img-area-' + i} list="img-areas" value=${r.area || ''} placeholder="ör. Bel, Diz" autocomplete="off" onInput=${(e) => upd(i, { area: e.target.value })} /></div>
+        <div class="lab-line"><label for=${'img-date-' + i}>Tarih</label><input class="in" type="date" id=${'img-date-' + i} value=${r.date ? dayKey(r.date) : ''} onChange=${(e) => upd(i, { date: e.target.value ? new Date(e.target.value + 'T12:00:00').getTime() : null })} /></div>
+        <div class="lab-line"><label>Sonuç</label><div class="chips" id=${'img-res-' + i}>${['Normal', 'Anormal'].map((x) => html`<button type="button" class=${'chip' + (r.res === x ? ' on' : '')} onClick=${() => upd(i, { res: r.res === x ? null : x })}>${x}</button>`)}</div></div>
+        <div class="lab-line"><label for=${'img-note-' + i}>Not</label><input class="in" id=${'img-note-' + i} value=${r.note || ''} placeholder="Rapordaki kısa bilgi" onInput=${(e) => upd(i, { note: e.target.value })} /></div>
+      </div></div>`)}
+    <button class="btn" id="img-add" style=${{ width: '100%', marginTop: '12px' }} onClick=${() => setRows((o) => [...o, {}])}>+ Çekim ekle</button>
+    <p class="note">Tarih boşsa ziyaret günü sayılır.</p>
+    <button class="btn primary" style=${{ width: '100%', marginTop: '8px' }} onClick=${done}>Tamam</button>
+  <//>`;
+}
 function LabsInput({ f, value, onChange }) {
   const rows = Array.isArray(value) ? value : [];
   const [q, setQ] = useState(''), [open, setOpen] = useState(false);
@@ -2477,6 +2510,13 @@ function FieldInput({ f, value, onChange, typeId, values, setVal, type }) {
     return html`<div class="field"><label for=${id}>${f.name}</label><div class="ctl" style=${{ display: 'flex', gap: '6px' }}>
       <select class="in" id=${id + '-title'} value=${t} style=${{ flex: '0 0 auto', width: 'auto' }} onChange=${(e) => put(e.target.value, n)}><option value="">Unvan</option>${f.titles.map((o) => html`<option value=${o}>${o}</option>`)}</select>
       <input class="in" id=${id} value=${n} placeholder="Ad Soyad" autocomplete="off" onInput=${(e) => put(t, e.target.value)} /></div></div>`;
+  }
+  if (f.kind === 'imaging') { // v0.49.5: görüntüleme ayrı pencerede; formda özet
+    const rows = (Array.isArray(value) ? value : []).filter((r) => r && (r.k || r.area)), bad = rows.filter((r) => r.res === 'Anormal').length;
+    const sum = rows.length ? rows.map((r) => [r.k, r.area && '(' + r.area + ')'].filter(Boolean).join(' ')).join(', ') + (bad ? ' · ' + bad + ' anormal' : '') : 'Çekim ekle';
+    return html`<button class="row tap" id=${id} onClick=${() => Nav.push(ImagingSheet, { f, value, onDone: onChange })}>
+      <span class="badge sm" style=${{ '--c': '#7c3aed' }}>🩻</span><div class="main"><div class="title">${f.name}</div><div class=${'sub' + (bad ? ' lab-out' : '')}>${sum}</div></div>
+      <span class="chev"><${Icon} name="right" size=${18} /></span></button>`;
   }
   if (f.kind === 'labs') { // v0.49.3 (Ahmet): tahlil ayrı pencerede; formda tek satır özet
     const rows = (Array.isArray(value) ? value : []).filter((r) => r && r.n), out = rows.filter((r) => labFlag(r)).length, wait = rows.filter((r) => r.v == null).length;
@@ -3606,7 +3646,7 @@ function StatsScreen({ section = 'acts', asTab = false }) {
   // Bölümler veri olmasa da hep görünür (Ahmet, v0.34): Genel, Aktiviteler, Sağlık.
   const groups = [['', [['acts', '📊 Genel'], ['money', '💰 Para'], ['items', '🗄️ Arşiv'], ['wardrobe', '👕 Gardırop']]],
     ['Aktiviteler', [['sleep', '😴 Uyku'], ['brush', '🪥 Diş fırçalama'], ['shower', '🚿 Duş'], ['haircut', '💈 Tıraş'], ['book', '📚 Kitap'], ['series', '📺 Dizi'], ['football', '⚽ Futbol'], ['basketball', '🏀 Basketbol'], ['travel', '✈️ Seyahat']]],
-    ['Sağlık', [['health', '⚖️ Boy-kilo'], ['labs', '🧪 Tahliller'], ['intimacy', '❤️ Cinsel aktivite']]]];
+    ['Sağlık', [['health', '⚖️ Boy-kilo'], ['labs', '🧪 Tahliller'], ['imaging', '🩻 Görüntüleme'], ['intimacy', '❤️ Cinsel aktivite']]]];
   const secs = groups.flatMap((g) => g[1]);
   const cur = secs.some((x) => x[0] === sec) ? sec : 'acts';
   const Body = { acts: ActStats, money: MoneyStats, items: ItemStats }[cur];
@@ -3624,7 +3664,7 @@ function StatsScreen({ section = 'acts', asTab = false }) {
       <span class="badge sm" style=${{ '--c': '#ca8a04' }}>📍</span><div class="main"><div class="title">Bilgisi girilmemiş ${pend} mekân</div><div class="sub">Türünü ve haritadaki yerini gir</div></div>
       <span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`}
     ${groups.map(([g, list]) => html`<div class="secgroup">${g && html`<div class="seclbl">${g}</div>`}<div class="chips sections">${list.map(([k, l]) => html`<button class=${'chip' + (cur === k ? ' on' : '')} onClick=${() => setSec(k)}>${l}</button>`)}</div></div>`)}
-    ${cur === 'sleep' ? html`<${SleepStats} />` : cur === 'brush' ? html`<${BrushStats} />` : cur === 'shower' ? html`<${ShowerStats} />` : cur === 'intimacy' ? html`<${IntimacyStats} />` : cur === 'haircut' ? html`<${HaircutStats} />` : cur === 'football' ? html`<${FootballStats} />` : cur === 'basketball' ? html`<${BasketballStats} />` : cur === 'travel' ? html`<${TravelStats} />` : cur === 'book' ? html`<${BookStats} />` : cur === 'series' ? html`<${SeriesStats} />` : cur === 'health' ? html`<${HealthStats} />` : cur === 'labs' ? html`<${LabStats} />` : cur === 'wardrobe' ? html`<${Wardrobe} />`
+    ${cur === 'sleep' ? html`<${SleepStats} />` : cur === 'brush' ? html`<${BrushStats} />` : cur === 'shower' ? html`<${ShowerStats} />` : cur === 'intimacy' ? html`<${IntimacyStats} />` : cur === 'haircut' ? html`<${HaircutStats} />` : cur === 'football' ? html`<${FootballStats} />` : cur === 'basketball' ? html`<${BasketballStats} />` : cur === 'travel' ? html`<${TravelStats} />` : cur === 'book' ? html`<${BookStats} />` : cur === 'series' ? html`<${SeriesStats} />` : cur === 'health' ? html`<${HealthStats} />` : cur === 'labs' ? html`<${LabStats} />` : cur === 'imaging' ? html`<${ImagingStats} />` : cur === 'wardrobe' ? html`<${Wardrobe} />`
       : cur === 'items' ? html`<${ItemsList} /><div class="section-h" style=${{ marginTop: '22px' }}>Dönem istatistikleri</div>${periodBar}<${ItemStats} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`
       : html`${periodBar}<${Body} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`}`;
   const addBtn = html`<button class="linkbtn" onClick=${() => Nav.push(ItemTypePick)}>Arşive ekle</button>`;
@@ -4556,6 +4596,27 @@ function LabStats() {
       : html`<div class="group"><div class="row muted">${cur} için henüz sonuç girilmedi.</div></div>`}
     <div class="section-h"><span>Tahliller</span><span class="right muted">${tests.length}</span></div>
     <div class="group">${[...tests].reverse().map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>
+  `;
+}
+
+// ---------- Görüntüleme (v0.49.5) ----------
+function ImagingStats() {
+  useStore();
+  const [kind, setKind] = useState(null);
+  const all = [];
+  for (const a of Store.list('activities')) if (a.values && Array.isArray(a.values.imgs) && !a.approx && a.start <= Date.now()) for (const r of a.values.imgs) if (r && (r.k || r.area)) all.push({ ...r, t: r.date || a.start, a });
+  all.sort((x, y) => y.t - x.t);
+  if (!all.length) return html`<${Empty} title="Henüz görüntüleme yok">+ › Hastane ziyareti › Neler yapıldı: Görüntüleme.<//>`;
+  const kinds = {}; for (const r of all) kinds[r.k || 'Diğer'] = (kinds[r.k || 'Diğer'] || 0) + 1;
+  const list = kind ? all.filter((r) => (r.k || 'Diğer') === kind) : all;
+  return html`
+    <div class="tiles" style=${{ marginTop: '12px' }}><${Tile} k="Çekim" v=${all.length} /><${Tile} k="Anormal" v=${all.filter((r) => r.res === 'Anormal').length} /><${Tile} k="Son çekim" v=${F.shortDate(all[0].t)} /></div>
+    <div class="section-h">Türler</div>
+    <div class="chips" id="img-kinds" style=${{ flexWrap: 'wrap' }}><button class=${'chip' + (!kind ? ' on' : '')} onClick=${() => setKind(null)}>Hepsi</button>${Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => html`<button class=${'chip' + (kind === k ? ' on' : '')} onClick=${() => setKind(k)}>${k} · ${n}</button>`)}</div>
+    <div class="section-h"><span>Çekimler</span><span class="right muted">${list.length}</span></div>
+    <div class="group" id="img-list">${list.map((r) => html`<button class="row tap" onClick=${() => Nav.push(ActivityDetail, { id: r.a.id })}>
+      <span class="badge sm" style=${{ '--c': '#7c3aed' }}>🩻</span><div class="main"><div class="title">${[r.k, r.area && '(' + r.area + ')'].filter(Boolean).join(' ')}${r.res && html` · <span class=${r.res === 'Anormal' ? 'lab-out' : 'muted'}>${r.res}</span>`}</div>
+      <div class="sub">${[F.shortDate(r.t), r.a.values.inst, r.a.values.branch, r.note].filter(Boolean).join(' · ')}</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`)}</div>
   `;
 }
 

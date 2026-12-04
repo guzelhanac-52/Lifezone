@@ -42,6 +42,11 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await addVisit(day(95), [['LDL kolesterol', 160], ['B12 vitamini', 180], ['Hemoglobin', null]]);
   await addVisit(null, [['LDL kolesterol', 130], ['B12 vitamini', 320]], async () => {
     await page.click('#f-done >> text=Aşı'); await page.fill('#f-vaccine', 'Grip'); await page.fill('#f-vaxDose', '1');
+    await page.click('#f-done >> text=Görüntüleme'); await page.click('#f-imgs'); await page.waitForTimeout(250);
+    await page.click('#img-k-0 >> text=MR'); await page.fill('#img-area-0', 'Bel'); await page.click('#img-res-0 >> text=Normal');
+    await page.click('#img-add'); await page.click('#img-k-1 >> text=Röntgen'); await page.fill('#img-area-1', 'Akciğer'); await page.click('#img-res-1 >> text=Anormal'); await page.fill('#img-note-1', 'Hafif iz');
+    await page.screenshot({ path: S + 'hp-imgsheet.png', fullPage: true });
+    await page.click('#img-done'); await page.waitForTimeout(250); console.log('img summary:', (await page.innerText('#f-imgs')).replace(/\s+/g, ' '));
   });
   const all = (await db()).activities.filter((q) => q.typeId === 'hospital').sort((a, b) => a.start - b.start);
   for (const x of all) console.log('saved:', JSON.stringify({ v: x.values, cost: x.cost && x.cost.category }));
@@ -53,12 +58,14 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.click('#lab-names >> text=B12 vitamini'); await page.waitForTimeout(200);
   console.log('hist table:', (await page.locator('#lab-hist').innerText()).replace(/\s+/g, ' '));
   await page.screenshot({ path: S + 'hp-labs.png', fullPage: true });
+  await page.click('.chip:has-text("Görüntüleme")'); await page.waitForTimeout(300);
+  console.log('img archive:', (await page.innerText('#img-list')).replace(/\s+/g, ' ')); await page.screenshot({ path: S + 'hp-imgarch.png', fullPage: true });
   // eski kayıt göçü: seed 65, Randevu türü Tahlil, reçete yazılı
   const d = await db(); const old = JSON.parse(JSON.stringify(d)); old.meta = (old.meta || []).map((m) => (m.id === 'seed' ? { ...m, v: 65 } : m));
   old.types = old.types.map((t) => (t.id === 'hospital' ? { ...t, fields: t.fields.map((f) => (['diag', 'branch', 'doctor'].includes(f.id) ? { id: f.id, name: f.name, kind: 'text' } : f)) } : t));
-  old.types = old.types.map((t) => (t.id === 'hospital' ? { ...t, name: 'Hastane randevusu', fields: t.fields.filter((f) => !['done', 'labs', 'imaging', 'treat', 'vaccine', 'vaxDose', 'report', 'reportDays'].includes(f.id)) } : t));
+  old.types = old.types.map((t) => (t.id === 'hospital' ? { ...t, name: 'Hastane randevusu', fields: t.fields.filter((f) => !['done', 'labs', 'imgs', 'labDate', 'labResDate', 'treat', 'vaccine', 'vaxDose', 'report', 'reportDays'].includes(f.id)) } : t));
   old.activities.push({ ...all[0], id: 'oldk', values: { visit: 'Kontrol' } });
-  old.activities.push({ ...all[0], id: 'oldh', values: { diag: 'Kolesterol', visit: 'Tahlil', meds: 'X ilacı', instType: 'Aile sağlığı merkezi', doctor: 'Prof. Dr. Ayşe Yılmaz' } });
+  old.activities.push({ ...all[0], id: 'oldh', values: { imaging: 'Ultrason', diag: 'Kolesterol', visit: 'Tahlil', meds: 'X ilacı', instType: 'Aile sağlığı merkezi', doctor: 'Prof. Dr. Ayşe Yılmaz' } });
   await page.evaluate((o) => { localStorage.setItem('lifezone.local.v1', o); }, JSON.stringify(old)); await page.reload(); await page.waitForTimeout(900);
   const d2 = await db();
   console.log('migr:', d2.types.find((t) => t.id === 'hospital').name, '| doctor titles', !!d2.types.find((t) => t.id === 'hospital').fields.find((f) => f.id === 'doctor').titles, '| fields', d2.types.find((t) => t.id === 'hospital').fields.map((f) => f.id).join(','), '| old values', JSON.stringify(d2.activities.find((a) => a.id === 'oldh').values), '| kontrol →', d2.activities.find((a) => a.id === 'oldk').values.visit);

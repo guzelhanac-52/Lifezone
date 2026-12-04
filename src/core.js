@@ -88,7 +88,7 @@ const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toStri
 
 // ---------- Alan tipleri ----------
 const KINDS = {
-  text: 'Metin', number: 'Sayı', duration: 'Süre', money: 'Para', rating: 'Puan', choice: 'Seçim listesi', place: 'Konum', item: 'Arşivden seçim', date: 'Tarih', names: 'Birden fazla isim', multi: 'Çoklu seçim', labs: 'Tahlil sonuçları',
+  text: 'Metin', number: 'Sayı', duration: 'Süre', money: 'Para', rating: 'Puan', choice: 'Seçim listesi', place: 'Konum', item: 'Arşivden seçim', date: 'Tarih', names: 'Birden fazla isim', multi: 'Çoklu seçim', labs: 'Tahlil sonuçları', imaging: 'Görüntüleme listesi',
 };
 function fieldDisplay(f, v) {
   if (v === undefined || v === null || v === '') return null;
@@ -101,6 +101,7 @@ function fieldDisplay(f, v) {
     case 'place': { const p = Store.get('places', v); return p ? p.name : null; }
     case 'item': { const it = Store.get('items', v); return it ? it.title || 'Adsız' : null; }
     case 'names': case 'multi': return Array.isArray(v) ? (v.length ? v.join(', ') : null) : String(v);
+    case 'imaging': { const r = (Array.isArray(v) ? v : []).filter((x) => x && (x.k || x.area)); return r.length ? r.map((x) => [x.k, x.area && '(' + x.area + ')', x.res, x.date && F.shortDate(x.date)].filter(Boolean).join(' ')).join(' · ') : null; }
     case 'labs': { const r = (Array.isArray(v) ? v : []).filter((x) => x && x.n); return r.length ? r.map((x) => x.n + (x.v != null ? ' ' + F.num(x.v) + (x.u ? ' ' + x.u : '') + (x.hi != null && x.v > x.hi ? ' ↑' : x.lo != null && x.v < x.lo ? ' ↓' : '') : ' (sonuç bekleniyor)')).join(' · ') : null; }
     default: return String(v);
   }
@@ -330,6 +331,9 @@ const splitDocTitle = (v) => { const s = String(v || '').replace(/^\s+/, ''), t 
 // v0.49.2 (Ahmet): ziyaret türleri; eski Muayene/Kontrol/Sadece rapor yeni adlara taşınır (seed 68).
 const VISIT_KINDS = ['Muayene-Tedavi', 'Kontrol Muayenesi', 'Acil', 'Aşı', 'Rapor Talebi'];
 const VISIT_RN = { Muayene: 'Muayene-Tedavi', Kontrol: 'Kontrol Muayenesi', 'Sadece rapor': 'Rapor Talebi' };
+// v0.49.5 (Ahmet): görüntüleme ayrı pencerede, birden fazla çekim: tür, bölge, çekim tarihi, sonuç (Normal / Anormal), not.
+const IMG_KINDS = ['Röntgen', 'MR', 'Tomografi (BT)', 'Ultrason', 'Doppler', 'EKG', 'Ekokardiyografi', 'Mamografi', 'Kemik yoğunluğu', 'Endoskopi', 'Kolonoskopi'];
+const IMG_AREAS = ['Akciğer', 'Beyin', 'Boyun', 'Bel', 'Sırt', 'Diz', 'Omuz', 'Ayak bileği', 'El bileği', 'Karın', 'Batın', 'Kalp', 'Tiroit', 'Sinüs', 'Diş (panoramik)'];
 const HOSPITAL = { name: 'Hastane ziyareti', emoji: '🏥', color: '#e11d48', usesDuration: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30, 45, 60], usesCost: true, usesPlace: true, category: 'Sağlık',
   fields: [fld('diag', 'Hastalık / tanı', 'text', { suggest: DIAGS }), fld('inst', 'Kurum', 'text'),
     fld('instType', 'Kurum türü', 'choice', { options: INST_TYPES }),
@@ -338,7 +342,8 @@ const HOSPITAL = { name: 'Hastane ziyareti', emoji: '🏥', color: '#e11d48', us
     fld('done', 'Neler yapıldı', 'multi', { options: HOSPITAL_DONE, hint: 'Birden fazla seçebilirsin' }),
     fld('labDate', 'Tahlil tarihi', 'date', { showIf: ['done', 'Tahlil'], sub: 'labs' }), fld('labResDate', 'Sonuç tarihi', 'date', { showIf: ['done', 'Tahlil'], sub: 'labs' }),
     fld('labs', 'Tahlil sonuçları', 'labs', { showIf: ['done', 'Tahlil'], keepOld: true }),
-    fld('imaging', 'Görüntüleme', 'text', { suggest: ['Röntgen', 'MR', 'Tomografi (BT)', 'Ultrason', 'EKG', 'Ekokardiyografi', 'Mamografi'], showIf: ['done', 'Görüntüleme'], keepOld: true }),
+    fld('imgs', 'Görüntüleme', 'imaging', { showIf: ['done', 'Görüntüleme'], keepOld: true }),
+    fld('imaging', 'Görüntüleme (eski)', 'text', { oldOnly: true }),
     fld('treat', 'Tedavi / işlem', 'text', { suggest: ['Serum', 'İğne', 'Pansuman', 'Dikiş', 'Alçı', 'Ameliyat', 'Fizik tedavi'], showIf: ['done', 'Tedavi / işlem'], keepOld: true }),
     fld('meds', 'Reçete / ilaçlar', 'text', { showIf: ['done', 'Reçete'], keepOld: true }),
     fld('vaccine', 'Aşı', 'text', { suggest: ['Grip', 'Tetanoz', 'Hepatit A', 'Hepatit B', 'Zatürre (pnömokok)', 'COVID-19', 'HPV', 'Kuduz'], showIf: ['done', 'Aşı'], keepOld: true }),
@@ -460,8 +465,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.49.4';
-const SEED_VERSION = 69;
+const APP_VERSION = 'v0.49.5';
+const SEED_VERSION = 70;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1159,6 +1164,12 @@ const Store = {
       // v0.49.3 (Ahmet): tahlilde Tahlil tarihi ve Sonuç tarihi.
       const hp = this.get('types', 'hospital');
       if (hp && !(hp.fields || []).some((f) => f.id === 'labDate')) { const fl = [...(hp.fields || [])], i = fl.findIndex((f) => f.id === 'labs'); fl.splice(i >= 0 ? i : fl.length, 0, ...HOSPITAL.fields.filter((f) => ['labDate', 'labResDate'].includes(f.id))); this.save('types', { ...hp, fields: fl }); }
+    }
+    if (v < 70 && v > 0) {
+      // v0.49.5 (Ahmet): görüntüleme listesi (imgs); eski metin Görüntüleme → listede bir çekim (tür).
+      const hp = this.get('types', 'hospital');
+      if (hp && !(hp.fields || []).some((f) => f.id === 'imgs')) { const fl = (hp.fields || []).filter((f) => f.id !== 'imaging'), i = fl.findIndex((f) => f.id === 'labs'); fl.splice(i >= 0 ? i + 1 : fl.length, 0, ...HOSPITAL.fields.filter((f) => ['imgs', 'imaging'].includes(f.id))); this.save('types', { ...hp, fields: fl }); }
+      for (const a of this.list('activities')) if (a.typeId === 'hospital' && a.values && a.values.imaging && String(a.values.imaging).trim() && !a.values.imgs) { const { imaging, ...rest } = a.values; const done = Array.isArray(rest.done) ? rest.done : []; this.save('activities', { ...a, values: { ...rest, done: HOSPITAL_DONE.filter((d) => d === 'Görüntüleme' || done.includes(d)), imgs: [{ k: String(imaging).trim() }] } }); }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
