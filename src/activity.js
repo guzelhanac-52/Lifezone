@@ -464,24 +464,25 @@ function LabsSheet({ f, subs, values, onDone }) {
     <button class="btn primary" style=${{ width: '100%', marginTop: '16px' }} onClick=${done}>Tamam</button>
   <//>`;
 }
-/** v0.49.5: görüntüleme penceresi: her çekim tür (dokun), bölge (hazır + önceden yazılanlar), çekim tarihi, sonuç, not. */
+/** v0.49.5: liste penceresi (görüntüleme, v0.49.6 tedavi/işlem): her satır tür (dokun), bölge (hazır + önceden yazılanlar), tarih, [sonuç], not. Ayarlar LIST_CFG[f.id]. */
 function ImagingSheet({ f, value, onDone }) {
+  const c = LIST_CFG[f.id], P = c.pre;
   const [rows, setRows] = useState(() => (Array.isArray(value) && value.length ? value : [{}]));
   const upd = (i, patch) => setRows((o) => o.map((r, k) => (k === i ? { ...r, ...patch } : r)));
-  const areas = [...IMG_AREAS]; for (const a of Store.list('activities')) for (const r of ((a.values || {}).imgs || [])) if (r && r.area && !areas.some((x) => suggestNorm(x) === suggestNorm(r.area))) areas.push(r.area);
+  const areas = [...c.areas]; for (const a of Store.list('activities')) for (const r of ((a.values || {})[f.id] || [])) if (r && r.area && !areas.some((x) => suggestNorm(x) === suggestNorm(r.area))) areas.push(r.area);
   const done = () => { const n = rows.filter((r) => r && (r.k || r.area || r.note)); onDone(n.length ? n : null); Nav.pop(); };
-  return html`<${Sheet} title="🩻 Görüntüleme" left=${html`<button class="linkbtn" onClick=${() => Nav.pop()}>Vazgeç</button>`} right=${html`<button class="linkbtn" id="img-done" onClick=${done}><b>Tamam</b></button>`}>
-    <datalist id="img-areas">${areas.map((a) => html`<option value=${a} />`)}</datalist>
-    ${rows.map((r, i) => html`<div class="group" style=${{ marginTop: i ? '12px' : 0 }} id=${'img-row-' + i}>
+  return html`<${Sheet} title=${c.emoji + ' ' + c.title} left=${html`<button class="linkbtn" onClick=${() => Nav.pop()}>Vazgeç</button>`} right=${html`<button class="linkbtn" id=${P + '-done'} onClick=${done}><b>Tamam</b></button>`}>
+    <datalist id=${P + '-areas'}>${areas.map((a) => html`<option value=${a} />`)}</datalist>
+    ${rows.map((r, i) => html`<div class="group" style=${{ marginTop: i ? '12px' : 0 }} id=${P + '-row-' + i}>
       <div class="lab-card" style=${{ borderTop: 0 }}>
-        <div class="lab-h"><b>${(i + 1) + '. çekim'}</b>${rows.length > 1 && html`<button type="button" class="linkbtn" onClick=${() => setRows((o) => o.filter((_, k) => k !== i))}>Sil</button>`}</div>
-        <div class="chips" id=${'img-k-' + i} style=${{ flexWrap: 'wrap', marginTop: '4px' }}>${[...IMG_KINDS, ...(r.k && !IMG_KINDS.includes(r.k) ? [r.k] : [])].map((k) => html`<button type="button" class=${'chip' + (r.k === k ? ' on' : '')} onClick=${() => upd(i, { k: r.k === k ? null : k })}>${k}</button>`)}</div>
-        <div class="lab-line"><label for=${'img-area-' + i}>Bölge</label><input class="in" id=${'img-area-' + i} list="img-areas" value=${r.area || ''} placeholder="ör. Bel, Diz" autocomplete="off" onInput=${(e) => upd(i, { area: e.target.value })} /></div>
-        <div class="lab-line"><label for=${'img-date-' + i}>Tarih</label><input class="in" type="date" id=${'img-date-' + i} value=${r.date ? dayKey(r.date) : ''} onChange=${(e) => upd(i, { date: e.target.value ? new Date(e.target.value + 'T12:00:00').getTime() : null })} /></div>
-        <div class="lab-line"><label>Sonuç</label><div class="chips" id=${'img-res-' + i}>${['Normal', 'Anormal'].map((x) => html`<button type="button" class=${'chip' + (r.res === x ? ' on' : '')} onClick=${() => upd(i, { res: r.res === x ? null : x })}>${x}</button>`)}</div></div>
-        <div class="lab-line"><label for=${'img-note-' + i}>Not</label><input class="in" id=${'img-note-' + i} value=${r.note || ''} placeholder="Rapordaki kısa bilgi" onInput=${(e) => upd(i, { note: e.target.value })} /></div>
+        <div class="lab-h"><b>${(i + 1) + '. ' + c.word}</b>${rows.length > 1 && html`<button type="button" class="linkbtn" onClick=${() => setRows((o) => o.filter((_, k) => k !== i))}>Sil</button>`}</div>
+        <div class="chips" id=${P + '-k-' + i} style=${{ flexWrap: 'wrap', marginTop: '4px' }}>${[...c.kinds, ...(r.k && !c.kinds.includes(r.k) ? [r.k] : [])].map((k) => html`<button type="button" class=${'chip' + (r.k === k ? ' on' : '')} onClick=${() => upd(i, { k: r.k === k ? null : k })}>${k}</button>`)}</div>
+        <div class="lab-line"><label for=${P + '-area-' + i}>Bölge</label><input class="in" id=${P + '-area-' + i} list=${P + '-areas'} value=${r.area || ''} placeholder=${c.areaPh} autocomplete="off" onInput=${(e) => upd(i, { area: e.target.value })} /></div>
+        <div class="lab-line"><label for=${P + '-date-' + i}>Tarih</label><input class="in" type="date" id=${P + '-date-' + i} value=${r.date ? dayKey(r.date) : ''} onChange=${(e) => upd(i, { date: e.target.value ? new Date(e.target.value + 'T12:00:00').getTime() : null })} /></div>
+        ${c.res && html`<div class="lab-line"><label>Sonuç</label><div class="chips" id=${P + '-res-' + i}>${['Normal', 'Anormal'].map((x) => html`<button type="button" class=${'chip' + (r.res === x ? ' on' : '')} onClick=${() => upd(i, { res: r.res === x ? null : x })}>${x}</button>`)}</div></div>`}
+        <div class="lab-line"><label for=${P + '-note-' + i}>Not</label><input class="in" id=${P + '-note-' + i} value=${r.note || ''} placeholder=${c.notePh} onInput=${(e) => upd(i, { note: e.target.value })} /></div>
       </div></div>`)}
-    <button class="btn" id="img-add" style=${{ width: '100%', marginTop: '12px' }} onClick=${() => setRows((o) => [...o, {}])}>+ Çekim ekle</button>
+    <button class="btn" id=${P + '-add'} style=${{ width: '100%', marginTop: '12px' }} onClick=${() => setRows((o) => [...o, {}])}>+ ${c.Word} ekle</button>
     <p class="note">Tarih boşsa ziyaret günü sayılır.</p>
     <button class="btn primary" style=${{ width: '100%', marginTop: '8px' }} onClick=${done}>Tamam</button>
   <//>`;
@@ -544,11 +545,12 @@ function FieldInput({ f, value, onChange, typeId, values, setVal, type }) {
       <select class="in" id=${id + '-title'} value=${t} style=${{ flex: '0 0 auto', width: 'auto' }} onChange=${(e) => put(e.target.value, n)}><option value="">Unvan</option>${f.titles.map((o) => html`<option value=${o}>${o}</option>`)}</select>
       <input class="in" id=${id} value=${n} placeholder="Ad Soyad" autocomplete="off" onInput=${(e) => put(t, e.target.value)} /></div></div>`;
   }
-  if (f.kind === 'imaging') { // v0.49.5: görüntüleme ayrı pencerede; formda özet
+  if (f.kind === 'imaging') { // v0.49.5: görüntüleme (v0.49.6 tedavi/işlem de) ayrı pencerede; formda özet
+    const c = LIST_CFG[f.id] || LIST_CFG.imgs;
     const rows = (Array.isArray(value) ? value : []).filter((r) => r && (r.k || r.area)), bad = rows.filter((r) => r.res === 'Anormal').length;
-    const sum = rows.length ? rows.map((r) => [r.k, r.area && '(' + r.area + ')'].filter(Boolean).join(' ')).join(', ') + (bad ? ' · ' + bad + ' anormal' : '') : 'Çekim ekle';
+    const sum = rows.length ? rows.map((r) => [r.k, r.area && '(' + r.area + ')'].filter(Boolean).join(' ')).join(', ') + (bad ? ' · ' + bad + ' anormal' : '') : c.Word + ' ekle';
     return html`<button class="row tap" id=${id} onClick=${() => Nav.push(ImagingSheet, { f, value, onDone: onChange })}>
-      <span class="badge sm" style=${{ '--c': '#7c3aed' }}>🩻</span><div class="main"><div class="title">${f.name}</div><div class=${'sub' + (bad ? ' lab-out' : '')}>${sum}</div></div>
+      <span class="badge sm" style=${{ '--c': c.color }}>${c.emoji}</span><div class="main"><div class="title">${f.name}</div><div class=${'sub' + (bad ? ' lab-out' : '')}>${sum}</div></div>
       <span class="chev"><${Icon} name="right" size=${18} /></span></button>`;
   }
   if (f.kind === 'labs') { // v0.49.3 (Ahmet): tahlil ayrı pencerede; formda tek satır özet
