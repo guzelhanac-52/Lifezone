@@ -377,6 +377,14 @@ const ONLINE = 'İnternetten';
 const SHOPPING = { id: 'shopping', name: 'Alışveriş', emoji: '🛍️', color: '#059669', usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60, 90, 120], usesCost: true, usesPlace: true, category: 'Alışveriş',
   placeIf: ['where', 'Mağazada'], defaultVals: { where: 'Mağazada' }, quietIf: ['where', ONLINE],
   fields: [fld('where', 'Nereden', 'choice', { options: ['Mağazada', ONLINE], seg: true }), fld('what', 'Ne aldım', 'text')] };
+// v0.50 EĞİTİM (Ahmet): Online → Platform (mekân yok), Yüz Yüze → mekân; sertifika; genel başlangıç/bitiş yalnız bilgi (takvime/akışa düşmez). Gider Eğitim › Eğitim Ücreti.
+const EDU_PLATFORMS = ['Udemy', 'Coursera', 'YouTube', 'Zoom', 'Microsoft Teams', 'Google Meet', 'BTK Akademi', 'Türkiye Yüzyılı Maarif'];
+const EDU_FACE = 'Yüz Yüze';
+const EDUCATION = { name: 'Eğitim', emoji: '🎓', color: '#2563eb', durationInput: true, defaultDur: 60, quick: [30, 45, 60, 90, 120, 180, 240], placeLabel: 'Eğitim yeri', usesCost: true, usesPlace: true, category: 'Eğitim',
+  placeIf: ['mode', EDU_FACE], defaultVals: { mode: EDU_FACE },
+  fields: [fld('name', 'Eğitim Adı', 'text'), fld('inst', 'Eğitimi Veren Kurum', 'text', { suggest: [] }), fld('mode', 'Eğitim Şekli', 'choice', { options: [EDU_FACE, 'Online'], seg: true }),
+    fld('platform', 'Platform', 'text', { suggest: EDU_PLATFORMS, showIf: ['mode', 'Online'] }), fld('cert', 'Sertifika', 'choice', { options: ['Sertifikalı', 'Sertifikasız'], seg: true }),
+    fld('eduStart', 'Eğitim genel başlangıç tarihi', 'date'), fld('eduEnd', 'Eğitim genel bitiş tarihi', 'date')] };
 const bmiOf = (kg, cm) => (kg > 0 && cm > 0 ? Math.round((kg / ((cm / 100) ** 2)) * 10) / 10 : null);
 const bmiLabel = (b) => (b < 18.5 ? 'Zayıf' : b < 25 ? 'Normal' : b < 30 ? 'Fazla kilolu' : 'Obez');
 // Yemek: öğün seçimli (kahvaltı, öğle, akşam); + ekranında üç ayrı düğme aynı türü açar.
@@ -460,7 +468,7 @@ const DEFAULT_TYPES = [
   act({ id: 'visit', ...VISIT }),
   act({ id: 'measure', ...MEASURE }),
   act({ id: 'hospital', ...HOSPITAL }),
-  act({ id: 'education', name: 'Eğitim', emoji: '🎓', color: '#2563eb', durationInput: true, defaultDur: 60, quick: [30, 45, 60, 90, 120, 180, 240], placeLabel: 'Eğitim yeri', usesCost: true, usesPlace: true, category: 'Eğitim', fields: [fld('name', 'Ad', 'text'), fld('inst', 'Kurum', 'text')] }),
+  act({ id: 'education', ...EDUCATION }),
   act({ id: 'exam', name: 'Sınav', emoji: '✏️', color: '#ca8a04', durationInput: true, defaultDur: 60, quick: [45, 60, 90, 120, 150, 180], placeLabel: 'Sınav yeri', usesCost: true, usesPlace: true, category: 'Eğitim', fields: [fld('name', 'Ad', 'text'), fld('inst', 'Sınavı Düzenleyen Kurum', 'text', { suggest: EXAM_ORGS }), fld('reqInst', 'Sınav Talep Eden Kurum', 'text', { suggest: [] }), fld('score', 'Sonuç puanı', 'number'), fld('rank', 'Sonuç sıralama', 'number')] }),
   act(SHOPPING),
   act({ id: 'food', ...FOOD }),
@@ -482,8 +490,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.49.10';
-const SEED_VERSION = 75;
+const APP_VERSION = 'v0.50';
+const SEED_VERSION = 76;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1234,6 +1242,18 @@ const Store = {
       const hp = this.get('types', 'hospital');
       if (hp) this.save('types', { ...hp, fields: (hp.fields || []).map((f) => (f.id === 'done' ? HOSPITAL.fields.find((x) => x.id === 'done') : f)) });
       for (const a of this.list('activities')) if (a.typeId === 'hospital' && a.values && a.values.visit === 'Acil') { const { visit, ...x } = a.values, d = Array.isArray(x.done) ? x.done : []; this.save('activities', { ...a, values: { ...x, done: HOSPITAL_DONE.filter((k) => k === 'Acil' || d.includes(k)) } }); }
+    }
+    if (v < 76 && v > 0) {
+      // v0.50 EĞİTİM (Ahmet): yeni alanlar (Ad → Eğitim Adı, Kurum → Eğitimi Veren Kurum); eski kayıtlar Yüz Yüze sayılır; gider Eğitim › Eğitim Ücreti (eski Eğitim giderleri taşınır).
+      const et = this.get('types', 'education');
+      if (et) { const keep = (et.fields || []).filter((f) => !EDUCATION.fields.some((x) => x.id === f.id)); this.save('types', { ...et, placeIf: EDUCATION.placeIf, defaultVals: EDUCATION.defaultVals, fields: [...EDUCATION.fields, ...keep] }); }
+      const ed = M.byPath(false, ['Eğitim']), eid = catId(false, 'Eğitim', 'Eğitim Ücreti');
+      if (ed && !this.get('cats', eid)) this.save('cats', { id: eid, name: 'Eğitim Ücreti', income: false, parentId: ed, order: M.subs(ed).length });
+      for (const a of this.list('activities')) if (a.typeId === 'education') {
+        const x = { ...a, values: { mode: EDU_FACE, ...(a.values || {}) } };
+        if (ed && a.cost && !a.cost.income && (!a.cost.catId || a.cost.catId === ed)) x.cost = { ...a.cost, catId: eid, category: M.path(eid) };
+        this.save('activities', x);
+      }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
