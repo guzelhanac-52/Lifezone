@@ -496,6 +496,16 @@ function ImagingSheet({ f, value, onDone }) {
     <button class="btn primary" style=${{ width: '100%', marginTop: '8px' }} onClick=${done}>Tamam</button>
   <//>`;
 }
+/** v0.49.9: isim listesi penceresi (reçetedeki ilaçlar): yaz + Ekle, önceden yazılanlar öneride. */
+function NamesSheet({ f, value, typeId, onDone }) {
+  const [v, setV] = useState(value && value.length ? value : null);
+  const done = () => { onDone(v && v.length ? v : null); Nav.pop(); };
+  return html`<${Sheet} title=${f.sheet + ' ' + f.name} left=${html`<button class="linkbtn" onClick=${() => Nav.pop()}>Vazgeç</button>`} right=${html`<button class="linkbtn" id=${'f-' + f.id + '-done'} onClick=${done}><b>Tamam</b></button>`}>
+    <div class="group"><${NamesInput} f=${{ ...f, name: f.addLabel + ' adı' }} value=${v} onChange=${setV} typeId=${typeId} /></div>
+    <p class="note">Yalnızca reçeteye yazılan ilaçların adı. Eczane ücretini alışverişte girersin.</p>
+    <button class="btn primary" style=${{ width: '100%', marginTop: '8px' }} onClick=${done}>Tamam</button>
+  <//>`;
+}
 function LabsInput({ f, value, onChange }) {
   const rows = Array.isArray(value) ? value : [];
   const [q, setQ] = useState(''), [open, setOpen] = useState(false);
@@ -547,6 +557,12 @@ function FieldInput({ f, value, onChange, typeId, values, setVal, type }) {
   const id = 'f-' + f.id;
   const [open, setOpen] = useState(false);
   if (f.kind === 'place' && f.airport) return html`<${AirportInput} f=${f} value=${value} onChange=${onChange} />`;
+  if (f.kind === 'names' && f.sheet) { // v0.49.9 (Ahmet): reçete de ayrı pencerede; formda ilaç adları özet
+    const list = Array.isArray(value) ? value : (value ? [String(value)] : []);
+    return html`<button class="row tap" id=${id + '-open'} onClick=${() => Nav.push(NamesSheet, { f, value: list, typeId, onDone: onChange })}>
+      <span class="badge sm" style=${{ '--c': f.sheetColor || '#64748b' }}>${f.sheet}</span><div class="main"><div class="title">${f.name}</div><div class="sub">${list.length ? list.join(', ') : f.addLabel + ' ekle'}</div></div>
+      <span class="chev"><${Icon} name="right" size=${18} /></span></button>`;
+  }
   if (f.kind === 'names') return html`<${NamesInput} f=${f} value=${value} onChange=${onChange} typeId=${typeId} />`;
   if (f.titles) { // v0.49.1: doktor: solda akademik unvan, sağda isim; 'Uzm. Dr. Ali KOÇ' olarak saklanır
     const [t, n] = splitDocTitle(value), put = (tt, nn) => onChange([tt, nn].filter(Boolean).join(' ') || null);

@@ -117,7 +117,7 @@ function StatsScreen({ section = 'acts', asTab = false }) {
   // Bölümler veri olmasa da hep görünür (Ahmet, v0.34): Genel, Aktiviteler, Sağlık.
   const groups = [['', [['acts', '📊 Genel'], ['money', '💰 Para'], ['items', '🗄️ Arşiv'], ['wardrobe', '👕 Gardırop']]],
     ['Aktiviteler', [['sleep', '😴 Uyku'], ['brush', '🪥 Diş fırçalama'], ['shower', '🚿 Duş'], ['haircut', '💈 Tıraş'], ['book', '📚 Kitap'], ['series', '📺 Dizi'], ['football', '⚽ Futbol'], ['basketball', '🏀 Basketbol'], ['travel', '✈️ Seyahat']]],
-    ['Sağlık', [['health', '⚖️ Boy-kilo'], ['labs', '🧪 Tahliller'], ['imaging', '🩻 Görüntüleme'], ['treats', '🩹 Tedavi / işlem'], ['reports', '📄 Raporlar'], ['vaccines', '💉 Aşılar'], ['intimacy', '❤️ Cinsel aktivite']]]];
+    ['Sağlık', [['health', '⚖️ Boy-kilo'], ['labs', '🧪 Tahliller'], ['imaging', '🩻 Görüntüleme'], ['treats', '🩹 Tedavi / işlem'], ['drugs', '💊 İlaçlar'], ['reports', '📄 Raporlar'], ['vaccines', '💉 Aşılar'], ['intimacy', '❤️ Cinsel aktivite']]]];
   const secs = groups.flatMap((g) => g[1]);
   const cur = secs.some((x) => x[0] === sec) ? sec : 'acts';
   const Body = { acts: ActStats, money: MoneyStats, items: ItemStats }[cur];
@@ -135,7 +135,7 @@ function StatsScreen({ section = 'acts', asTab = false }) {
       <span class="badge sm" style=${{ '--c': '#ca8a04' }}>📍</span><div class="main"><div class="title">Bilgisi girilmemiş ${pend} mekân</div><div class="sub">Türünü ve haritadaki yerini gir</div></div>
       <span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`}
     ${groups.map(([g, list]) => html`<div class="secgroup">${g && html`<div class="seclbl">${g}</div>`}<div class="chips sections">${list.map(([k, l]) => html`<button class=${'chip' + (cur === k ? ' on' : '')} onClick=${() => setSec(k)}>${l}</button>`)}</div></div>`)}
-    ${cur === 'sleep' ? html`<${SleepStats} />` : cur === 'brush' ? html`<${BrushStats} />` : cur === 'shower' ? html`<${ShowerStats} />` : cur === 'intimacy' ? html`<${IntimacyStats} />` : cur === 'haircut' ? html`<${HaircutStats} />` : cur === 'football' ? html`<${FootballStats} />` : cur === 'basketball' ? html`<${BasketballStats} />` : cur === 'travel' ? html`<${TravelStats} />` : cur === 'book' ? html`<${BookStats} />` : cur === 'series' ? html`<${SeriesStats} />` : cur === 'health' ? html`<${HealthStats} />` : cur === 'labs' ? html`<${LabStats} />` : cur === 'imaging' ? html`<${ImagingStats} />` : cur === 'treats' ? html`<${ImagingStats} fid="treats" />` : cur === 'reports' ? html`<${ImagingStats} fid="reports" />` : cur === 'vaccines' ? html`<${ImagingStats} fid="vaccines" />` : cur === 'wardrobe' ? html`<${Wardrobe} />`
+    ${cur === 'sleep' ? html`<${SleepStats} />` : cur === 'brush' ? html`<${BrushStats} />` : cur === 'shower' ? html`<${ShowerStats} />` : cur === 'intimacy' ? html`<${IntimacyStats} />` : cur === 'haircut' ? html`<${HaircutStats} />` : cur === 'football' ? html`<${FootballStats} />` : cur === 'basketball' ? html`<${BasketballStats} />` : cur === 'travel' ? html`<${TravelStats} />` : cur === 'book' ? html`<${BookStats} />` : cur === 'series' ? html`<${SeriesStats} />` : cur === 'health' ? html`<${HealthStats} />` : cur === 'labs' ? html`<${LabStats} />` : cur === 'imaging' ? html`<${ImagingStats} />` : cur === 'treats' ? html`<${ImagingStats} fid="treats" />` : cur === 'drugs' ? html`<${DrugStats} />` : cur === 'reports' ? html`<${ImagingStats} fid="reports" />` : cur === 'vaccines' ? html`<${ImagingStats} fid="vaccines" />` : cur === 'wardrobe' ? html`<${Wardrobe} />`
       : cur === 'items' ? html`<${ItemsList} /><div class="section-h" style=${{ marginTop: '22px' }}>Dönem istatistikleri</div>${periodBar}<${ItemStats} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`
       : html`${periodBar}<${Body} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`}`;
   const addBtn = html`<button class="linkbtn" onClick=${() => Nav.push(ItemTypePick)}>Arşive ekle</button>`;
@@ -1089,6 +1089,25 @@ function ImagingStats({ fid = 'imgs' }) {
     <div class="group" id=${c.pre + '-list'}>${list.map((r) => html`<button class="row tap" onClick=${() => Nav.push(ActivityDetail, { id: r.a.id })}>
       <span class="badge sm" style=${{ '--c': c.color }}>${c.emoji}</span><div class="main"><div class="title">${[r.k || c.Word, r.area && '(' + r.area + ')', r.dose && '· ' + r.dose + '. doz', r.days && '· ' + r.days + ' gün'].filter(Boolean).join(' ')}${r.res && html` · <span class=${r.res === 'Anormal' ? 'lab-out' : 'muted'}>${r.res}</span>`}</div>
       <div class="sub">${[F.shortDate(r.t), r.a.values.inst, r.a.values.branch, r.note].filter(Boolean).join(' · ')}</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`)}</div>
+  `;
+}
+
+// ---------- Reçetedeki ilaçlar (v0.49.9) ----------
+function DrugStats() {
+  useStore();
+  const by = {};
+  for (const a of Store.list('activities')) if (a.values && Array.isArray(a.values.drugs) && !a.approx && a.start <= Date.now()) for (const n of a.values.drugs) if (n) {
+    const k = String(n).trim(); (by[k] = by[k] || []).push(a);
+  }
+  const rows = Object.entries(by).map(([n, l]) => [n, l.sort((x, y) => y.start - x.start)]).sort((x, y) => y[1][0].start - x[1][0].start);
+  if (!rows.length) return html`<${Empty} title="Henüz reçete yok">+ › Hastane ziyareti › Ne yapıldı: Reçete. İlaç adlarını yazarsın.<//>`;
+  const visits = new Set(rows.flatMap(([, l]) => l.map((a) => a.id))).size;
+  return html`
+    <div class="tiles" style=${{ marginTop: '12px' }}><${Tile} k="İlaç" v=${rows.length} /><${Tile} k="Reçete" v=${visits} /><${Tile} k="Son reçete" v=${F.shortDate(rows[0][1][0].start)} /></div>
+    <div class="section-h"><span>İlaçlar</span><span class="right muted">son yazılan üstte</span></div>
+    <div class="group" id="drug-list">${rows.map(([n, l]) => html`<button class="row tap" onClick=${() => Nav.push(ActivityDetail, { id: l[0].id })}>
+      <span class="badge sm" style=${{ '--c': '#db2777' }}>💊</span><div class="main"><div class="title">${n}</div>
+      <div class="sub">${[l.length > 1 ? l.length + ' kez yazıldı' : null, 'son: ' + F.shortDate(l[0].start), l[0].values.doctor, l[0].values.diag].filter(Boolean).join(' · ')}</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`)}</div>
   `;
 }
 

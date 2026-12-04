@@ -361,7 +361,8 @@ const HOSPITAL = { name: 'Hastane ziyareti', emoji: '🏥', color: '#e11d48', us
     fld('imaging', 'Görüntüleme (eski)', 'text', { oldOnly: true }),
     fld('treats', 'Tedavi / işlem', 'imaging', { showIf: ['done', TREAT_DONE], keepOld: true }),
     fld('treat', 'Tedavi / işlem (eski)', 'text', { oldOnly: true }),
-    fld('meds', 'Reçete / ilaçlar', 'text', { showIf: ['done', 'Reçete'], keepOld: true }),
+    fld('drugs', 'Reçete', 'names', { addLabel: 'İlaç', sheet: '💊', sheetColor: '#db2777', showIf: ['done', 'Reçete'], keepOld: true }), // v0.49.9 (Ahmet): yalnız ilaç adları, ücret yok (eczane alışverişte)
+    fld('meds', 'Reçete / ilaçlar (eski)', 'text', { oldOnly: true }),
     fld('vaccines', 'Aşı', 'imaging', { showIf: ['done', 'Aşı'], keepOld: true }),
     fld('reports', 'Rapor', 'imaging', { showIf: ['done', 'Rapor'], keepOld: true }),
     fld('vaccine', 'Aşı (eski)', 'text', { oldOnly: true }), fld('vaxDose', 'Doz no (eski)', 'number', { oldOnly: true }),
@@ -481,8 +482,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.49.8';
-const SEED_VERSION = 73;
+const APP_VERSION = 'v0.49.9';
+const SEED_VERSION = 74;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1217,6 +1218,15 @@ const Store = {
         if ((x.vaccine || x.vaxDose != null) && !x.vaccines) { x.vaccines = [{ k: x.vaccine || null, dose: x.vaxDose ?? null }]; delete x.vaccine; delete x.vaxDose; ch = true; }
         if ((x.report || x.reportDays != null) && !x.reports) { x.reports = [{ k: x.report || null, days: x.reportDays ?? null }]; delete x.report; delete x.reportDays; ch = true; }
         if (ch) { const d = Array.isArray(x.done) ? x.done : []; x.done = HOSPITAL_DONE.filter((k) => d.includes(k) || (k === 'Aşı' && x.vaccines) || (k === 'Rapor' && x.reports)); this.save('activities', { ...a, values: x }); }
+      }
+    }
+    if (v < 74 && v > 0) {
+      // v0.49.9 (Ahmet): reçete = ilaç adları listesi (drugs); eski metin virgülle bölünüp taşınır.
+      const hp = this.get('types', 'hospital');
+      if (hp && !(hp.fields || []).some((f) => f.id === 'drugs')) { const fl = (hp.fields || []).filter((f) => f.id !== 'meds'), i = fl.findIndex((f) => f.id === 'treat'); fl.splice(i >= 0 ? i + 1 : fl.length, 0, ...HOSPITAL.fields.filter((f) => ['drugs', 'meds'].includes(f.id))); this.save('types', { ...hp, fields: fl }); }
+      for (const a of this.list('activities')) if (a.typeId === 'hospital' && a.values && a.values.meds && String(a.values.meds).trim() && !a.values.drugs) {
+        const { meds, ...rest } = a.values, d = Array.isArray(rest.done) ? rest.done : [];
+        this.save('activities', { ...a, values: { ...rest, drugs: String(meds).split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean), done: HOSPITAL_DONE.filter((k) => k === 'Reçete' || d.includes(k)) } });
       }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });

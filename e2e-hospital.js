@@ -34,7 +34,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
     else { await page.fill('#lab-lo-0', '0'); await page.fill('#lab-hi-0', '130'); await page.fill('#lab-u-2', 'g/dL'); await page.fill('#f-labDate', dayStr); console.log('flag first:', await page.locator('#lab-row-0 .lab-flag').innerText()); }
     await page.screenshot({ path: S + 'hp-labsheet-' + (dayStr || 'now') + '.png', fullPage: true });
     await page.click('#lab-done'); await page.waitForTimeout(250); console.log('summary:', (await page.innerText('#f-labs')).replace(/\s+/g, ' '));
-    await page.fill('#f-meds', 'Parol'); await page.fill('#f-nextCheck', '2026-11-23'); await page.fill('#act-amount', '1200');
+    await page.click('#f-drugs-open'); await page.waitForTimeout(250); await page.fill('#f-drugs', 'Parol'); await page.click('#f-drugs-add'); await page.fill('#f-drugs', 'Augmentin 1000 mg'); await page.click('#f-drugs-add'); console.log('drug chips:', (await page.innerText('#f-drugs-names')).replace(/\s+/g, ' ')); await page.screenshot({ path: S + 'hp-drugsheet.png' }); await page.click('#f-drugs-done'); await page.waitForTimeout(250); console.log('drug summary:', (await page.innerText('#f-drugs-open')).replace(/\s+/g, ' '), '| meds field', await page.locator('#f-meds').count()); await page.fill('#f-nextCheck', '2026-11-23'); await page.fill('#act-amount', '1200');
     if (extra) await extra();
     await page.screenshot({ path: S + 'hp-' + (dayStr || 'now') + '.png', fullPage: true });
     await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(300);
@@ -70,6 +70,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   console.log('hist table:', (await page.locator('#lab-hist').innerText()).replace(/\s+/g, ' '));
   await page.screenshot({ path: S + 'hp-labs.png', fullPage: true });
   await page.click('.chip:has-text("Görüntüleme")'); await page.waitForTimeout(300);
+  await page.click('.chip:has-text("İlaçlar")'); await page.waitForTimeout(300); console.log('drug archive:', (await page.innerText('#drug-list')).replace(/\s+/g, ' '));
   await page.click('.chip:has-text("Raporlar")'); await page.waitForTimeout(300); console.log('rep archive:', (await page.innerText('#rep-list')).replace(/\s+/g, ' '), '|', (await page.innerText('.tiles')).replace(/\s+/g, ' '));
   await page.click('.chip:has-text("Aşılar")'); await page.waitForTimeout(300); console.log('vax archive:', (await page.innerText('#vax-list')).replace(/\s+/g, ' '));
   await page.click('.chip:has-text("Tedavi / işlem")'); await page.waitForTimeout(300); console.log('trt archive:', (await page.innerText('#trt-list')).replace(/\s+/g, ' '));
@@ -78,9 +79,9 @@ const { chromium } = require('playwright'); const fs = require('fs');
   // eski kayıt göçü: seed 65, Randevu türü Tahlil, reçete yazılı
   const d = await db(); const old = JSON.parse(JSON.stringify(d)); old.meta = (old.meta || []).map((m) => (m.id === 'seed' ? { ...m, v: 65 } : m));
   old.types = old.types.map((t) => (t.id === 'hospital' ? { ...t, fields: t.fields.map((f) => (['diag', 'branch', 'doctor'].includes(f.id) ? { id: f.id, name: f.name, kind: 'text' } : f)) } : t));
-  old.types = old.types.map((t) => (t.id === 'hospital' ? { ...t, name: 'Hastane randevusu', fields: t.fields.filter((f) => !['done', 'labs', 'imgs', 'treats', 'vaccines', 'reports', 'labDate', 'labResDate', 'vaccine', 'vaxDose', 'report', 'reportDays'].includes(f.id)) } : t));
+  old.types = old.types.map((t) => (t.id === 'hospital' ? { ...t, name: 'Hastane randevusu', fields: t.fields.filter((f) => !['done', 'labs', 'imgs', 'treats', 'vaccines', 'reports', 'drugs', 'labDate', 'labResDate', 'vaccine', 'vaxDose', 'report', 'reportDays'].includes(f.id)) } : t));
   old.activities.push({ ...all[0], id: 'oldk', values: { visit: 'Kontrol' } }); old.activities.push({ ...all[0], id: 'olda', values: { visit: 'Acil' } });
-  old.activities.push({ ...all[0], id: 'oldh', values: { report: 'Sağlık raporu', reportDays: 2, vaccine: 'Tetanoz', treat: 'Pansuman', imaging: 'Ultrason', diag: 'Kolesterol', visit: 'Tahlil', meds: 'X ilacı', instType: 'Aile sağlığı merkezi', doctor: 'Prof. Dr. Ayşe Yılmaz' } });
+  old.activities.push({ ...all[0], id: 'oldh', values: { report: 'Sağlık raporu', reportDays: 2, vaccine: 'Tetanoz', treat: 'Pansuman', imaging: 'Ultrason', diag: 'Kolesterol', visit: 'Tahlil', meds: 'X ilacı, Y şurup', instType: 'Aile sağlığı merkezi', doctor: 'Prof. Dr. Ayşe Yılmaz' } });
   await page.evaluate((o) => { localStorage.setItem('lifezone.local.v1', o); }, JSON.stringify(old)); await page.reload(); await page.waitForTimeout(900);
   const d2 = await db();
   console.log('migr:', d2.types.find((t) => t.id === 'hospital').name, '| doctor titles', !!d2.types.find((t) => t.id === 'hospital').fields.find((f) => f.id === 'doctor').titles, '| fields', d2.types.find((t) => t.id === 'hospital').fields.map((f) => f.id).join(','), '| old values', JSON.stringify(d2.activities.find((a) => a.id === 'oldh').values), '| kontrol →', JSON.stringify(d2.activities.find((a) => a.id === 'oldk').values), '| acil →', JSON.stringify(d2.activities.find((a) => a.id === 'olda').values));
