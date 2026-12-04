@@ -101,7 +101,7 @@ function fieldDisplay(f, v) {
     case 'place': { const p = Store.get('places', v); return p ? p.name : null; }
     case 'item': { const it = Store.get('items', v); return it ? it.title || 'Adsız' : null; }
     case 'names': case 'multi': return Array.isArray(v) ? (v.length ? v.join(', ') : null) : String(v);
-    case 'imaging': { const r = (Array.isArray(v) ? v : []).filter((x) => x && (x.k || x.area)); return r.length ? r.map((x) => [x.k, x.area && '(' + x.area + ')', x.res, x.date && F.shortDate(x.date)].filter(Boolean).join(' ')).join(' · ') : null; }
+    case 'imaging': { const r = (Array.isArray(v) ? v : []).filter((x) => x && (x.k || x.area)); return r.length ? r.map((x) => [x.k, x.area && '(' + x.area + ')', x.dose && x.dose + '. doz', x.days && x.days + ' gün', x.res, x.date && F.shortDate(x.date)].filter(Boolean).join(' ')).join(' · ') : null; }
     case 'labs': { const r = (Array.isArray(v) ? v : []).filter((x) => x && x.n); return r.length ? r.map((x) => x.n + (x.v != null ? ' ' + F.num(x.v) + (x.u ? ' ' + x.u : '') + (x.hi != null && x.v > x.hi ? ' ↑' : x.lo != null && x.v < x.lo ? ' ↓' : '') : ' (sonuç bekleniyor)')).join(' · ') : null; }
     default: return String(v);
   }
@@ -340,9 +340,14 @@ const IMG_AREAS = ['Akciğer', 'Beyin', 'Boyun', 'Bel', 'Sırt', 'Diz', 'Omuz', 
 const TREAT_KINDS = ['Serum', 'İğne', 'Pansuman', 'Dikiş', 'Alçı / atel', 'Ameliyat', 'Fizik tedavi', 'Nebül (buhar)', 'Kulak yıkama', 'Dolgu', 'Kanal tedavisi', 'Diş çekimi', 'Diş taşı temizliği'];
 const TREAT_AREAS = ['Sağ el', 'Sol el', 'Sağ kol', 'Sol kol', 'Sağ diz', 'Sol diz', 'Sağ ayak', 'Sol ayak', 'Baş', 'Yüz', 'Bel', 'Sırt', 'Karın', 'Kalça', 'Sağ kulak', 'Sol kulak', 'Diş'];
 /** Liste pencereleri (alan kimliğine göre): görüntüleme ve tedavi/işlem. */
+const VAX_KINDS = ['Grip', 'Tetanoz', 'Hepatit A', 'Hepatit B', 'Zatürre (pnömokok)', 'COVID-19', 'HPV', 'Kuduz'];
+const REPORT_KINDS = ['İstirahat raporu', 'Sağlık Kurulu Raporu', 'Tek Hekim Raporu'];
 const LIST_CFG = {
   imgs: { title: 'Görüntüleme', emoji: '🩻', color: '#7c3aed', word: 'çekim', Word: 'Çekim', plural: 'Çekimler', pre: 'img', kinds: IMG_KINDS, areas: IMG_AREAS, res: true, areaPh: 'ör. Bel, Diz', notePh: 'Rapordaki kısa bilgi' },
-  treats: { title: 'Tedavi / işlem', emoji: '💉', color: '#0891b2', word: 'işlem', Word: 'İşlem', plural: 'İşlemler', pre: 'trt', kinds: TREAT_KINDS, areas: TREAT_AREAS, res: false, areaPh: 'ör. Sol el, Sağ diz', notePh: 'ör. 5 dikiş, 2 ünite serum' },
+  treats: { title: 'Tedavi / işlem', emoji: '🩹', color: '#0891b2', word: 'işlem', Word: 'İşlem', plural: 'İşlemler', pre: 'trt', kinds: TREAT_KINDS, areas: TREAT_AREAS, res: false, areaPh: 'ör. Sol el, Sağ diz', notePh: 'ör. 5 dikiş, 2 ünite serum' },
+  // v0.49.8 (Ahmet): rapor ve aşı da ayrı pencerede; türler hazır + elle yazılan hatırlanır.
+  vaccines: { title: 'Aşı', emoji: '💉', color: '#16a34a', word: 'aşı', Word: 'Aşı', plural: 'Aşılar', pre: 'vax', kinds: VAX_KINDS, noArea: true, dose: true, notePh: 'ör. sol kol, yan etki' },
+  reports: { title: 'Rapor', emoji: '📄', color: '#ca8a04', word: 'rapor', Word: 'Rapor', plural: 'Raporlar', pre: 'rep', kinds: REPORT_KINDS, noArea: true, days: true, notePh: 'ör. işe verildi' },
 };
 const HOSPITAL = { name: 'Hastane ziyareti', emoji: '🏥', color: '#e11d48', usesDuration: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30, 45, 60], usesCost: true, usesPlace: true, category: 'Sağlık',
   fields: [fld('diag', 'Hastalık / tanı', 'text', { suggest: DIAGS }), fld('inst', 'Kurum', 'text'),
@@ -357,10 +362,10 @@ const HOSPITAL = { name: 'Hastane ziyareti', emoji: '🏥', color: '#e11d48', us
     fld('treats', 'Tedavi / işlem', 'imaging', { showIf: ['done', TREAT_DONE], keepOld: true }),
     fld('treat', 'Tedavi / işlem (eski)', 'text', { oldOnly: true }),
     fld('meds', 'Reçete / ilaçlar', 'text', { showIf: ['done', 'Reçete'], keepOld: true }),
-    fld('vaccine', 'Aşı', 'text', { suggest: ['Grip', 'Tetanoz', 'Hepatit A', 'Hepatit B', 'Zatürre (pnömokok)', 'COVID-19', 'HPV', 'Kuduz'], showIf: ['done', 'Aşı'], keepOld: true }),
-    fld('vaxDose', 'Doz no', 'number', { showIf: ['done', 'Aşı'], keepOld: true }),
-    fld('report', 'Rapor türü', 'text', { suggest: ['İstirahat raporu', 'Sağlık raporu', 'Sürücü raporu', 'İşe giriş raporu', 'Spor raporu'], showIf: ['done', 'Rapor'], keepOld: true }),
-    fld('reportDays', 'Rapor süresi', 'number', { unit: 'gün', showIf: ['done', 'Rapor'], keepOld: true }),
+    fld('vaccines', 'Aşı', 'imaging', { showIf: ['done', 'Aşı'], keepOld: true }),
+    fld('reports', 'Rapor', 'imaging', { showIf: ['done', 'Rapor'], keepOld: true }),
+    fld('vaccine', 'Aşı (eski)', 'text', { oldOnly: true }), fld('vaxDose', 'Doz no (eski)', 'number', { oldOnly: true }),
+    fld('report', 'Rapor türü (eski)', 'text', { oldOnly: true }), fld('reportDays', 'Rapor süresi (eski)', 'number', { unit: 'gün', oldOnly: true }),
     fld('nextCheck', 'Sonraki kontrol', 'date')] };
 // Sağlık ölçümü: hangisini ölçtüysen onu girersin; boy son ölçümden gelir, VKİ kilo ve boydan hesaplanır.
 const MEASURE = { name: 'Sağlık ölçümü', emoji: '🩺', color: '#0f766e', usesDuration: false, usesCost: false, usesPlace: false, measure: true, noFeed: true, noMap: true, sticky: ['height'], category: 'Sağlık',
@@ -476,8 +481,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.49.7';
-const SEED_VERSION = 72;
+const APP_VERSION = 'v0.49.8';
+const SEED_VERSION = 73;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1198,6 +1203,20 @@ const Store = {
         if (MV[x.visit]) { done.push(MV[x.visit]); delete x.visit; }
         x.done = HOSPITAL_DONE.filter((d) => done.includes(d)); if (!x.done.length) delete x.done;
         this.save('activities', { ...a, values: x });
+      }
+    }
+    if (v < 73 && v > 0) {
+      // v0.49.8 (Ahmet): aşı (vaccines) ve rapor (reports) listeleri; eski tek alanlar listeye taşınır.
+      const hp = this.get('types', 'hospital');
+      if (hp && !(hp.fields || []).some((f) => f.id === 'reports')) {
+        const old = ['vaccine', 'vaxDose', 'report', 'reportDays'], fl = (hp.fields || []).filter((f) => !old.includes(f.id)), i = fl.findIndex((f) => f.id === 'meds');
+        fl.splice(i >= 0 ? i + 1 : fl.length, 0, ...HOSPITAL.fields.filter((f) => ['vaccines', 'reports', ...old].includes(f.id))); this.save('types', { ...hp, fields: fl });
+      }
+      for (const a of this.list('activities')) if (a.typeId === 'hospital' && a.values) {
+        const x = { ...a.values }; let ch = false;
+        if ((x.vaccine || x.vaxDose != null) && !x.vaccines) { x.vaccines = [{ k: x.vaccine || null, dose: x.vaxDose ?? null }]; delete x.vaccine; delete x.vaxDose; ch = true; }
+        if ((x.report || x.reportDays != null) && !x.reports) { x.reports = [{ k: x.report || null, days: x.reportDays ?? null }]; delete x.report; delete x.reportDays; ch = true; }
+        if (ch) { const d = Array.isArray(x.done) ? x.done : []; x.done = HOSPITAL_DONE.filter((k) => d.includes(k) || (k === 'Aşı' && x.vaccines) || (k === 'Rapor' && x.reports)); this.save('activities', { ...a, values: x }); }
       }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });

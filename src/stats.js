@@ -117,7 +117,7 @@ function StatsScreen({ section = 'acts', asTab = false }) {
   // Bölümler veri olmasa da hep görünür (Ahmet, v0.34): Genel, Aktiviteler, Sağlık.
   const groups = [['', [['acts', '📊 Genel'], ['money', '💰 Para'], ['items', '🗄️ Arşiv'], ['wardrobe', '👕 Gardırop']]],
     ['Aktiviteler', [['sleep', '😴 Uyku'], ['brush', '🪥 Diş fırçalama'], ['shower', '🚿 Duş'], ['haircut', '💈 Tıraş'], ['book', '📚 Kitap'], ['series', '📺 Dizi'], ['football', '⚽ Futbol'], ['basketball', '🏀 Basketbol'], ['travel', '✈️ Seyahat']]],
-    ['Sağlık', [['health', '⚖️ Boy-kilo'], ['labs', '🧪 Tahliller'], ['imaging', '🩻 Görüntüleme'], ['treats', '💉 Tedavi / işlem'], ['intimacy', '❤️ Cinsel aktivite']]]];
+    ['Sağlık', [['health', '⚖️ Boy-kilo'], ['labs', '🧪 Tahliller'], ['imaging', '🩻 Görüntüleme'], ['treats', '🩹 Tedavi / işlem'], ['reports', '📄 Raporlar'], ['vaccines', '💉 Aşılar'], ['intimacy', '❤️ Cinsel aktivite']]]];
   const secs = groups.flatMap((g) => g[1]);
   const cur = secs.some((x) => x[0] === sec) ? sec : 'acts';
   const Body = { acts: ActStats, money: MoneyStats, items: ItemStats }[cur];
@@ -135,7 +135,7 @@ function StatsScreen({ section = 'acts', asTab = false }) {
       <span class="badge sm" style=${{ '--c': '#ca8a04' }}>📍</span><div class="main"><div class="title">Bilgisi girilmemiş ${pend} mekân</div><div class="sub">Türünü ve haritadaki yerini gir</div></div>
       <span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`}
     ${groups.map(([g, list]) => html`<div class="secgroup">${g && html`<div class="seclbl">${g}</div>`}<div class="chips sections">${list.map(([k, l]) => html`<button class=${'chip' + (cur === k ? ' on' : '')} onClick=${() => setSec(k)}>${l}</button>`)}</div></div>`)}
-    ${cur === 'sleep' ? html`<${SleepStats} />` : cur === 'brush' ? html`<${BrushStats} />` : cur === 'shower' ? html`<${ShowerStats} />` : cur === 'intimacy' ? html`<${IntimacyStats} />` : cur === 'haircut' ? html`<${HaircutStats} />` : cur === 'football' ? html`<${FootballStats} />` : cur === 'basketball' ? html`<${BasketballStats} />` : cur === 'travel' ? html`<${TravelStats} />` : cur === 'book' ? html`<${BookStats} />` : cur === 'series' ? html`<${SeriesStats} />` : cur === 'health' ? html`<${HealthStats} />` : cur === 'labs' ? html`<${LabStats} />` : cur === 'imaging' ? html`<${ImagingStats} />` : cur === 'treats' ? html`<${ImagingStats} fid="treats" />` : cur === 'wardrobe' ? html`<${Wardrobe} />`
+    ${cur === 'sleep' ? html`<${SleepStats} />` : cur === 'brush' ? html`<${BrushStats} />` : cur === 'shower' ? html`<${ShowerStats} />` : cur === 'intimacy' ? html`<${IntimacyStats} />` : cur === 'haircut' ? html`<${HaircutStats} />` : cur === 'football' ? html`<${FootballStats} />` : cur === 'basketball' ? html`<${BasketballStats} />` : cur === 'travel' ? html`<${TravelStats} />` : cur === 'book' ? html`<${BookStats} />` : cur === 'series' ? html`<${SeriesStats} />` : cur === 'health' ? html`<${HealthStats} />` : cur === 'labs' ? html`<${LabStats} />` : cur === 'imaging' ? html`<${ImagingStats} />` : cur === 'treats' ? html`<${ImagingStats} fid="treats" />` : cur === 'reports' ? html`<${ImagingStats} fid="reports" />` : cur === 'vaccines' ? html`<${ImagingStats} fid="vaccines" />` : cur === 'wardrobe' ? html`<${Wardrobe} />`
       : cur === 'items' ? html`<${ItemsList} /><div class="section-h" style=${{ marginTop: '22px' }}>Dönem istatistikleri</div>${periodBar}<${ItemStats} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`
       : html`${periodBar}<${Body} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`}`;
   const addBtn = html`<button class="linkbtn" onClick=${() => Nav.push(ItemTypePick)}>Arşive ekle</button>`;
@@ -1076,18 +1076,18 @@ function ImagingStats({ fid = 'imgs' }) {
   const c = LIST_CFG[fid];
   const [kind, setKind] = useState(null);
   const all = [];
-  for (const a of Store.list('activities')) if (a.values && Array.isArray(a.values[fid]) && !a.approx && a.start <= Date.now()) for (const r of a.values[fid]) if (r && (r.k || r.area)) all.push({ ...r, t: r.date || a.start, a });
+  for (const a of Store.list('activities')) if (a.values && Array.isArray(a.values[fid]) && !a.approx && a.start <= Date.now()) for (const r of a.values[fid]) if (r && (r.k || r.area || r.days != null || r.dose != null)) all.push({ ...r, t: r.date || a.start, a });
   all.sort((x, y) => y.t - x.t);
   if (!all.length) return html`<${Empty} title=${'Henüz ' + c.title.toLocaleLowerCase('tr') + ' yok'}>+ › Hastane ziyareti › Neler yapıldı: ${c.title}.<//>`;
   const kinds = {}; for (const r of all) kinds[r.k || 'Diğer'] = (kinds[r.k || 'Diğer'] || 0) + 1;
   const list = kind ? all.filter((r) => (r.k || 'Diğer') === kind) : all;
   return html`
-    <div class="tiles" style=${{ marginTop: '12px' }}><${Tile} k=${c.Word} v=${all.length} />${c.res ? html`<${Tile} k="Anormal" v=${all.filter((r) => r.res === 'Anormal').length} />` : html`<${Tile} k="Tür" v=${Object.keys(kinds).length} />`}<${Tile} k=${'Son ' + c.word} v=${F.shortDate(all[0].t)} /></div>
+    <div class="tiles" style=${{ marginTop: '12px' }}><${Tile} k=${c.Word} v=${all.length} />${c.res ? html`<${Tile} k="Anormal" v=${all.filter((r) => r.res === 'Anormal').length} />` : c.days ? html`<${Tile} k="Toplam gün" v=${all.reduce((t, r) => t + (r.days || 0), 0)} />` : html`<${Tile} k="Tür" v=${Object.keys(kinds).length} />`}<${Tile} k=${'Son ' + c.word} v=${F.shortDate(all[0].t)} /></div>
     <div class="section-h">Türler</div>
     <div class="chips" id=${c.pre + '-kinds'} style=${{ flexWrap: 'wrap' }}><button class=${'chip' + (!kind ? ' on' : '')} onClick=${() => setKind(null)}>Hepsi</button>${Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => html`<button class=${'chip' + (kind === k ? ' on' : '')} onClick=${() => setKind(k)}>${k} · ${n}</button>`)}</div>
     <div class="section-h"><span>${c.plural}</span><span class="right muted">${list.length}</span></div>
     <div class="group" id=${c.pre + '-list'}>${list.map((r) => html`<button class="row tap" onClick=${() => Nav.push(ActivityDetail, { id: r.a.id })}>
-      <span class="badge sm" style=${{ '--c': c.color }}>${c.emoji}</span><div class="main"><div class="title">${[r.k, r.area && '(' + r.area + ')'].filter(Boolean).join(' ')}${r.res && html` · <span class=${r.res === 'Anormal' ? 'lab-out' : 'muted'}>${r.res}</span>`}</div>
+      <span class="badge sm" style=${{ '--c': c.color }}>${c.emoji}</span><div class="main"><div class="title">${[r.k || c.Word, r.area && '(' + r.area + ')', r.dose && '· ' + r.dose + '. doz', r.days && '· ' + r.days + ' gün'].filter(Boolean).join(' ')}${r.res && html` · <span class=${r.res === 'Anormal' ? 'lab-out' : 'muted'}>${r.res}</span>`}</div>
       <div class="sub">${[F.shortDate(r.t), r.a.values.inst, r.a.values.branch, r.note].filter(Boolean).join(' · ')}</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`)}</div>
   `;
 }

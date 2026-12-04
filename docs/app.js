@@ -101,7 +101,7 @@ function fieldDisplay(f, v) {
     case 'place': { const p = Store.get('places', v); return p ? p.name : null; }
     case 'item': { const it = Store.get('items', v); return it ? it.title || 'Adsız' : null; }
     case 'names': case 'multi': return Array.isArray(v) ? (v.length ? v.join(', ') : null) : String(v);
-    case 'imaging': { const r = (Array.isArray(v) ? v : []).filter((x) => x && (x.k || x.area)); return r.length ? r.map((x) => [x.k, x.area && '(' + x.area + ')', x.res, x.date && F.shortDate(x.date)].filter(Boolean).join(' ')).join(' · ') : null; }
+    case 'imaging': { const r = (Array.isArray(v) ? v : []).filter((x) => x && (x.k || x.area)); return r.length ? r.map((x) => [x.k, x.area && '(' + x.area + ')', x.dose && x.dose + '. doz', x.days && x.days + ' gün', x.res, x.date && F.shortDate(x.date)].filter(Boolean).join(' ')).join(' · ') : null; }
     case 'labs': { const r = (Array.isArray(v) ? v : []).filter((x) => x && x.n); return r.length ? r.map((x) => x.n + (x.v != null ? ' ' + F.num(x.v) + (x.u ? ' ' + x.u : '') + (x.hi != null && x.v > x.hi ? ' ↑' : x.lo != null && x.v < x.lo ? ' ↓' : '') : ' (sonuç bekleniyor)')).join(' · ') : null; }
     default: return String(v);
   }
@@ -340,9 +340,14 @@ const IMG_AREAS = ['Akciğer', 'Beyin', 'Boyun', 'Bel', 'Sırt', 'Diz', 'Omuz', 
 const TREAT_KINDS = ['Serum', 'İğne', 'Pansuman', 'Dikiş', 'Alçı / atel', 'Ameliyat', 'Fizik tedavi', 'Nebül (buhar)', 'Kulak yıkama', 'Dolgu', 'Kanal tedavisi', 'Diş çekimi', 'Diş taşı temizliği'];
 const TREAT_AREAS = ['Sağ el', 'Sol el', 'Sağ kol', 'Sol kol', 'Sağ diz', 'Sol diz', 'Sağ ayak', 'Sol ayak', 'Baş', 'Yüz', 'Bel', 'Sırt', 'Karın', 'Kalça', 'Sağ kulak', 'Sol kulak', 'Diş'];
 /** Liste pencereleri (alan kimliğine göre): görüntüleme ve tedavi/işlem. */
+const VAX_KINDS = ['Grip', 'Tetanoz', 'Hepatit A', 'Hepatit B', 'Zatürre (pnömokok)', 'COVID-19', 'HPV', 'Kuduz'];
+const REPORT_KINDS = ['İstirahat raporu', 'Sağlık Kurulu Raporu', 'Tek Hekim Raporu'];
 const LIST_CFG = {
   imgs: { title: 'Görüntüleme', emoji: '🩻', color: '#7c3aed', word: 'çekim', Word: 'Çekim', plural: 'Çekimler', pre: 'img', kinds: IMG_KINDS, areas: IMG_AREAS, res: true, areaPh: 'ör. Bel, Diz', notePh: 'Rapordaki kısa bilgi' },
-  treats: { title: 'Tedavi / işlem', emoji: '💉', color: '#0891b2', word: 'işlem', Word: 'İşlem', plural: 'İşlemler', pre: 'trt', kinds: TREAT_KINDS, areas: TREAT_AREAS, res: false, areaPh: 'ör. Sol el, Sağ diz', notePh: 'ör. 5 dikiş, 2 ünite serum' },
+  treats: { title: 'Tedavi / işlem', emoji: '🩹', color: '#0891b2', word: 'işlem', Word: 'İşlem', plural: 'İşlemler', pre: 'trt', kinds: TREAT_KINDS, areas: TREAT_AREAS, res: false, areaPh: 'ör. Sol el, Sağ diz', notePh: 'ör. 5 dikiş, 2 ünite serum' },
+  // v0.49.8 (Ahmet): rapor ve aşı da ayrı pencerede; türler hazır + elle yazılan hatırlanır.
+  vaccines: { title: 'Aşı', emoji: '💉', color: '#16a34a', word: 'aşı', Word: 'Aşı', plural: 'Aşılar', pre: 'vax', kinds: VAX_KINDS, noArea: true, dose: true, notePh: 'ör. sol kol, yan etki' },
+  reports: { title: 'Rapor', emoji: '📄', color: '#ca8a04', word: 'rapor', Word: 'Rapor', plural: 'Raporlar', pre: 'rep', kinds: REPORT_KINDS, noArea: true, days: true, notePh: 'ör. işe verildi' },
 };
 const HOSPITAL = { name: 'Hastane ziyareti', emoji: '🏥', color: '#e11d48', usesDuration: true, durationInput: true, defaultDur: 10, quick: [5, 10, 15, 20, 30, 45, 60], usesCost: true, usesPlace: true, category: 'Sağlık',
   fields: [fld('diag', 'Hastalık / tanı', 'text', { suggest: DIAGS }), fld('inst', 'Kurum', 'text'),
@@ -357,10 +362,10 @@ const HOSPITAL = { name: 'Hastane ziyareti', emoji: '🏥', color: '#e11d48', us
     fld('treats', 'Tedavi / işlem', 'imaging', { showIf: ['done', TREAT_DONE], keepOld: true }),
     fld('treat', 'Tedavi / işlem (eski)', 'text', { oldOnly: true }),
     fld('meds', 'Reçete / ilaçlar', 'text', { showIf: ['done', 'Reçete'], keepOld: true }),
-    fld('vaccine', 'Aşı', 'text', { suggest: ['Grip', 'Tetanoz', 'Hepatit A', 'Hepatit B', 'Zatürre (pnömokok)', 'COVID-19', 'HPV', 'Kuduz'], showIf: ['done', 'Aşı'], keepOld: true }),
-    fld('vaxDose', 'Doz no', 'number', { showIf: ['done', 'Aşı'], keepOld: true }),
-    fld('report', 'Rapor türü', 'text', { suggest: ['İstirahat raporu', 'Sağlık raporu', 'Sürücü raporu', 'İşe giriş raporu', 'Spor raporu'], showIf: ['done', 'Rapor'], keepOld: true }),
-    fld('reportDays', 'Rapor süresi', 'number', { unit: 'gün', showIf: ['done', 'Rapor'], keepOld: true }),
+    fld('vaccines', 'Aşı', 'imaging', { showIf: ['done', 'Aşı'], keepOld: true }),
+    fld('reports', 'Rapor', 'imaging', { showIf: ['done', 'Rapor'], keepOld: true }),
+    fld('vaccine', 'Aşı (eski)', 'text', { oldOnly: true }), fld('vaxDose', 'Doz no (eski)', 'number', { oldOnly: true }),
+    fld('report', 'Rapor türü (eski)', 'text', { oldOnly: true }), fld('reportDays', 'Rapor süresi (eski)', 'number', { unit: 'gün', oldOnly: true }),
     fld('nextCheck', 'Sonraki kontrol', 'date')] };
 // Sağlık ölçümü: hangisini ölçtüysen onu girersin; boy son ölçümden gelir, VKİ kilo ve boydan hesaplanır.
 const MEASURE = { name: 'Sağlık ölçümü', emoji: '🩺', color: '#0f766e', usesDuration: false, usesCost: false, usesPlace: false, measure: true, noFeed: true, noMap: true, sticky: ['height'], category: 'Sağlık',
@@ -476,8 +481,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.49.7';
-const SEED_VERSION = 72;
+const APP_VERSION = 'v0.49.8';
+const SEED_VERSION = 73;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1198,6 +1203,20 @@ const Store = {
         if (MV[x.visit]) { done.push(MV[x.visit]); delete x.visit; }
         x.done = HOSPITAL_DONE.filter((d) => done.includes(d)); if (!x.done.length) delete x.done;
         this.save('activities', { ...a, values: x });
+      }
+    }
+    if (v < 73 && v > 0) {
+      // v0.49.8 (Ahmet): aşı (vaccines) ve rapor (reports) listeleri; eski tek alanlar listeye taşınır.
+      const hp = this.get('types', 'hospital');
+      if (hp && !(hp.fields || []).some((f) => f.id === 'reports')) {
+        const old = ['vaccine', 'vaxDose', 'report', 'reportDays'], fl = (hp.fields || []).filter((f) => !old.includes(f.id)), i = fl.findIndex((f) => f.id === 'meds');
+        fl.splice(i >= 0 ? i + 1 : fl.length, 0, ...HOSPITAL.fields.filter((f) => ['vaccines', 'reports', ...old].includes(f.id))); this.save('types', { ...hp, fields: fl });
+      }
+      for (const a of this.list('activities')) if (a.typeId === 'hospital' && a.values) {
+        const x = { ...a.values }; let ch = false;
+        if ((x.vaccine || x.vaxDose != null) && !x.vaccines) { x.vaccines = [{ k: x.vaccine || null, dose: x.vaxDose ?? null }]; delete x.vaccine; delete x.vaxDose; ch = true; }
+        if ((x.report || x.reportDays != null) && !x.reports) { x.reports = [{ k: x.report || null, days: x.reportDays ?? null }]; delete x.report; delete x.reportDays; ch = true; }
+        if (ch) { const d = Array.isArray(x.done) ? x.done : []; x.done = HOSPITAL_DONE.filter((k) => d.includes(k) || (k === 'Aşı' && x.vaccines) || (k === 'Rapor' && x.reports)); this.save('activities', { ...a, values: x }); }
       }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
@@ -2465,16 +2484,25 @@ function ImagingSheet({ f, value, onDone }) {
   const c = LIST_CFG[f.id], P = c.pre;
   const [rows, setRows] = useState(() => (Array.isArray(value) && value.length ? value : [{}]));
   const upd = (i, patch) => setRows((o) => o.map((r, k) => (k === i ? { ...r, ...patch } : r)));
-  const areas = [...c.areas]; for (const a of Store.list('activities')) for (const r of ((a.values || {})[f.id] || [])) if (r && r.area && !areas.some((x) => suggestNorm(x) === suggestNorm(r.area))) areas.push(r.area);
-  const done = () => { const n = rows.filter((r) => r && (r.k || r.area || r.note)); onDone(n.length ? n : null); Nav.pop(); };
+  const areas = [...(c.areas || [])], kinds = [...c.kinds]; // v0.49.8: elle yazılan türler de hatırlanır
+  for (const a of Store.list('activities')) for (const r of ((a.values || {})[f.id] || [])) {
+    if (r && r.area && !areas.some((x) => suggestNorm(x) === suggestNorm(r.area))) areas.push(r.area);
+    if (r && r.k && !kinds.some((x) => suggestNorm(x) === suggestNorm(r.k))) kinds.push(r.k);
+  }
+  const [other, setOther] = useState({});
+  const done = () => { const n = rows.filter((r) => r && (r.k || r.area || r.note || r.days != null || r.dose != null)); onDone(n.length ? n : null); Nav.pop(); };
   return html`<${Sheet} title=${c.emoji + ' ' + c.title} left=${html`<button class="linkbtn" onClick=${() => Nav.pop()}>Vazgeç</button>`} right=${html`<button class="linkbtn" id=${P + '-done'} onClick=${done}><b>Tamam</b></button>`}>
     <datalist id=${P + '-areas'}>${areas.map((a) => html`<option value=${a} />`)}</datalist>
     ${rows.map((r, i) => html`<div class="group" style=${{ marginTop: i ? '12px' : 0 }} id=${P + '-row-' + i}>
       <div class="lab-card" style=${{ borderTop: 0 }}>
         <div class="lab-h"><b>${(i + 1) + '. ' + c.word}</b>${rows.length > 1 && html`<button type="button" class="linkbtn" onClick=${() => setRows((o) => o.filter((_, k) => k !== i))}>Sil</button>`}</div>
-        <div class="chips" id=${P + '-k-' + i} style=${{ flexWrap: 'wrap', marginTop: '4px' }}>${[...c.kinds, ...(r.k && !c.kinds.includes(r.k) ? [r.k] : [])].map((k) => html`<button type="button" class=${'chip' + (r.k === k ? ' on' : '')} onClick=${() => upd(i, { k: r.k === k ? null : k })}>${k}</button>`)}</div>
-        <div class="lab-line"><label for=${P + '-area-' + i}>Bölge</label><input class="in" id=${P + '-area-' + i} list=${P + '-areas'} value=${r.area || ''} placeholder=${c.areaPh} autocomplete="off" onInput=${(e) => upd(i, { area: e.target.value })} /></div>
-        <div class="lab-line"><label for=${P + '-date-' + i}>Tarih</label><input class="in" type="date" id=${P + '-date-' + i} value=${r.date ? dayKey(r.date) : ''} onChange=${(e) => upd(i, { date: e.target.value ? new Date(e.target.value + 'T12:00:00').getTime() : null })} /></div>
+        <div class="chips" id=${P + '-k-' + i} style=${{ flexWrap: 'wrap', marginTop: '4px' }}>${[...kinds, ...(r.k && !kinds.includes(r.k) ? [r.k] : [])].map((k) => html`<button type="button" class=${'chip' + (r.k === k ? ' on' : '')} onClick=${() => upd(i, { k: r.k === k ? null : k })}>${k}</button>`)}
+          <button type="button" class="chip" id=${P + '-other-' + i} onClick=${() => setOther((o) => ({ ...o, [i]: !o[i] }))}>+ Başka</button></div>
+        ${other[i] && html`<div class="lab-line"><label for=${P + '-kin-' + i}>Tür</label><input class="in" id=${P + '-kin-' + i} placeholder="Listede yoksa yaz" autocomplete="off" value=${r.k && !kinds.includes(r.k) ? r.k : ''} onInput=${(e) => upd(i, { k: e.target.value || null })} /></div>`}
+        ${c.days && html`<div class="lab-line"><label for=${P + '-days-' + i}>Süre</label><${NumInput} id=${P + '-days-' + i} value=${r.days} placeholder="gün" onChange=${(v) => upd(i, { days: v })} /><span class="unit">gün</span></div>`}
+        ${c.dose && html`<div class="lab-line"><label for=${P + '-dose-' + i}>Doz no</label><${NumInput} id=${P + '-dose-' + i} value=${r.dose} placeholder="ör. 1" onChange=${(v) => upd(i, { dose: v })} /><span class="unit">. doz</span></div>`}
+        ${!c.noArea && html`<div class="lab-line"><label for=${P + '-area-' + i}>Bölge</label><input class="in" id=${P + '-area-' + i} list=${P + '-areas'} value=${r.area || ''} placeholder=${c.areaPh} autocomplete="off" onInput=${(e) => upd(i, { area: e.target.value })} /></div>`}
+        <div class="lab-line"><label for=${P + '-date-' + i}>${c.days ? 'Başlangıç' : 'Tarih'}</label><input class="in" type="date" id=${P + '-date-' + i} value=${r.date ? dayKey(r.date) : ''} onChange=${(e) => upd(i, { date: e.target.value ? new Date(e.target.value + 'T12:00:00').getTime() : null })} /></div>
         ${c.res && html`<div class="lab-line"><label>Sonuç</label><div class="chips" id=${P + '-res-' + i}>${['Normal', 'Anormal'].map((x) => html`<button type="button" class=${'chip' + (r.res === x ? ' on' : '')} onClick=${() => upd(i, { res: r.res === x ? null : x })}>${x}</button>`)}</div></div>`}
         <div class="lab-line"><label for=${P + '-note-' + i}>Not</label><input class="in" id=${P + '-note-' + i} value=${r.note || ''} placeholder=${c.notePh} onInput=${(e) => upd(i, { note: e.target.value })} /></div>
       </div></div>`)}
@@ -2543,8 +2571,8 @@ function FieldInput({ f, value, onChange, typeId, values, setVal, type }) {
   }
   if (f.kind === 'imaging') { // v0.49.5: görüntüleme (v0.49.6 tedavi/işlem de) ayrı pencerede; formda özet
     const c = LIST_CFG[f.id] || LIST_CFG.imgs;
-    const rows = (Array.isArray(value) ? value : []).filter((r) => r && (r.k || r.area)), bad = rows.filter((r) => r.res === 'Anormal').length;
-    const sum = rows.length ? rows.map((r) => [r.k, r.area && '(' + r.area + ')'].filter(Boolean).join(' ')).join(', ') + (bad ? ' · ' + bad + ' anormal' : '') : c.Word + ' ekle';
+    const rows = (Array.isArray(value) ? value : []).filter((r) => r && (r.k || r.area || r.days != null || r.dose != null)), bad = rows.filter((r) => r.res === 'Anormal').length;
+    const sum = rows.length ? rows.map((r) => [r.k, r.area && '(' + r.area + ')', r.dose && r.dose + '. doz', r.days && r.days + ' gün'].filter(Boolean).join(' ')).join(', ') + (bad ? ' · ' + bad + ' anormal' : '') : c.Word + ' ekle';
     return html`<button class="row tap" id=${id} onClick=${() => Nav.push(ImagingSheet, { f, value, onDone: onChange })}>
       <span class="badge sm" style=${{ '--c': c.color }}>${c.emoji}</span><div class="main"><div class="title">${f.name}</div><div class=${'sub' + (bad ? ' lab-out' : '')}>${sum}</div></div>
       <span class="chev"><${Icon} name="right" size=${18} /></span></button>`;
@@ -3677,7 +3705,7 @@ function StatsScreen({ section = 'acts', asTab = false }) {
   // Bölümler veri olmasa da hep görünür (Ahmet, v0.34): Genel, Aktiviteler, Sağlık.
   const groups = [['', [['acts', '📊 Genel'], ['money', '💰 Para'], ['items', '🗄️ Arşiv'], ['wardrobe', '👕 Gardırop']]],
     ['Aktiviteler', [['sleep', '😴 Uyku'], ['brush', '🪥 Diş fırçalama'], ['shower', '🚿 Duş'], ['haircut', '💈 Tıraş'], ['book', '📚 Kitap'], ['series', '📺 Dizi'], ['football', '⚽ Futbol'], ['basketball', '🏀 Basketbol'], ['travel', '✈️ Seyahat']]],
-    ['Sağlık', [['health', '⚖️ Boy-kilo'], ['labs', '🧪 Tahliller'], ['imaging', '🩻 Görüntüleme'], ['treats', '💉 Tedavi / işlem'], ['intimacy', '❤️ Cinsel aktivite']]]];
+    ['Sağlık', [['health', '⚖️ Boy-kilo'], ['labs', '🧪 Tahliller'], ['imaging', '🩻 Görüntüleme'], ['treats', '🩹 Tedavi / işlem'], ['reports', '📄 Raporlar'], ['vaccines', '💉 Aşılar'], ['intimacy', '❤️ Cinsel aktivite']]]];
   const secs = groups.flatMap((g) => g[1]);
   const cur = secs.some((x) => x[0] === sec) ? sec : 'acts';
   const Body = { acts: ActStats, money: MoneyStats, items: ItemStats }[cur];
@@ -3695,7 +3723,7 @@ function StatsScreen({ section = 'acts', asTab = false }) {
       <span class="badge sm" style=${{ '--c': '#ca8a04' }}>📍</span><div class="main"><div class="title">Bilgisi girilmemiş ${pend} mekân</div><div class="sub">Türünü ve haritadaki yerini gir</div></div>
       <span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`}
     ${groups.map(([g, list]) => html`<div class="secgroup">${g && html`<div class="seclbl">${g}</div>`}<div class="chips sections">${list.map(([k, l]) => html`<button class=${'chip' + (cur === k ? ' on' : '')} onClick=${() => setSec(k)}>${l}</button>`)}</div></div>`)}
-    ${cur === 'sleep' ? html`<${SleepStats} />` : cur === 'brush' ? html`<${BrushStats} />` : cur === 'shower' ? html`<${ShowerStats} />` : cur === 'intimacy' ? html`<${IntimacyStats} />` : cur === 'haircut' ? html`<${HaircutStats} />` : cur === 'football' ? html`<${FootballStats} />` : cur === 'basketball' ? html`<${BasketballStats} />` : cur === 'travel' ? html`<${TravelStats} />` : cur === 'book' ? html`<${BookStats} />` : cur === 'series' ? html`<${SeriesStats} />` : cur === 'health' ? html`<${HealthStats} />` : cur === 'labs' ? html`<${LabStats} />` : cur === 'imaging' ? html`<${ImagingStats} />` : cur === 'treats' ? html`<${ImagingStats} fid="treats" />` : cur === 'wardrobe' ? html`<${Wardrobe} />`
+    ${cur === 'sleep' ? html`<${SleepStats} />` : cur === 'brush' ? html`<${BrushStats} />` : cur === 'shower' ? html`<${ShowerStats} />` : cur === 'intimacy' ? html`<${IntimacyStats} />` : cur === 'haircut' ? html`<${HaircutStats} />` : cur === 'football' ? html`<${FootballStats} />` : cur === 'basketball' ? html`<${BasketballStats} />` : cur === 'travel' ? html`<${TravelStats} />` : cur === 'book' ? html`<${BookStats} />` : cur === 'series' ? html`<${SeriesStats} />` : cur === 'health' ? html`<${HealthStats} />` : cur === 'labs' ? html`<${LabStats} />` : cur === 'imaging' ? html`<${ImagingStats} />` : cur === 'treats' ? html`<${ImagingStats} fid="treats" />` : cur === 'reports' ? html`<${ImagingStats} fid="reports" />` : cur === 'vaccines' ? html`<${ImagingStats} fid="vaccines" />` : cur === 'wardrobe' ? html`<${Wardrobe} />`
       : cur === 'items' ? html`<${ItemsList} /><div class="section-h" style=${{ marginTop: '22px' }}>Dönem istatistikleri</div>${periodBar}<${ItemStats} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`
       : html`${periodBar}<${Body} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`}`;
   const addBtn = html`<button class="linkbtn" onClick=${() => Nav.push(ItemTypePick)}>Arşive ekle</button>`;
@@ -4636,18 +4664,18 @@ function ImagingStats({ fid = 'imgs' }) {
   const c = LIST_CFG[fid];
   const [kind, setKind] = useState(null);
   const all = [];
-  for (const a of Store.list('activities')) if (a.values && Array.isArray(a.values[fid]) && !a.approx && a.start <= Date.now()) for (const r of a.values[fid]) if (r && (r.k || r.area)) all.push({ ...r, t: r.date || a.start, a });
+  for (const a of Store.list('activities')) if (a.values && Array.isArray(a.values[fid]) && !a.approx && a.start <= Date.now()) for (const r of a.values[fid]) if (r && (r.k || r.area || r.days != null || r.dose != null)) all.push({ ...r, t: r.date || a.start, a });
   all.sort((x, y) => y.t - x.t);
   if (!all.length) return html`<${Empty} title=${'Henüz ' + c.title.toLocaleLowerCase('tr') + ' yok'}>+ › Hastane ziyareti › Neler yapıldı: ${c.title}.<//>`;
   const kinds = {}; for (const r of all) kinds[r.k || 'Diğer'] = (kinds[r.k || 'Diğer'] || 0) + 1;
   const list = kind ? all.filter((r) => (r.k || 'Diğer') === kind) : all;
   return html`
-    <div class="tiles" style=${{ marginTop: '12px' }}><${Tile} k=${c.Word} v=${all.length} />${c.res ? html`<${Tile} k="Anormal" v=${all.filter((r) => r.res === 'Anormal').length} />` : html`<${Tile} k="Tür" v=${Object.keys(kinds).length} />`}<${Tile} k=${'Son ' + c.word} v=${F.shortDate(all[0].t)} /></div>
+    <div class="tiles" style=${{ marginTop: '12px' }}><${Tile} k=${c.Word} v=${all.length} />${c.res ? html`<${Tile} k="Anormal" v=${all.filter((r) => r.res === 'Anormal').length} />` : c.days ? html`<${Tile} k="Toplam gün" v=${all.reduce((t, r) => t + (r.days || 0), 0)} />` : html`<${Tile} k="Tür" v=${Object.keys(kinds).length} />`}<${Tile} k=${'Son ' + c.word} v=${F.shortDate(all[0].t)} /></div>
     <div class="section-h">Türler</div>
     <div class="chips" id=${c.pre + '-kinds'} style=${{ flexWrap: 'wrap' }}><button class=${'chip' + (!kind ? ' on' : '')} onClick=${() => setKind(null)}>Hepsi</button>${Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => html`<button class=${'chip' + (kind === k ? ' on' : '')} onClick=${() => setKind(k)}>${k} · ${n}</button>`)}</div>
     <div class="section-h"><span>${c.plural}</span><span class="right muted">${list.length}</span></div>
     <div class="group" id=${c.pre + '-list'}>${list.map((r) => html`<button class="row tap" onClick=${() => Nav.push(ActivityDetail, { id: r.a.id })}>
-      <span class="badge sm" style=${{ '--c': c.color }}>${c.emoji}</span><div class="main"><div class="title">${[r.k, r.area && '(' + r.area + ')'].filter(Boolean).join(' ')}${r.res && html` · <span class=${r.res === 'Anormal' ? 'lab-out' : 'muted'}>${r.res}</span>`}</div>
+      <span class="badge sm" style=${{ '--c': c.color }}>${c.emoji}</span><div class="main"><div class="title">${[r.k || c.Word, r.area && '(' + r.area + ')', r.dose && '· ' + r.dose + '. doz', r.days && '· ' + r.days + ' gün'].filter(Boolean).join(' ')}${r.res && html` · <span class=${r.res === 'Anormal' ? 'lab-out' : 'muted'}>${r.res}</span>`}</div>
       <div class="sub">${[F.shortDate(r.t), r.a.values.inst, r.a.values.branch, r.note].filter(Boolean).join(' · ')}</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`)}</div>
   `;
 }

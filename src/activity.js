@@ -469,16 +469,25 @@ function ImagingSheet({ f, value, onDone }) {
   const c = LIST_CFG[f.id], P = c.pre;
   const [rows, setRows] = useState(() => (Array.isArray(value) && value.length ? value : [{}]));
   const upd = (i, patch) => setRows((o) => o.map((r, k) => (k === i ? { ...r, ...patch } : r)));
-  const areas = [...c.areas]; for (const a of Store.list('activities')) for (const r of ((a.values || {})[f.id] || [])) if (r && r.area && !areas.some((x) => suggestNorm(x) === suggestNorm(r.area))) areas.push(r.area);
-  const done = () => { const n = rows.filter((r) => r && (r.k || r.area || r.note)); onDone(n.length ? n : null); Nav.pop(); };
+  const areas = [...(c.areas || [])], kinds = [...c.kinds]; // v0.49.8: elle yazılan türler de hatırlanır
+  for (const a of Store.list('activities')) for (const r of ((a.values || {})[f.id] || [])) {
+    if (r && r.area && !areas.some((x) => suggestNorm(x) === suggestNorm(r.area))) areas.push(r.area);
+    if (r && r.k && !kinds.some((x) => suggestNorm(x) === suggestNorm(r.k))) kinds.push(r.k);
+  }
+  const [other, setOther] = useState({});
+  const done = () => { const n = rows.filter((r) => r && (r.k || r.area || r.note || r.days != null || r.dose != null)); onDone(n.length ? n : null); Nav.pop(); };
   return html`<${Sheet} title=${c.emoji + ' ' + c.title} left=${html`<button class="linkbtn" onClick=${() => Nav.pop()}>Vazgeç</button>`} right=${html`<button class="linkbtn" id=${P + '-done'} onClick=${done}><b>Tamam</b></button>`}>
     <datalist id=${P + '-areas'}>${areas.map((a) => html`<option value=${a} />`)}</datalist>
     ${rows.map((r, i) => html`<div class="group" style=${{ marginTop: i ? '12px' : 0 }} id=${P + '-row-' + i}>
       <div class="lab-card" style=${{ borderTop: 0 }}>
         <div class="lab-h"><b>${(i + 1) + '. ' + c.word}</b>${rows.length > 1 && html`<button type="button" class="linkbtn" onClick=${() => setRows((o) => o.filter((_, k) => k !== i))}>Sil</button>`}</div>
-        <div class="chips" id=${P + '-k-' + i} style=${{ flexWrap: 'wrap', marginTop: '4px' }}>${[...c.kinds, ...(r.k && !c.kinds.includes(r.k) ? [r.k] : [])].map((k) => html`<button type="button" class=${'chip' + (r.k === k ? ' on' : '')} onClick=${() => upd(i, { k: r.k === k ? null : k })}>${k}</button>`)}</div>
-        <div class="lab-line"><label for=${P + '-area-' + i}>Bölge</label><input class="in" id=${P + '-area-' + i} list=${P + '-areas'} value=${r.area || ''} placeholder=${c.areaPh} autocomplete="off" onInput=${(e) => upd(i, { area: e.target.value })} /></div>
-        <div class="lab-line"><label for=${P + '-date-' + i}>Tarih</label><input class="in" type="date" id=${P + '-date-' + i} value=${r.date ? dayKey(r.date) : ''} onChange=${(e) => upd(i, { date: e.target.value ? new Date(e.target.value + 'T12:00:00').getTime() : null })} /></div>
+        <div class="chips" id=${P + '-k-' + i} style=${{ flexWrap: 'wrap', marginTop: '4px' }}>${[...kinds, ...(r.k && !kinds.includes(r.k) ? [r.k] : [])].map((k) => html`<button type="button" class=${'chip' + (r.k === k ? ' on' : '')} onClick=${() => upd(i, { k: r.k === k ? null : k })}>${k}</button>`)}
+          <button type="button" class="chip" id=${P + '-other-' + i} onClick=${() => setOther((o) => ({ ...o, [i]: !o[i] }))}>+ Başka</button></div>
+        ${other[i] && html`<div class="lab-line"><label for=${P + '-kin-' + i}>Tür</label><input class="in" id=${P + '-kin-' + i} placeholder="Listede yoksa yaz" autocomplete="off" value=${r.k && !kinds.includes(r.k) ? r.k : ''} onInput=${(e) => upd(i, { k: e.target.value || null })} /></div>`}
+        ${c.days && html`<div class="lab-line"><label for=${P + '-days-' + i}>Süre</label><${NumInput} id=${P + '-days-' + i} value=${r.days} placeholder="gün" onChange=${(v) => upd(i, { days: v })} /><span class="unit">gün</span></div>`}
+        ${c.dose && html`<div class="lab-line"><label for=${P + '-dose-' + i}>Doz no</label><${NumInput} id=${P + '-dose-' + i} value=${r.dose} placeholder="ör. 1" onChange=${(v) => upd(i, { dose: v })} /><span class="unit">. doz</span></div>`}
+        ${!c.noArea && html`<div class="lab-line"><label for=${P + '-area-' + i}>Bölge</label><input class="in" id=${P + '-area-' + i} list=${P + '-areas'} value=${r.area || ''} placeholder=${c.areaPh} autocomplete="off" onInput=${(e) => upd(i, { area: e.target.value })} /></div>`}
+        <div class="lab-line"><label for=${P + '-date-' + i}>${c.days ? 'Başlangıç' : 'Tarih'}</label><input class="in" type="date" id=${P + '-date-' + i} value=${r.date ? dayKey(r.date) : ''} onChange=${(e) => upd(i, { date: e.target.value ? new Date(e.target.value + 'T12:00:00').getTime() : null })} /></div>
         ${c.res && html`<div class="lab-line"><label>Sonuç</label><div class="chips" id=${P + '-res-' + i}>${['Normal', 'Anormal'].map((x) => html`<button type="button" class=${'chip' + (r.res === x ? ' on' : '')} onClick=${() => upd(i, { res: r.res === x ? null : x })}>${x}</button>`)}</div></div>`}
         <div class="lab-line"><label for=${P + '-note-' + i}>Not</label><input class="in" id=${P + '-note-' + i} value=${r.note || ''} placeholder=${c.notePh} onInput=${(e) => upd(i, { note: e.target.value })} /></div>
       </div></div>`)}
@@ -547,8 +556,8 @@ function FieldInput({ f, value, onChange, typeId, values, setVal, type }) {
   }
   if (f.kind === 'imaging') { // v0.49.5: görüntüleme (v0.49.6 tedavi/işlem de) ayrı pencerede; formda özet
     const c = LIST_CFG[f.id] || LIST_CFG.imgs;
-    const rows = (Array.isArray(value) ? value : []).filter((r) => r && (r.k || r.area)), bad = rows.filter((r) => r.res === 'Anormal').length;
-    const sum = rows.length ? rows.map((r) => [r.k, r.area && '(' + r.area + ')'].filter(Boolean).join(' ')).join(', ') + (bad ? ' · ' + bad + ' anormal' : '') : c.Word + ' ekle';
+    const rows = (Array.isArray(value) ? value : []).filter((r) => r && (r.k || r.area || r.days != null || r.dose != null)), bad = rows.filter((r) => r.res === 'Anormal').length;
+    const sum = rows.length ? rows.map((r) => [r.k, r.area && '(' + r.area + ')', r.dose && r.dose + '. doz', r.days && r.days + ' gün'].filter(Boolean).join(' ')).join(', ') + (bad ? ' · ' + bad + ' anormal' : '') : c.Word + ' ekle';
     return html`<button class="row tap" id=${id} onClick=${() => Nav.push(ImagingSheet, { f, value, onDone: onChange })}>
       <span class="badge sm" style=${{ '--c': c.color }}>${c.emoji}</span><div class="main"><div class="title">${f.name}</div><div class=${'sub' + (bad ? ' lab-out' : '')}>${sum}</div></div>
       <span class="chev"><${Icon} name="right" size=${18} /></span></button>`;
