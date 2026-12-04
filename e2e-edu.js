@@ -41,7 +41,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   console.log('edu labels:', await lb('Eğitim Adı'), await lb('Eğitimi Veren Kurum'), await lb('Eğitim Şekli'), await lb('Sertifika'), await lb('Eğitim genel başlangıç tarihi'), await lb('Eğitim genel bitiş tarihi'), '| platform(yüz yüze)', await page.locator('#f-platform').count(), '| place', await page.locator('.section-h:has-text("Eğitim yeri")').count());
   await page.click('.seg button:text-is("Online")'); await page.waitForTimeout(150);
   console.log('online: platform', await page.locator('#f-platform').count(), '| place', await page.locator('.section-h:has-text("Eğitim yeri")').count());
-  await page.click('#f-platform'); await page.waitForTimeout(150); console.log('Udemy option:', await page.locator('text=Udemy').count());
+  await page.click('#f-platform'); await page.waitForTimeout(150); console.log('Udemy/USES/UEK option:', await page.locator('text=Udemy').count(), await page.locator('text=USES').count(), await page.locator('text=Uzaktan Eğitim Kapısı').count());
   await page.fill('#f-name', 'Excel Kursu'); await page.fill('#f-inst', 'Akademi X'); await page.fill('#f-platform', 'Benim Platformum'); await page.click('.seg button:text-is("Sertifikalı")');
   await page.fill('#f-eduStart', '2026-10-01'); await page.fill('#f-eduEnd', '2027-01-15'); await page.fill('#act-amount', '1500');
   await page.screenshot({ path: S + 'ed-edu2.png', fullPage: true });

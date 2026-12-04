@@ -378,10 +378,10 @@ const SHOPPING = { id: 'shopping', name: 'Alışveriş', emoji: '🛍️', color
   placeIf: ['where', 'Mağazada'], defaultVals: { where: 'Mağazada' }, quietIf: ['where', ONLINE],
   fields: [fld('where', 'Nereden', 'choice', { options: ['Mağazada', ONLINE], seg: true }), fld('what', 'Ne aldım', 'text')] };
 // v0.50 EĞİTİM (Ahmet): Online → Platform (mekân yok), Yüz Yüze → mekân; sertifika; genel başlangıç/bitiş yalnız bilgi (takvime/akışa düşmez). Gider Eğitim › Eğitim Ücreti.
-const EDU_PLATFORMS = ['Udemy', 'Coursera', 'YouTube', 'Zoom', 'Microsoft Teams', 'Google Meet', 'BTK Akademi', 'Türkiye Yüzyılı Maarif'];
+const EDU_PLATFORMS = ['Udemy', 'Coursera', 'YouTube', 'Zoom', 'Microsoft Teams', 'Google Meet', 'BTK Akademi', 'Türkiye Yüzyılı Maarif', 'USES', 'Uzaktan Eğitim Kapısı'];
 const EDU_FACE = 'Yüz Yüze';
 const EDUCATION = { name: 'Eğitim', emoji: '🎓', color: '#2563eb', durationInput: true, defaultDur: 60, quick: [30, 45, 60, 90, 120, 180, 240], placeLabel: 'Eğitim yeri', usesCost: true, usesPlace: true, category: 'Eğitim',
-  placeIf: ['mode', EDU_FACE], defaultVals: { mode: EDU_FACE },
+  atHome: true, placeBy: 'mode', homeUnless: ['mode', EDU_FACE], defaultVals: { mode: EDU_FACE }, // v0.50.1: online'da da mekân (varsayılan Ev)
   fields: [fld('name', 'Eğitim Adı', 'text'), fld('inst', 'Eğitimi Veren Kurum', 'text', { suggest: [] }), fld('mode', 'Eğitim Şekli', 'choice', { options: [EDU_FACE, 'Online'], seg: true }),
     fld('platform', 'Platform', 'text', { suggest: EDU_PLATFORMS, showIf: ['mode', 'Online'] }), fld('cert', 'Sertifika', 'choice', { options: ['Sertifikalı', 'Sertifikasız'], seg: true }),
     fld('eduStart', 'Eğitim genel başlangıç tarihi', 'date'), fld('eduEnd', 'Eğitim genel bitiş tarihi', 'date')] };
@@ -490,8 +490,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.50';
-const SEED_VERSION = 76;
+const APP_VERSION = 'v0.50.1';
+const SEED_VERSION = 77;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1246,7 +1246,7 @@ const Store = {
     if (v < 76 && v > 0) {
       // v0.50 EĞİTİM (Ahmet): yeni alanlar (Ad → Eğitim Adı, Kurum → Eğitimi Veren Kurum); eski kayıtlar Yüz Yüze sayılır; gider Eğitim › Eğitim Ücreti (eski Eğitim giderleri taşınır).
       const et = this.get('types', 'education');
-      if (et) { const keep = (et.fields || []).filter((f) => !EDUCATION.fields.some((x) => x.id === f.id)); this.save('types', { ...et, placeIf: EDUCATION.placeIf, defaultVals: EDUCATION.defaultVals, fields: [...EDUCATION.fields, ...keep] }); }
+      if (et) { const keep = (et.fields || []).filter((f) => !EDUCATION.fields.some((x) => x.id === f.id)); this.save('types', { ...et, defaultVals: EDUCATION.defaultVals, fields: [...EDUCATION.fields, ...keep] }); }
       const ed = M.byPath(false, ['Eğitim']), eid = catId(false, 'Eğitim', 'Eğitim Ücreti');
       if (ed && !this.get('cats', eid)) this.save('cats', { id: eid, name: 'Eğitim Ücreti', income: false, parentId: ed, order: M.subs(ed).length });
       for (const a of this.list('activities')) if (a.typeId === 'education') {
@@ -1254,6 +1254,11 @@ const Store = {
         if (ed && a.cost && !a.cost.income && (!a.cost.catId || a.cost.catId === ed)) x.cost = { ...a.cost, catId: eid, category: M.path(eid) };
         this.save('activities', x);
       }
+    }
+    if (v < 77 && v > 0) {
+      // v0.50.1 (Ahmet): Online eğitimde de mekân (varsayılan Ev); Platform'a USES ve Uzaktan Eğitim Kapısı.
+      const et = this.get('types', 'education');
+      if (et) { const { placeIf, ...rest } = et; this.save('types', { ...rest, atHome: true, placeBy: 'mode', homeUnless: EDUCATION.homeUnless, fields: (rest.fields || []).map((f) => (f.id === 'platform' ? { ...f, suggest: [...new Set([...EDU_PLATFORMS, ...(f.suggest || [])])] } : f)) }); }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
