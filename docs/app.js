@@ -498,7 +498,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.56';
+const APP_VERSION = 'v0.57';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -1442,11 +1442,12 @@ const Q = {
   /** Öğe ne zamandan beri kullanılıyor: başlama, yoksa satın alma, yoksa ekleme tarihi. */
   itemSince: (it) => (it && (it.startedAt || (it.buy && it.buy.date) || it.gotAt || it.createdAt)) || null,
   /** Arşive girdiği an: satın alma, hediye/ücretsiz edinme ya da ekleme tarihi. */
-  itemGot: (it) => (it.buy && it.buy.date) || it.gotAt || it.createdAt,
+  // v0.57: listeden aktarılan eski kayıt (it.past) tarihi yoksa bu ayın eklenenlerine sayılmaz.
+  itemGot: (it) => (it.buy && it.buy.date) || it.gotAt || (it.past ? null : it.createdAt),
   /** Kitap ilerlemesi: kullanım kayıtlarındaki okunan sayfaların toplamı / sayfa sayısı. exceptId: düzenlenen kayıt. */
   progress(it, exceptId) {
     const total = it && it.values && typeof it.values.pages === 'number' ? it.values.pages : 0;
-    let read = 0;
+    let read = it && it.values && typeof it.values.readBefore === 'number' ? it.values.readBefore : 0; // v0.57: aktarılan listedeki okunan sayfa
     for (const a of Q.itemUses(it.id)) {
       if (a.id === exceptId || Q.planned(a)) continue;
       const t = Store.get('types', a.typeId);
@@ -1582,6 +1583,7 @@ const Q = {
       if (a.cost && a.cost.amount > 0) out.push({ id: 'a:' + a.id, activityId: a.id, kind: a.cost.income ? 'income' : 'expense', amount: a.cost.amount, income: !!a.cost.income, catId: M.resolve(a.cost, !!a.cost.income), accountId: a.cost.accountId || null, date: (a.ticket && a.ticket.boughtAt) || a.start, title: Q.title(a) });
     }
     for (const it of Store.list('items')) {
+      if (it.past) continue; // v0.57: eski listeden aktarılan kitabın ücreti bilgi içindir, gidere yazılmaz
       if (it.buy && it.buy.amount > 0) out.push({ id: 'i:' + it.id, itemId: it.id, kind: 'expense', amount: it.buy.amount, income: false, catId: M.resolve(it.buy, false), accountId: it.buy.accountId || null, date: it.buy.date || it.createdAt, title: Q.itemTitle(it) });
     }
     for (const m of Store.list('money')) {
@@ -2999,13 +3001,14 @@ function ItemEditor({ typeId, id, closeAll, onSaved, onDraft, initialTitle = '' 
     if (type.episodic && existing && status === 'done' && existing.status === 'done') { const pr = Q.series({ ...existing, values, seasons }); if (pr.pct !== null && pr.pct < 100 && pr.watched > 0) status = 'active'; }
     const rec = {
       id: existing ? existing.id : undefined, typeId: type.id, title, status, values, seasons, note: s.note || '',
-      finishedAt: type.instant ? (b && b.date) || (existing && existing.finishedAt) || Date.now() : status === 'done' ? (existing && existing.status === 'done' && existing.finishedAt) || Date.now() : null,
+      finishedAt: type.instant ? (b && b.date) || (existing && existing.finishedAt) || Date.now() : status === 'done' ? (existing && existing.status === 'done' ? existing.finishedAt || (existing.past ? null : Date.now()) : Date.now()) : null,
       startedAt: s.startedAt || (s.status !== 'queue' && existing && existing.startedAt) || (s.status === 'active' ? Date.now() : null),
       buy: b && (b.amount > 0 || b.seller) ? { amount: b.amount > 0 ? b.amount : null, date: b.date || Date.now(), seller: (b.seller || '').trim(), catId: b.catId || M.typeCat(type), category: M.path(b.catId || M.typeCat(type)), accountId: b.accountId || null } : null,
       acq: type.acquire ? s.acq || 'buy' : undefined,
       gotAt: type.acquire && !bought ? s.gotAt || Date.now() : null,
       giftFrom: type.acquire && s.acq === 'gift' ? (s.giftFrom || '').trim() : '',
       createdAt: existing ? existing.createdAt || Date.now() : Date.now(),
+      ...(existing && existing.past ? { past: true } : {}),
     };
     // v0.52: alışveriş içinden eklenen eşya alışverişle birlikte kaydedilir (satın alma bilgisi oradan).
     if (onDraft) { delete rec.id; onDraft({ ...rec, buy: { catId: (s.buy && s.buy.catId) || M.typeCat(type), category: M.path((s.buy && s.buy.catId) || M.typeCat(type)) }, acq: type.acquire ? 'buy' : undefined }); Nav.pop(); return; }
@@ -4205,7 +4208,7 @@ function MoneyStats({ unit, p, prev }) {
 function ItemStats({ unit, p }) {
   const items = Store.list('items');
   const added = items.filter((i) => { const d = Q.itemGot(i); return d >= p.s && d < p.e; });
-  const finishedAt = (i) => i.status === 'done' ? i.finishedAt || i.updatedAt : null;
+  const finishedAt = (i) => i.status === 'done' ? i.finishedAt || (i.past ? null : i.updatedAt) : null;
   const finished = items.filter((i) => { const d = finishedAt(i); return d && d >= p.s && d < p.e; }).sort((a, b) => finishedAt(b) - finishedAt(a));
   const spent = added.reduce((s, i) => s + (i.buy && i.buy.amount > 0 ? i.buy.amount : 0), 0);
   // Arşive bağlı kullanım kayıtları (okuma, izleme, oynama).

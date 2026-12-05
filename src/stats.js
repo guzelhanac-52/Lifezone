@@ -288,7 +288,7 @@ function MoneyStats({ unit, p, prev }) {
 function ItemStats({ unit, p }) {
   const items = Store.list('items');
   const added = items.filter((i) => { const d = Q.itemGot(i); return d >= p.s && d < p.e; });
-  const finishedAt = (i) => i.status === 'done' ? i.finishedAt || i.updatedAt : null;
+  const finishedAt = (i) => i.status === 'done' ? i.finishedAt || (i.past ? null : i.updatedAt) : null;
   const finished = items.filter((i) => { const d = finishedAt(i); return d && d >= p.s && d < p.e; }).sort((a, b) => finishedAt(b) - finishedAt(a));
   const spent = added.reduce((s, i) => s + (i.buy && i.buy.amount > 0 ? i.buy.amount : 0), 0);
   // Arşive bağlı kullanım kayıtları (okuma, izleme, oynama).

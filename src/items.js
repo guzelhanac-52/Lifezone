@@ -158,13 +158,14 @@ function ItemEditor({ typeId, id, closeAll, onSaved, onDraft, initialTitle = '' 
     if (type.episodic && existing && status === 'done' && existing.status === 'done') { const pr = Q.series({ ...existing, values, seasons }); if (pr.pct !== null && pr.pct < 100 && pr.watched > 0) status = 'active'; }
     const rec = {
       id: existing ? existing.id : undefined, typeId: type.id, title, status, values, seasons, note: s.note || '',
-      finishedAt: type.instant ? (b && b.date) || (existing && existing.finishedAt) || Date.now() : status === 'done' ? (existing && existing.status === 'done' && existing.finishedAt) || Date.now() : null,
+      finishedAt: type.instant ? (b && b.date) || (existing && existing.finishedAt) || Date.now() : status === 'done' ? (existing && existing.status === 'done' ? existing.finishedAt || (existing.past ? null : Date.now()) : Date.now()) : null,
       startedAt: s.startedAt || (s.status !== 'queue' && existing && existing.startedAt) || (s.status === 'active' ? Date.now() : null),
       buy: b && (b.amount > 0 || b.seller) ? { amount: b.amount > 0 ? b.amount : null, date: b.date || Date.now(), seller: (b.seller || '').trim(), catId: b.catId || M.typeCat(type), category: M.path(b.catId || M.typeCat(type)), accountId: b.accountId || null } : null,
       acq: type.acquire ? s.acq || 'buy' : undefined,
       gotAt: type.acquire && !bought ? s.gotAt || Date.now() : null,
       giftFrom: type.acquire && s.acq === 'gift' ? (s.giftFrom || '').trim() : '',
       createdAt: existing ? existing.createdAt || Date.now() : Date.now(),
+      ...(existing && existing.past ? { past: true } : {}),
     };
     // v0.52: alışveriş içinden eklenen eşya alışverişle birlikte kaydedilir (satın alma bilgisi oradan).
     if (onDraft) { delete rec.id; onDraft({ ...rec, buy: { catId: (s.buy && s.buy.catId) || M.typeCat(type), category: M.path((s.buy && s.buy.catId) || M.typeCat(type)) }, acq: type.acquire ? 'buy' : undefined }); Nav.pop(); return; }

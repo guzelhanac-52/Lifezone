@@ -498,7 +498,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.56';
+const APP_VERSION = 'v0.57';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -1442,11 +1442,12 @@ const Q = {
   /** Öğe ne zamandan beri kullanılıyor: başlama, yoksa satın alma, yoksa ekleme tarihi. */
   itemSince: (it) => (it && (it.startedAt || (it.buy && it.buy.date) || it.gotAt || it.createdAt)) || null,
   /** Arşive girdiği an: satın alma, hediye/ücretsiz edinme ya da ekleme tarihi. */
-  itemGot: (it) => (it.buy && it.buy.date) || it.gotAt || it.createdAt,
+  // v0.57: listeden aktarılan eski kayıt (it.past) tarihi yoksa bu ayın eklenenlerine sayılmaz.
+  itemGot: (it) => (it.buy && it.buy.date) || it.gotAt || (it.past ? null : it.createdAt),
   /** Kitap ilerlemesi: kullanım kayıtlarındaki okunan sayfaların toplamı / sayfa sayısı. exceptId: düzenlenen kayıt. */
   progress(it, exceptId) {
     const total = it && it.values && typeof it.values.pages === 'number' ? it.values.pages : 0;
-    let read = 0;
+    let read = it && it.values && typeof it.values.readBefore === 'number' ? it.values.readBefore : 0; // v0.57: aktarılan listedeki okunan sayfa
     for (const a of Q.itemUses(it.id)) {
       if (a.id === exceptId || Q.planned(a)) continue;
       const t = Store.get('types', a.typeId);
@@ -1582,6 +1583,7 @@ const Q = {
       if (a.cost && a.cost.amount > 0) out.push({ id: 'a:' + a.id, activityId: a.id, kind: a.cost.income ? 'income' : 'expense', amount: a.cost.amount, income: !!a.cost.income, catId: M.resolve(a.cost, !!a.cost.income), accountId: a.cost.accountId || null, date: (a.ticket && a.ticket.boughtAt) || a.start, title: Q.title(a) });
     }
     for (const it of Store.list('items')) {
+      if (it.past) continue; // v0.57: eski listeden aktarılan kitabın ücreti bilgi içindir, gidere yazılmaz
       if (it.buy && it.buy.amount > 0) out.push({ id: 'i:' + it.id, itemId: it.id, kind: 'expense', amount: it.buy.amount, income: false, catId: M.resolve(it.buy, false), accountId: it.buy.accountId || null, date: it.buy.date || it.createdAt, title: Q.itemTitle(it) });
     }
     for (const m of Store.list('money')) {
