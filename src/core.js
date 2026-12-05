@@ -378,12 +378,12 @@ const MEASURE = { name: 'Sağlık ölçümü', emoji: '🩺', color: '#0f766e', 
 const ONLINE = 'İnternetten';
 // v0.52 (Ahmet): internette site (hazır liste + elle yazılan hatırlanır); sonra kullanılan eşyalar (fırça, başlık, krampon, kitap, film)
 // ve alınınca biten dergi/gazete/oyun aynı alışverişte arşive eklenir. Tek alışveriş = tek gider (eşyaların kendi ücreti yazılmaz).
-const SHOP_SITES = ['Trendyol', 'Hepsiburada', 'Amazon', 'n11', 'D&R'];
+const SHOP_SITES = ['Amazon', 'Trendyol', 'Hepsiburada', 'n11']; // v0.54 (Ahmet)
 const SHOP_ITEMS = ['i_toothbrush', 'i_brushhead', 'i_cleats', 'i_book', 'i_film', 'i_magazine', 'i_newspaper', 'i_ps5', 'i_pc'];
 const SHOP_FIELDS = () => [fld('where', 'Nereden', 'choice', { options: ['Mağazada', ONLINE], seg: true }), fld('site', 'Site', 'text', { suggest: SHOP_SITES, showIf: ['where', ONLINE] }), fld('what', 'Ne aldım', 'text')];
 const SHOPPING = { id: 'shopping', name: 'Alışveriş', emoji: '🛍️', color: '#059669', usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60, 90, 120], usesCost: true, usesPlace: true, category: 'Alışveriş',
   placeIf: ['where', 'Mağazada'], defaultVals: { where: 'Mağazada' }, quietIf: ['where', ONLINE],
-  buyItems: SHOP_ITEMS, fields: SHOP_FIELDS() };
+  buyItems: SHOP_ITEMS, durHideIf: ['where', ONLINE], fields: SHOP_FIELDS() };
 // v0.50 EĞİTİM (Ahmet): Online → Platform (mekân yok), Yüz Yüze → mekân; sertifika; genel başlangıç/bitiş yalnız bilgi (takvime/akışa düşmez). Gider Eğitim › Eğitim Ücreti.
 const EDU_PLATFORMS = ['Udemy', 'Coursera', 'YouTube', 'Zoom', 'Microsoft Teams', 'Google Meet', 'BTK Akademi', 'Türkiye Yüzyılı Maarif', 'USES', 'Uzaktan Eğitim Kapısı'];
 const EDU_FACE = 'Yüz Yüze';
@@ -498,8 +498,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.53';
-const SEED_VERSION = 79;
+const APP_VERSION = 'v0.54';
+const SEED_VERSION = 80;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1294,6 +1294,12 @@ const Store = {
       if (cf && !cf.archived) this.save('types', { ...cf, archived: true });
       const tr = this.get('types', 'transport');
       if (tr && !tr.noAdd) this.save('types', { ...tr, noAdd: true });
+    }
+    if (v < 80 && v > 0) {
+      // v0.54 (Ahmet): internetten alışverişte süre yok (tek tarih ve saat); hazır siteler Amazon, Trendyol, Hepsiburada, n11 (elle yazılanlar kayıtlardan hatırlanır).
+      const sh = this.get('types', 'shopping');
+      if (sh) this.save('types', { ...sh, durHideIf: ['where', ONLINE], fields: (sh.fields || []).map((f) => (f.id === 'site' ? { ...f, suggest: SHOP_SITES } : f)) });
+      for (const a of this.list('activities')) if (a.typeId === 'shopping' && a.values && a.values.where === ONLINE && a.end) this.save('activities', { ...a, end: null });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
