@@ -407,8 +407,10 @@ function PlaceEditor({ id, initialName = '', initialPt = null, initialOsm = null
   /** Türkiye içindeyse ili, dışındaysa ülkeyi bulur; yurt dışında şehir adı elle yazılır. */
   function pickPoint(p, fly) {
     setPt(p);
-    if (inTurkey(p.lat, p.lon)) { setAbroad(false); setCtry(''); setCity(nearestCity(p.lat, p.lon)); }
-    else { const c = countryAt(p.lat, p.lon); if (!abroad) setCity(''); setAbroad(true); setCtry(c); }
+    // v0.55.2: kıyıdaki noktalar (Beşiktaş, Kadıköy) kaba sınırda denize düşüp 'Yurt dışı' oluyordu; en yakın ülke TR ise Türkiye sayılır.
+    const c = inTurkey(p.lat, p.lon) ? 'TR' : countryAt(p.lat, p.lon);
+    if (c === 'TR') { setAbroad(false); setCtry(''); setCity(nearestCity(p.lat, p.lon)); }
+    else { if (!abroad) setCity(''); setAbroad(true); setCtry(c); }
     if (fly && mapRef.current) mapRef.current.setView([p.lat, p.lon], 13);
   }
 
@@ -420,7 +422,7 @@ function PlaceEditor({ id, initialName = '', initialPt = null, initialOsm = null
     if (r.kind && !kind) setKind(r.kind);
     const p = { lat: r.lat, lon: r.lon };
     setPt(p);
-    if (r.country === 'TR' || (!r.country && inTurkey(p.lat, p.lon))) { setAbroad(false); setCtry(''); setCity(r.city || nearestCity(p.lat, p.lon)); }
+    if (r.country === 'TR' || (!r.country && (inTurkey(p.lat, p.lon) || countryAt(p.lat, p.lon) === 'TR'))) { setAbroad(false); setCtry(''); setCity(r.city || nearestCity(p.lat, p.lon)); }
     else { setAbroad(true); setCtry(r.country || countryAt(p.lat, p.lon)); setCity(r.city || ''); }
     if (mapRef.current) mapRef.current.setView([p.lat, p.lon], 16, { animate: false });
   }
