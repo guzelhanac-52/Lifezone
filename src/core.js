@@ -498,8 +498,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.54';
-const SEED_VERSION = 80;
+const APP_VERSION = 'v0.55';
+const SEED_VERSION = 81;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1301,6 +1301,14 @@ const Store = {
       if (sh) this.save('types', { ...sh, durHideIf: ['where', ONLINE], fields: (sh.fields || []).map((f) => (f.id === 'site' ? { ...f, suggest: SHOP_SITES } : f)) });
       for (const a of this.list('activities')) if (a.typeId === 'shopping' && a.values && a.values.where === ONLINE && a.end) this.save('activities', { ...a, end: null });
     }
+    if (v < 81 && v > 0) {
+      // v0.55 (Ahmet): alışverişte ürün satırları; v0.52'de arşive eklenenler ürün satırı olur (ücretsiz, eşyaya bağlı).
+      for (const a of this.list('activities')) if (a.typeId === 'shopping' && a.values && Array.isArray(a.values.bought) && a.values.bought.length && !Array.isArray(a.values.products)) {
+        const products = a.values.bought.map((id) => this.get('items', id)).filter(Boolean).map((it) => { const t = this.get('types', it.typeId);
+          return { id: newId(), kind: t ? t.name : 'Ürün', title: it.title, brand: (it.values || {}).brand || '', model: (it.values || {}).model || '', count: 1, typeId: it.typeId, itemId: it.id, catId: (it.buy && it.buy.catId) || null }; });
+        if (products.length) this.save('activities', { ...a, values: { ...a.values, products } });
+      }
+    }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
 
@@ -1562,6 +1570,8 @@ const Q = {
     const out = [];
     for (const a of Store.list('activities')) {
       // Önceden alınan biletin parası, bileti aldığın gün çıkar.
+      // v0.55: ürünlü alışverişte gider kategori kategori bölünür.
+      if (a.cost && a.cost.amount > 0 && !a.cost.income && Array.isArray(a.cost.split) && a.cost.split.length > 1) { a.cost.split.forEach((p, i) => out.push({ id: 'a:' + a.id + ':' + i, activityId: a.id, kind: 'expense', amount: p.amount, income: false, catId: Store.get('cats', p.catId) ? p.catId : M.resolve(a.cost, false), accountId: a.cost.accountId || null, date: a.start, title: Q.title(a) })); continue; }
       if (a.cost && a.cost.amount > 0) out.push({ id: 'a:' + a.id, activityId: a.id, kind: a.cost.income ? 'income' : 'expense', amount: a.cost.amount, income: !!a.cost.income, catId: M.resolve(a.cost, !!a.cost.income), accountId: a.cost.accountId || null, date: (a.ticket && a.ticket.boughtAt) || a.start, title: Q.title(a) });
     }
     for (const it of Store.list('items')) {

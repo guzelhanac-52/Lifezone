@@ -2,7 +2,7 @@ const fs = require('fs');
 const r = (p) => fs.readFileSync(__dirname + '/' + p, 'utf8');
 const stripUrls = (css) => css.replace(/[^;{}]*url\([^)]*\)[^;{}]*;?/g, '');
 const css = stripUrls(r('vendor/leaflet.css')) + '\n' + stripUrls(r('vendor/MarkerCluster.css')) + '\n' + r('src/app.css');
-const app = ['core', 'sync', 'ui', 'activity', 'items', 'money', 'stats', 'cycle', 'places', 'route', 'tabs', 'tmap', 'visits', 'more'].map((f) => r(`src/${f}.js`)).join('\n');
+const app = ['core', 'sync', 'ui', 'activity', 'items', 'products', 'money', 'stats', 'cycle', 'places', 'route', 'tabs', 'tmap', 'visits', 'more'].map((f) => r(`src/${f}.js`)).join('\n');
 const out = `<title>Lifezone</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">

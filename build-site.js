@@ -8,7 +8,7 @@ const DATA_REPO = 'guzelhanac-52/lifezone-data';
 
 const stripUrls = (c) => c.replace(/[^;{}]*url\([^)]*\)[^;{}]*;?/g, '');
 const css = stripUrls(r('vendor/leaflet.css')) + '\n' + stripUrls(r('vendor/MarkerCluster.css')) + '\n' + r('src/app.css');
-const app = ['core', 'sync', 'ui', 'activity', 'items', 'money', 'stats', 'cycle', 'places', 'route', 'tabs', 'tmap', 'visits', 'more'].map((f) => r(`src/${f}.js`)).join('\n');
+const app = ['core', 'sync', 'ui', 'activity', 'items', 'products', 'money', 'stats', 'cycle', 'places', 'route', 'tabs', 'tmap', 'visits', 'more'].map((f) => r(`src/${f}.js`)).join('\n');
 const version = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12);
 
 // Yollar göreli: site https://<kullanıcı>.github.io/lifezone/ altında çalışır.
