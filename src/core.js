@@ -498,7 +498,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.52';
+const APP_VERSION = 'v0.53';
 const SEED_VERSION = 79;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -1472,7 +1472,7 @@ const Q = {
     });
   },
   /** Aynı saatte FARKLI bir mekânda kayıt var mı? (İnsan aynı anda iki yerde olamaz; aynı mekânda ya da mekânsız çakışma serbest.)
-   *  Ulaşım ve tarihi belirsiz kayıtlar sayılmaz. Bitişi olmayan kayıt bir an sayılır. Çakışan ilk kaydı döndürür. */
+   *  Bir mekânın içindeki mekân (AVM'deki dükkân) aynı yer sayılır (v0.53). Ulaşım ve tarihi belirsiz kayıtlar sayılmaz. Bitişi olmayan kayıt bir an sayılır. Çakışan ilk kaydı döndürür. */
   placeClash(rec) {
     const live = (a) => { const t = Store.get('types', a.typeId); return !a.approx && !(t && t.transport); };
     if (!live(rec)) return null;
@@ -1482,7 +1482,7 @@ const Q = {
     return Store.list('activities').find((a) => {
       if (a.id === rec.id || !live(a)) return false;
       const p2 = actPlaceId(a);
-      if (!p2 || p2 === pid) return false;
+      if (!p2 || p2 === pid || placeRootId(p2) === placeRootId(pid)) return false;
       const s2 = a.start, e2 = a.end && a.end > a.start ? a.end : a.start;
       if (s1 === e1 && s2 === e2) return false;
       return s1 === e1 ? s2 < s1 && s1 < e2 : s2 === e2 ? s1 < s2 && s2 < e1 : s1 < e2 && s2 < e1;

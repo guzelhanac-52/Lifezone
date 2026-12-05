@@ -26,7 +26,9 @@ function timelineInfo(a, inPlace) {
   const d = Q.duration(a);
   if (d) lines.push(['⏱️', F.time(a.start) + '–' + F.time(a.end) + ' · ' + F.dur(d)]);
   const p = Store.get('places', a.placeId);
-  if (p && !inPlace) lines.push(['📍', [p.name, p.city].filter(Boolean).join(', ')]);
+  const pp = placeParent(p);
+  if (p && !inPlace) lines.push(['📍', [p.name, pp && pp.name, p.city].filter(Boolean).join(', ')]);
+  else if (p && pp) lines.push(['🏬', p.name]);
   if (a.ticket) lines.push(['🎟️', ['Bilet alındı', a.ticket.seat && 'Koltuk ' + a.ticket.seat].filter(Boolean).join(' · ')]);
   return { t, title, lines };
 }
@@ -70,7 +72,9 @@ function placeBlocks(acts) {
     const pid = actPlaceId(a), p = pid && Store.get('places', pid);
     const last = out[out.length - 1];
     // Gece yarısını aşan birleşme yalnız Ev'de (dün son kayıt evde, bugün ilk kayıt evde: hiç çıkmamış gibi).
-    if (p && last && last.kind === 'place' && last.place.id === p.id && (p.id === homeId() || dayKey(a.start) <= dayKey(last.end))) { last.acts.push(a); last.end = Math.max(last.end, a.end || a.start); continue; }
+    // v0.53: AVM ziyareti sürerken içindeki dükkânda yapılan, AVM kutusunun içinde görünür.
+    const inside = p && p.inId && last && last.kind === 'place' && last.place.id !== p.id && placeRootId(p.id) === last.place.id && a.start <= last.end;
+    if (p && last && last.kind === 'place' && (last.place.id === p.id || inside) && (p.id === homeId() || dayKey(a.start) <= dayKey(last.end))) { last.acts.push(a); last.end = Math.max(last.end, a.end || a.start); continue; }
     out.push(p ? { kind: 'place', place: p, acts: [a], start: a.start, end: a.end || a.start } : { kind: 'act', a });
   }
   for (let i = 0; i < out.length; i++) {
@@ -240,7 +244,7 @@ function DayGrid({ acts, day }) {
           const open = () => Nav.push(StayEditor, { block: b });
           return html`<div class=${'dg-b place' + (x.h < 46 ? ' short' : '')} style=${{ ...st, '--c': `hsl(${hashHue(p.name)} 52% 40%)` }} onClick=${open}>
             <div class="dg-t"><b>${placeEmoji(p) || '📍'} ${p.name}</b><span class="num">${range(x)}</span>${cost ? html`<span class="num"> · ${F.money(cost)}</span>` : ''}</div>
-            <div class="dg-acts">${rest.map((a) => { const t = Store.get('types', a.typeId) || {}; return html`<button class="dg-a" onClick=${(e) => { e.stopPropagation(); Nav.push(ActivityDetail, { id: a.id }); }}><span class="num">${F.time(a.start)}</span> ${Q.emoji(a, t)} ${Q.title(a)}</button>`; })}
+            <div class="dg-acts">${rest.map((a) => { const t = Store.get('types', a.typeId) || {}; return html`<button class="dg-a" onClick=${(e) => { e.stopPropagation(); Nav.push(ActivityDetail, { id: a.id }); }}><span class="num">${F.time(a.start)}</span> ${Q.emoji(a, t)} ${Q.title(a)}${a.placeId && a.placeId !== p.id ? html` <i class="dg-in">· ${(Store.get('places', a.placeId) || {}).name}</i>` : ''}</button>`; })}
               ${note && html`<span class="dg-note">📝 ${note}</span>`}</div>
           </div>`;
         }
