@@ -380,7 +380,7 @@ const ONLINE = 'İnternetten';
 // ve alınınca biten dergi/gazete/oyun aynı alışverişte arşive eklenir. Tek alışveriş = tek gider (eşyaların kendi ücreti yazılmaz).
 const SHOP_SITES = ['Amazon', 'Trendyol', 'Hepsiburada', 'n11']; // v0.54 (Ahmet)
 const SHOP_ITEMS = ['i_toothbrush', 'i_brushhead', 'i_cleats', 'i_book', 'i_film', 'i_magazine', 'i_newspaper', 'i_ps5', 'i_pc'];
-const SHOP_FIELDS = () => [fld('where', 'Nereden', 'choice', { options: ['Mağazada', ONLINE], seg: true }), fld('site', 'Site', 'text', { suggest: SHOP_SITES, showIf: ['where', ONLINE] }), fld('what', 'Ne aldım', 'text')];
+const SHOP_FIELDS = () => [fld('where', 'Nereden', 'choice', { options: ['Mağazada', ONLINE], seg: true }), fld('site', 'Site', 'text', { suggest: SHOP_SITES, showIf: ['where', ONLINE] }), fld('what', 'Ne aldım', 'text', { oldOnly: true })]; // v0.55.1 (Ahmet): Ne aldım yok (ürün ekleme var); eski kayıtta doluysa görünür
 const SHOPPING = { id: 'shopping', name: 'Alışveriş', emoji: '🛍️', color: '#059669', usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60, 90, 120], usesCost: true, usesPlace: true, category: 'Alışveriş',
   placeIf: ['where', 'Mağazada'], defaultVals: { where: 'Mağazada' }, quietIf: ['where', ONLINE],
   buyItems: SHOP_ITEMS, durHideIf: ['where', ONLINE], fields: SHOP_FIELDS() };
@@ -498,8 +498,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.55';
-const SEED_VERSION = 81;
+const APP_VERSION = 'v0.55.1';
+const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1309,6 +1309,11 @@ const Store = {
         if (products.length) this.save('activities', { ...a, values: { ...a.values, products } });
       }
     }
+    if (v < 82 && v > 0) {
+      // v0.55.1 (Ahmet): alışverişte 'Ne aldım' sorulmaz (eski kayıtta doluysa görünür kalır).
+      const sh = this.get('types', 'shopping');
+      if (sh) this.save('types', { ...sh, fields: (sh.fields || []).map((f) => (f.id === 'what' ? { ...f, oldOnly: true } : f)) });
+    }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
 
@@ -1550,6 +1555,8 @@ const Q = {
     }
     if (t) {
       if (t.titleBy && a.values && a.values[t.titleBy]) { const tx = (t.fields || []).find((x) => x.kind === 'text'), tv = tx && a.values[tx.id]; return a.values[t.titleBy] + (t.titleSuffix || '') + (tv ? ': ' + tv : ''); }
+      // v0.55.1: alışverişte başlık ürün adlarından (eski kayıtlarda 'Ne aldım').
+      if (t.buyItems && a.values && (a.values.what || (Array.isArray(a.values.products) && a.values.products.length))) return `${t.name}: ${a.values.what || a.values.products.map(prodName).join(', ')}`;
       const f = (t.fields || []).find((x) => x.kind === 'text');
       const v = f && a.values && a.values[f.id];
       if (v) return `${t.name}: ${v}`;
@@ -2372,7 +2379,6 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     };
     if (clashBlock(rec)) return;
     const lines = type.buyItems && Array.isArray(rec.values.products) ? rec.values.products : [];
-    if (lines.length && !rec.values.what) rec.values.what = lines.map(prodName).join(', ');
     // v0.55: gider ürün cinsine göre kategori kategori bölünür.
     if (rec.cost && !rec.cost.income && lines.length) { const sp = prodSplit(lines, rec.cost.amount, rec.cost.catId); if (sp && sp.length > 1) rec.cost.split = sp.map((p) => ({ ...p, category: M.path(p.catId) })); }
     if (lines.length) rememberProdCats(lines);
@@ -3402,11 +3408,9 @@ function ProductEditor({ line, exceptId, onSave, onDel }) {
 const prodSum = (lines) => (lines || []).reduce((t, l) => t + (l.price > 0 ? l.price : 0), 0);
 /** Alışverişin ürün satırları: + Ürün ekle, arşiv türü kısayolları. */
 function ProductLines({ type, lines, exceptId, onChange }) {
-  const types = (type.buyItems || []).map((id) => Store.get('types', id)).filter((t) => t && !t.archived);
   const set = (i, l) => onChange(i == null ? [...lines, l] : lines.map((x, j) => (j === i ? l : x)));
   const del = (i) => onChange(lines.filter((_, j) => j !== i));
   const open = (i) => Nav.push(ProductEditor, { line: i == null ? null : lines[i], exceptId, onSave: (l) => set(i, l), onDel: i == null ? null : () => del(i) });
-  const fromArch = (t) => Nav.push(ItemEditor, { typeId: t.id, onDraft: (rec) => setTimeout(() => Nav.push(ProductEditor, { exceptId, line: { kind: t.name, brand: rec.values && rec.values.brand, model: rec.values && rec.values.model, title: rec.title, draft: rec, typeId: t.id, count: 1, catId: M.typeCat(t) }, onSave: (l) => set(null, l) }), 0) });
   const total = prodSum(lines);
   return html`<div class="section-h">Ürünler <span class="right muted">${lines.length ? lines.length + ' ürün' + (total ? ' · ' + F.money(total) : '') : 'isteğe bağlı'}</span></div>
     ${lines.length > 0 && html`<div class="group" id="prod-lines">${lines.map((l, i) => { const t = l.typeId && Store.get('types', l.typeId); return html`<button class="row tap" onClick=${() => open(i)}>
@@ -3414,8 +3418,7 @@ function ProductLines({ type, lines, exceptId, onChange }) {
       <div class="main"><div class="title">${prodName(l)}</div><div class="sub">${[l.qty, l.count > 1 && l.count + ' adet', l.exp && 'SKT ' + F.shortDate(l.exp), l.catId && M.path(l.catId), (l.draft || l.itemId) && 'Arşive'].filter(Boolean).join(' · ')}</div></div>
       <div class="num" style=${{ fontWeight: 700 }}>${l.price > 0 ? F.money(l.price) : ''}</div></button>`; })}</div>`}
     <div style=${{ marginTop: '8px' }}><button class="btn block" id="prod-add" onClick=${() => open(null)}>+ Ürün ekle</button></div>
-    <div class="chips" id="shop-add" style=${{ marginTop: '8px', flexWrap: 'wrap' }}>${types.map((t) => html`<button class="chip" onClick=${() => fromArch(t)}>+ ${t.emoji} ${t.name}</button>`)}</div>
-    <p class="note">Ürün ücretleri toplanıp alışverişin tutarı olur (değiştirebilirsin); gider ürün cinsine göre kategori kategori yazılır. Diş fırçası, krampon, kitap, film, dergi, gazete, oyun bilgileriyle Arşiv'e de girer.</p>`;
+    <p class="note">Ürün ücretleri toplanıp alışverişin tutarı olur (değiştirebilirsin); gider ürün cinsine göre kategori kategori yazılır. Cinsi Kitap, Krampon, Diş fırçası, Film, Dergi, Gazete ya da oyun olan ürünü "Arşive ekle" ile bilgileriyle Arşiv'e de koyarsın.</p>`;
 }
 
 /** Kaydederken: ürünlere göre gider bölüşümü ({catId, amount}[]); tek kategoriyse null. */

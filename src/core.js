@@ -380,7 +380,7 @@ const ONLINE = 'İnternetten';
 // ve alınınca biten dergi/gazete/oyun aynı alışverişte arşive eklenir. Tek alışveriş = tek gider (eşyaların kendi ücreti yazılmaz).
 const SHOP_SITES = ['Amazon', 'Trendyol', 'Hepsiburada', 'n11']; // v0.54 (Ahmet)
 const SHOP_ITEMS = ['i_toothbrush', 'i_brushhead', 'i_cleats', 'i_book', 'i_film', 'i_magazine', 'i_newspaper', 'i_ps5', 'i_pc'];
-const SHOP_FIELDS = () => [fld('where', 'Nereden', 'choice', { options: ['Mağazada', ONLINE], seg: true }), fld('site', 'Site', 'text', { suggest: SHOP_SITES, showIf: ['where', ONLINE] }), fld('what', 'Ne aldım', 'text')];
+const SHOP_FIELDS = () => [fld('where', 'Nereden', 'choice', { options: ['Mağazada', ONLINE], seg: true }), fld('site', 'Site', 'text', { suggest: SHOP_SITES, showIf: ['where', ONLINE] }), fld('what', 'Ne aldım', 'text', { oldOnly: true })]; // v0.55.1 (Ahmet): Ne aldım yok (ürün ekleme var); eski kayıtta doluysa görünür
 const SHOPPING = { id: 'shopping', name: 'Alışveriş', emoji: '🛍️', color: '#059669', usesDuration: true, durationInput: true, defaultDur: 30, quick: [10, 15, 20, 30, 45, 60, 90, 120], usesCost: true, usesPlace: true, category: 'Alışveriş',
   placeIf: ['where', 'Mağazada'], defaultVals: { where: 'Mağazada' }, quietIf: ['where', ONLINE],
   buyItems: SHOP_ITEMS, durHideIf: ['where', ONLINE], fields: SHOP_FIELDS() };
@@ -498,8 +498,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.55';
-const SEED_VERSION = 81;
+const APP_VERSION = 'v0.55.1';
+const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1309,6 +1309,11 @@ const Store = {
         if (products.length) this.save('activities', { ...a, values: { ...a.values, products } });
       }
     }
+    if (v < 82 && v > 0) {
+      // v0.55.1 (Ahmet): alışverişte 'Ne aldım' sorulmaz (eski kayıtta doluysa görünür kalır).
+      const sh = this.get('types', 'shopping');
+      if (sh) this.save('types', { ...sh, fields: (sh.fields || []).map((f) => (f.id === 'what' ? { ...f, oldOnly: true } : f)) });
+    }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
 
@@ -1550,6 +1555,8 @@ const Q = {
     }
     if (t) {
       if (t.titleBy && a.values && a.values[t.titleBy]) { const tx = (t.fields || []).find((x) => x.kind === 'text'), tv = tx && a.values[tx.id]; return a.values[t.titleBy] + (t.titleSuffix || '') + (tv ? ': ' + tv : ''); }
+      // v0.55.1: alışverişte başlık ürün adlarından (eski kayıtlarda 'Ne aldım').
+      if (t.buyItems && a.values && (a.values.what || (Array.isArray(a.values.products) && a.values.products.length))) return `${t.name}: ${a.values.what || a.values.products.map(prodName).join(', ')}`;
       const f = (t.fields || []).find((x) => x.kind === 'text');
       const v = f && a.values && a.values[f.id];
       if (v) return `${t.name}: ${v}`;

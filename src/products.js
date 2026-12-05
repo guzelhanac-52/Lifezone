@@ -111,11 +111,9 @@ function ProductEditor({ line, exceptId, onSave, onDel }) {
 const prodSum = (lines) => (lines || []).reduce((t, l) => t + (l.price > 0 ? l.price : 0), 0);
 /** Alışverişin ürün satırları: + Ürün ekle, arşiv türü kısayolları. */
 function ProductLines({ type, lines, exceptId, onChange }) {
-  const types = (type.buyItems || []).map((id) => Store.get('types', id)).filter((t) => t && !t.archived);
   const set = (i, l) => onChange(i == null ? [...lines, l] : lines.map((x, j) => (j === i ? l : x)));
   const del = (i) => onChange(lines.filter((_, j) => j !== i));
   const open = (i) => Nav.push(ProductEditor, { line: i == null ? null : lines[i], exceptId, onSave: (l) => set(i, l), onDel: i == null ? null : () => del(i) });
-  const fromArch = (t) => Nav.push(ItemEditor, { typeId: t.id, onDraft: (rec) => setTimeout(() => Nav.push(ProductEditor, { exceptId, line: { kind: t.name, brand: rec.values && rec.values.brand, model: rec.values && rec.values.model, title: rec.title, draft: rec, typeId: t.id, count: 1, catId: M.typeCat(t) }, onSave: (l) => set(null, l) }), 0) });
   const total = prodSum(lines);
   return html`<div class="section-h">Ürünler <span class="right muted">${lines.length ? lines.length + ' ürün' + (total ? ' · ' + F.money(total) : '') : 'isteğe bağlı'}</span></div>
     ${lines.length > 0 && html`<div class="group" id="prod-lines">${lines.map((l, i) => { const t = l.typeId && Store.get('types', l.typeId); return html`<button class="row tap" onClick=${() => open(i)}>
@@ -123,8 +121,7 @@ function ProductLines({ type, lines, exceptId, onChange }) {
       <div class="main"><div class="title">${prodName(l)}</div><div class="sub">${[l.qty, l.count > 1 && l.count + ' adet', l.exp && 'SKT ' + F.shortDate(l.exp), l.catId && M.path(l.catId), (l.draft || l.itemId) && 'Arşive'].filter(Boolean).join(' · ')}</div></div>
       <div class="num" style=${{ fontWeight: 700 }}>${l.price > 0 ? F.money(l.price) : ''}</div></button>`; })}</div>`}
     <div style=${{ marginTop: '8px' }}><button class="btn block" id="prod-add" onClick=${() => open(null)}>+ Ürün ekle</button></div>
-    <div class="chips" id="shop-add" style=${{ marginTop: '8px', flexWrap: 'wrap' }}>${types.map((t) => html`<button class="chip" onClick=${() => fromArch(t)}>+ ${t.emoji} ${t.name}</button>`)}</div>
-    <p class="note">Ürün ücretleri toplanıp alışverişin tutarı olur (değiştirebilirsin); gider ürün cinsine göre kategori kategori yazılır. Diş fırçası, krampon, kitap, film, dergi, gazete, oyun bilgileriyle Arşiv'e de girer.</p>`;
+    <p class="note">Ürün ücretleri toplanıp alışverişin tutarı olur (değiştirebilirsin); gider ürün cinsine göre kategori kategori yazılır. Cinsi Kitap, Krampon, Diş fırçası, Film, Dergi, Gazete ya da oyun olan ürünü "Arşive ekle" ile bilgileriyle Arşiv'e de koyarsın.</p>`;
 }
 
 /** Kaydederken: ürünlere göre gider bölüşümü ({catId, amount}[]); tek kategoriyse null. */

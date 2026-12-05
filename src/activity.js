@@ -265,7 +265,6 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     };
     if (clashBlock(rec)) return;
     const lines = type.buyItems && Array.isArray(rec.values.products) ? rec.values.products : [];
-    if (lines.length && !rec.values.what) rec.values.what = lines.map(prodName).join(', ');
     // v0.55: gider ürün cinsine göre kategori kategori bölünür.
     if (rec.cost && !rec.cost.income && lines.length) { const sp = prodSplit(lines, rec.cost.amount, rec.cost.catId); if (sp && sp.length > 1) rec.cost.split = sp.map((p) => ({ ...p, category: M.path(p.catId) })); }
     if (lines.length) rememberProdCats(lines);
