@@ -1,4 +1,8 @@
 const { chromium } = require('playwright'); const fs = require('fs');
+const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri dön, Sağlık alt bölümleri Sağlık'ın içinde
+  for (let i = 0; i < 3 && await page.isVisible('#arch-back'); i++) { await page.click('#arch-back'); await page.waitForTimeout(120); }
+  if (['Boy-kilo', 'Tahliller', 'Görüntüleme', 'Tedavi', 'İlaçlar', 'Raporlar', 'Aşılar', 'Alerjiler'].some((h) => t.startsWith(h))) { await page.click('.archlist .row[data-sec="saglik"]'); await page.waitForTimeout(150); }
+  await page.click(`.archlist .row:has(.title:has-text("${t}"))`); };
 (async () => {
   const W = __dirname + '/', S = (process.env.SHOTS || '/tmp/shots/');
   const body = fs.readFileSync(W + 'dist/lifezone.html', 'utf8');
@@ -55,7 +59,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.screenshot({ path: S + 'sr23-next.png', fullPage: true });
   await page.goto('http://app.test/'); await page.waitForTimeout(900);
   // 3) Dizinin sayfası: ortalama dizi puanım
-  await page.evaluate(() => {}); await page.click('.tab:has-text("Arşiv")'); await page.click('.chips.sections .chip:has-text("Dizi")'); await page.waitForTimeout(300);
+  await page.evaluate(() => {}); await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Dizi"); await page.waitForTimeout(300);
   await page.click('.row:has-text("Behzat")'); await page.waitForTimeout(300);
   console.log('item avg:', (await page.textContent('#item-avg')).replace(/\s+/g, ' '));
   await page.screenshot({ path: S + 'sr22-item.png', fullPage: true });

@@ -1,4 +1,8 @@
 // v0.39/v0.39.1 Basketbol oynama: + ekranında, sonuç (beraberlik yok), skor/sayı/performans YOK, isteğe bağlı mesafe, saha puanı ortalaması, gider Spor › Basketbol Sahası Ücreti, akış başlığı, Arşiv bölümü, eski kurulum göçü.
+const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri dön, Sağlık alt bölümleri Sağlık'ın içinde
+  for (let i = 0; i < 3 && await page.isVisible('#arch-back'); i++) { await page.click('#arch-back'); await page.waitForTimeout(120); }
+  if (['Boy-kilo', 'Tahliller', 'Görüntüleme', 'Tedavi', 'İlaçlar', 'Raporlar', 'Aşılar', 'Alerjiler'].some((h) => t.startsWith(h))) { await page.click('.archlist .row[data-sec="saglik"]'); await page.waitForTimeout(150); }
+  await page.click(`.archlist .row:has(.title:has-text("${t}"))`); };
 const { chromium } = require('playwright'); const fs = require('fs');
 (async () => {
   const W = __dirname + '/', S = (process.env.SHOTS || '/tmp/shots/');
@@ -58,7 +62,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.goto('http://app.test/'); await page.waitForTimeout(400);
   await page.evaluate(() => localStorage.setItem('lifezone.dayview', 'list')); await page.goto('http://app.test/'); await page.waitForTimeout(900);
   ok(/Basketbol Maçı(?! \()/.test(await page.evaluate(() => document.body.innerText)), 'akışta: Basketbol Maçı (sonuçsuz)');
-  await page.click('.tab:has-text("Arşiv")'); await page.click('.chips.sections .chip:has-text("Basketbol")'); await page.waitForTimeout(300);
+  await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Basketbol"); await page.waitForTimeout(300);
   const st = await page.evaluate(() => document.body.innerText);
   ok(/MESAFE VE ÜCRET/i.test(st) && /3,4 km/.test(st) && !/SONUÇLAR/i.test(st) && !/Kramponlarım/.test(st) && !/Beraberlik/.test(st), 'Arşiv › Basketbol istatistiği: ' + ['Sayılar ve ücret', '1G 0M', 'Kramponlarım', 'Beraberlik'].map((x) => x + '=' + st.includes(x)).join(' '));
   await page.screenshot({ path: S + 'bb2-stats.png', fullPage: true });

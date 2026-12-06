@@ -1,4 +1,8 @@
 const { chromium } = require('playwright'); const fs = require('fs');
+const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri dön, Sağlık alt bölümleri Sağlık'ın içinde
+  for (let i = 0; i < 3 && await page.isVisible('#arch-back'); i++) { await page.click('#arch-back'); await page.waitForTimeout(120); }
+  if (['Boy-kilo', 'Tahliller', 'Görüntüleme', 'Tedavi', 'İlaçlar', 'Raporlar', 'Aşılar', 'Alerjiler'].some((h) => t.startsWith(h))) { await page.click('.archlist .row[data-sec="saglik"]'); await page.waitForTimeout(150); }
+  await page.click(`.archlist .row:has(.title:has-text("${t}"))`); };
 // v0.33: Arşiv › Cinsel › Eşimin adet döngüsü (renkli takvim, istatistik, tahmin kaydırma) + cinsel aktivitede otomatik Gebelik riski.
 const fillDT = async (pg, sel, v) => { await pg.fill(sel + '-d', v.slice(0, 10)); await pg.fill(sel + '-t', v.slice(11, 16)); };
 const p2 = (n) => String(n).padStart(2, '0');
@@ -42,10 +46,10 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); 
   await page.selectOption('#f-protection', 'Yok');
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(250);
   // Arşiv › Cinsel › Eşimin adet döngüsü
-  await page.click('.tab:has-text("Arşiv")'); await page.click('.chips.sections .chip:has-text("Cinsel")'); await page.waitForTimeout(300);
+  await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Cinsel"); await page.waitForTimeout(300);
   ok(await page.isVisible('#cyc-open'), 'Cinsel bölümünde döngü girişi');
   ok(await page.isVisible('#risk-tiles'), 'riskli gün sayacı');
-  ok(await page.isVisible('.seclbl:has-text("Sağlık")'), 'Arşivde Sağlık grubu');
+  await page.click('#arch-back'); await page.waitForTimeout(150); ok(await page.isVisible('.archlist .row[data-sec="saglik"]'), 'Arşivde Sağlık grubu'); await archOpen(page, "Cinsel"); await page.waitForTimeout(200);
   await page.screenshot({ path: S + 'cyc2-intimacy.png' });
   await page.click('#cyc-open'); await page.waitForTimeout(300);
   const st = await page.textContent('#cyc-stats');

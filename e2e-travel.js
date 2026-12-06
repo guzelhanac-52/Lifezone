@@ -1,4 +1,8 @@
 const { chromium } = require('playwright'); const fs = require('fs');
+const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri dön, Sağlık alt bölümleri Sağlık'ın içinde
+  for (let i = 0; i < 3 && await page.isVisible('#arch-back'); i++) { await page.click('#arch-back'); await page.waitForTimeout(120); }
+  if (['Boy-kilo', 'Tahliller', 'Görüntüleme', 'Tedavi', 'İlaçlar', 'Raporlar', 'Aşılar', 'Alerjiler'].some((h) => t.startsWith(h))) { await page.click('.archlist .row[data-sec="saglik"]'); await page.waitForTimeout(150); }
+  await page.click(`.archlist .row:has(.title:has-text("${t}"))`); };
 (async () => {
   const W = __dirname + '/', S = (process.env.SHOTS || '/tmp/shots/');
   const body = fs.readFileSync(W + 'dist/lifezone.html', 'utf8');
@@ -177,7 +181,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   F(tv.fields[0].id === 'by' && tv.fields.some((f) => f.id === 'extra'), 'tür alanları yenilendi, özel alan korundu');
   F(A('old1').values.by === 'Özel Araç' && A('old1').values.km === 450 && A('old1').cost.amount === 900 && A('old2').values.by === 'Vapur' && A('old3').values.by === 'Diğer', 'eski kayıtlar taşındı, km/ücret/Diğer korundu');
   await page.click('.tab:has-text("Arşiv")'); await page.waitForTimeout(300);
-  await page.click('.chips.sections .chip:has-text("Seyahat")'); await page.waitForTimeout(300);
+  await archOpen(page, "Seyahat"); await page.waitForTimeout(300);
   const rows = await page.$$eval('.travel-list .row', (x) => x.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
   console.log('arşiv seyahat:', JSON.stringify(rows));
   F(rows.length === 12 && rows.some((r) => r.includes('Ankara → Ordu') && r.includes('Özel Araç') && r.includes('450 km')), 'arşiv listesi');
@@ -193,12 +197,12 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(300);
   const o1 = (await db()).activities.find((a) => a.id === 'old1'); F(o1.values.km === 450 && o1.cost && o1.cost.amount === 900, 'eski kayıt kaydedince km/ücret kaybolmadı');
   await page.goto('http://app.test/'); await page.waitForTimeout(700);
-  await page.click('.tab:has-text("Arşiv")'); await page.waitForTimeout(300); await page.click('.chips.sections .chip:has-text("Seyahat")'); await page.waitForTimeout(300);
+  await page.click('.tab:has-text("Arşiv")'); await page.waitForTimeout(300); await archOpen(page, "Seyahat"); await page.waitForTimeout(300);
   await page.click('.travel-list .row:has-text("A → B")'); await page.waitForTimeout(300);
   await page.click('.sheet >> nth=-1 >> .linkbtn:has-text("Düzenle")'); await page.waitForTimeout(300);
   F(await page.inputValue('#f-by') === 'Diğer', 'eski Diğer seçili görünür');
   await page.goto('http://app.test/'); await page.waitForTimeout(700);
-  await page.click('.tab:has-text("Arşiv")'); await page.waitForTimeout(300); await page.click('.chips.sections .chip:has-text("Seyahat")'); await page.waitForTimeout(300);
+  await page.click('.tab:has-text("Arşiv")'); await page.waitForTimeout(300); await archOpen(page, "Seyahat"); await page.waitForTimeout(300);
   await page.click('.travel-list .row:has-text("Ankara → İzmir")'); await page.waitForTimeout(300);
   await page.click('.sheet >> nth=-1 >> .linkbtn:has-text("Düzenle")'); await page.waitForTimeout(300);
   F(await page.inputValue('#f-from') === 'Ankara' && await page.inputValue('#f-to') === 'İzmir', 'eski uçak kaydında Nereden/Nereye görünür (kaybolmaz)');

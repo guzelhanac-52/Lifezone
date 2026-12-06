@@ -1,4 +1,8 @@
 const { chromium } = require('playwright');
+const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri dön, Sağlık alt bölümleri Sağlık'ın içinde
+  for (let i = 0; i < 3 && await page.isVisible('#arch-back'); i++) { await page.click('#arch-back'); await page.waitForTimeout(120); }
+  if (['Boy-kilo', 'Tahliller', 'Görüntüleme', 'Tedavi', 'İlaçlar', 'Raporlar', 'Aşılar', 'Alerjiler'].some((h) => t.startsWith(h))) { await page.click('.archlist .row[data-sec="saglik"]'); await page.waitForTimeout(150); }
+  await page.click(`.archlist .row:has(.title:has-text("${t}"))`); };
 // Başlangıç/bitiş: gün ve saat ayrı kutular (v0.29).
 const fillDT = async (pg, sel, v) => { await pg.fill(sel + '-d', v.slice(0, 10)); await pg.fill(sel + '-t', v.slice(11, 16)); };
 const fs = require('fs');
@@ -91,7 +95,7 @@ const fs = require('fs');
   await page.screenshot({ path: S + 'n7-feed.png' });
   await page.click('.tab:has-text("Gelir-gider")'); await page.waitForTimeout(300);
   await page.screenshot({ path: S + 'n8-money.png' });
-  await page.click('.tab:has-text("Arşiv")'); await page.click('.chips.sections .chip:has-text("Arşiv")'); await page.waitForTimeout(300);
+  await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Arşiv"); await page.waitForTimeout(300);
   await page.screenshot({ path: S + 'n9-archive.png' });
   await page.click('.row:has-text("Suç ve Ceza")'); await page.waitForTimeout(300);
   await page.screenshot({ path: S + 'n10-item-detail.png' });

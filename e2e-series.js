@@ -1,4 +1,8 @@
 const { chromium } = require('playwright'); const fs = require('fs');
+const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri dön, Sağlık alt bölümleri Sağlık'ın içinde
+  for (let i = 0; i < 3 && await page.isVisible('#arch-back'); i++) { await page.click('#arch-back'); await page.waitForTimeout(120); }
+  if (['Boy-kilo', 'Tahliller', 'Görüntüleme', 'Tedavi', 'İlaçlar', 'Raporlar', 'Aşılar', 'Alerjiler'].some((h) => t.startsWith(h))) { await page.click('.archlist .row[data-sec="saglik"]'); await page.waitForTimeout(150); }
+  await page.click(`.archlist .row:has(.title:has-text("${t}"))`); };
 (async () => {
   const W = __dirname + '/', S = (process.env.SHOTS || '/tmp/shots/');
   const body = fs.readFileSync(W + 'dist/lifezone.html', 'utf8');
@@ -60,10 +64,10 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(600);
   console.log('s2 status:', (await db()).items.find((i) => i.id === 's2').status);
   // 5) Dizi sayfası: ızgara
-  await page.click('.tab:has-text("Arşiv")'); await page.click('.chips.sections .chip:has-text("Dizi")'); await page.waitForTimeout(300);
+  await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Dizi"); await page.waitForTimeout(300);
   await page.evaluate(() => ([...document.querySelectorAll('.sheet-b')].pop() || document.scrollingElement).scrollTo(0, 0)); await page.screenshot({ path: S + 'sr4-stats.png' });
   await page.locator('.section-h:has-text("Bölümler")').scrollIntoViewIfNeeded(); await page.screenshot({ path: S + 'sr5-stats.png' });
-  await page.click('.chips.sections .chip:has-text("Arşiv")'); await page.waitForTimeout(200);
+  await archOpen(page, "Arşiv"); await page.waitForTimeout(200);
   await page.click('.row:has-text("Leyla ile Mecnun")'); await page.waitForTimeout(300);
   console.log('lm next btn:', await page.textContent('#ep-next'));
   await page.click('.eps >> nth=0 >> .ep >> nth=3'); await page.waitForTimeout(200);
@@ -71,7 +75,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(400);
   await page.click('.row:has-text("Behzat")').catch(() => {});
   await page.goto('http://app.test/'); await page.waitForTimeout(900);
-  await page.click('.tab:has-text("Arşiv")'); await page.click('.chips.sections .chip:has-text("Arşiv")'); await page.waitForTimeout(200);
+  await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Arşiv"); await page.waitForTimeout(200);
   await page.click('.row:has-text("Behzat")'); await page.waitForTimeout(300);
   await page.screenshot({ path: S + 'sr3-detail.png', fullPage: true });
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();

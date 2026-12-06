@@ -1,4 +1,8 @@
 const { chromium } = require('playwright');
+const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri dön, Sağlık alt bölümleri Sağlık'ın içinde
+  for (let i = 0; i < 3 && await page.isVisible('#arch-back'); i++) { await page.click('#arch-back'); await page.waitForTimeout(120); }
+  if (['Boy-kilo', 'Tahliller', 'Görüntüleme', 'Tedavi', 'İlaçlar', 'Raporlar', 'Aşılar', 'Alerjiler'].some((h) => t.startsWith(h))) { await page.click('.archlist .row[data-sec="saglik"]'); await page.waitForTimeout(150); }
+  await page.click(`.archlist .row:has(.title:has-text("${t}"))`); };
 const fs = require('fs');
 // Genel duman testi (2026-12-05'te güncellendi): sıfır kurulumda ana akışlar çalışıyor mu. Her adım ayrı; biri takılırsa diğerleri sürer.
 (async () => {
@@ -60,8 +64,8 @@ const fs = require('fs');
   });
   await step('Arşiv', async () => {
     await page.click('.tab:has-text("Arşiv")'); await page.waitForTimeout(300);
-    ok(await page.locator('.chips.sections .chip').count() >= 20, 'Arşiv bölümleri');
-    await page.click('.chips.sections .chip:has-text("Futbol")'); await page.waitForTimeout(200);
+    ok(await page.locator('.archlist .row').count() >= 20, 'Arşiv bölümleri');
+    await archOpen(page, "Futbol"); await page.waitForTimeout(200);
     ok((await page.textContent('#app')).includes('Yıldız'), 'Arşiv › Futbol mekân');
   });
   await step('Ayarlar › Türler › alan ekle', async () => {

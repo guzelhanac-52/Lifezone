@@ -1,4 +1,8 @@
 const { chromium } = require('playwright'); const fs = require('fs');
+const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri dön, Sağlık alt bölümleri Sağlık'ın içinde
+  for (let i = 0; i < 3 && await page.isVisible('#arch-back'); i++) { await page.click('#arch-back'); await page.waitForTimeout(120); }
+  if (['Boy-kilo', 'Tahliller', 'Görüntüleme', 'Tedavi', 'İlaçlar', 'Raporlar', 'Aşılar', 'Alerjiler'].some((h) => t.startsWith(h))) { await page.click('.archlist .row[data-sec="saglik"]'); await page.waitForTimeout(150); }
+  await page.click(`.archlist .row:has(.title:has-text("${t}"))`); };
 // Başlangıç/bitiş: gün ve saat ayrı kutular (v0.29).
 const fillDT = async (pg, sel, v) => { await pg.fill(sel + '-d', v.slice(0, 10)); await pg.fill(sel + '-t', v.slice(11, 16)); };
 (async () => {
@@ -53,14 +57,14 @@ const fillDT = async (pg, sel, v) => { await pg.fill(sel + '-d', v.slice(0, 10))
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(250);
   console.log('old status:', await page.evaluate(() => JSON.parse(localStorage.getItem('lifezone.local.v1')).items.find((x) => x.id === 'tb1').status));
   console.log('warn gone:', await page.locator('.banner.warn').count() === 0);
-  await page.click('.tab:has-text("Arşiv")'); await page.click('.chip:has-text("Diş")'); await page.waitForTimeout(300);
+  await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Diş"); await page.waitForTimeout(300);
   await page.screenshot({ path: S + 'b2-stats.png' });
   await page.evaluate(() => ([...document.querySelectorAll('.sheet-b')].pop() || document.scrollingElement).scrollTo(0, 620)); await page.waitForTimeout(150);
   await page.screenshot({ path: S + 'b3-stats2.png' });
   await page.evaluate(() => ([...document.querySelectorAll('.sheet-b')].pop() || document.scrollingElement).scrollTo(0, 99999)); await page.waitForTimeout(150);
   await page.screenshot({ path: S + 'b6-brushes.png' });
-  console.log('sections:', await page.$$eval('.chips.sections .chip', (x) => x.map((e) => e.textContent).join('|')));
-  await page.click('.chips.sections .chip:has-text("Arşiv")'); await page.waitForTimeout(200); await page.screenshot({ path: S + 'b7-archive.png' });
+  console.log('sections:', await page.$$eval('.archlist .row .title', (x) => x.map((e) => e.textContent).join('|')));
+  await archOpen(page, "Arşiv"); await page.waitForTimeout(200); await page.screenshot({ path: S + 'b7-archive.png' });
   console.log('types after:', await page.evaluate(() => JSON.parse(localStorage.getItem('lifezone.local.v1')).types.filter((t) => t.id === 'brush').map((t) => JSON.stringify({ h: t.habitId, f: t.fields.map((f) => f.id) }))));
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();
 })();

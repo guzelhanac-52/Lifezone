@@ -1,4 +1,8 @@
 // v0.38.1 Halısaha: krampon seçme listesi (ad - taban türü, ne zamandan beri), son krampon varsayılan, iki skor kutusu, halısaha puanı ortalaması, gider Spor › Halı Saha Ücreti, eski skor göçü.
+const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri dön, Sağlık alt bölümleri Sağlık'ın içinde
+  for (let i = 0; i < 3 && await page.isVisible('#arch-back'); i++) { await page.click('#arch-back'); await page.waitForTimeout(120); }
+  if (['Boy-kilo', 'Tahliller', 'Görüntüleme', 'Tedavi', 'İlaçlar', 'Raporlar', 'Aşılar', 'Alerjiler'].some((h) => t.startsWith(h))) { await page.click('.archlist .row[data-sec="saglik"]'); await page.waitForTimeout(150); }
+  await page.click(`.archlist .row:has(.title:has-text("${t}"))`); };
 const { chromium } = require('playwright'); const fs = require('fs');
 (async () => {
   const W = __dirname + '/', S = (process.env.SHOTS || '/tmp/shots/');
@@ -67,7 +71,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   ok(/Halı Saha Maçı 7-4 \(Galibiyet\)/.test(feed) && !/Futbol oynama: Nike/.test(feed), 'akışta: Halı Saha Maçı 7-4 (Galibiyet), krampon yok');
   await page.screenshot({ path: S + 'm2-feed.png' });
   // v0.38.2: krampon sayfasında skor/gol toplamı ve maç puanı yok, başıboş "0" yok.
-  await page.click('.tab:has-text("Arşiv")'); await page.click('.chips.sections .chip:has-text("Futbol")'); await page.waitForTimeout(300);
+  await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Futbol"); await page.waitForTimeout(300);
   await page.evaluate(() => { const s = [...document.querySelectorAll('.section-h')].find((x) => /Kramponlarım/.test(x.textContent)); s.scrollIntoView(); });
   await page.click('.row.tap:has-text("Nike Phantom Elite")'); await page.waitForTimeout(250);
   const det = await page.locator('.sheet >> nth=-1').textContent();

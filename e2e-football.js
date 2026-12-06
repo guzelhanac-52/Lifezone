@@ -1,4 +1,8 @@
 const { chromium } = require('playwright'); const fs = require('fs');
+const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri dön, Sağlık alt bölümleri Sağlık'ın içinde
+  for (let i = 0; i < 3 && await page.isVisible('#arch-back'); i++) { await page.click('#arch-back'); await page.waitForTimeout(120); }
+  if (['Boy-kilo', 'Tahliller', 'Görüntüleme', 'Tedavi', 'İlaçlar', 'Raporlar', 'Aşılar', 'Alerjiler'].some((h) => t.startsWith(h))) { await page.click('.archlist .row[data-sec="saglik"]'); await page.waitForTimeout(150); }
+  await page.click(`.archlist .row:has(.title:has-text("${t}"))`); };
 (async () => {
   const W = __dirname + '/', S = (process.env.SHOTS || '/tmp/shots/');
   const body = fs.readFileSync(W + 'dist/lifezone.html', 'utf8');
@@ -45,7 +49,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(250);
   const np = await page.evaluate(() => JSON.parse(localStorage.getItem('lifezone.local.v1')).items.find((i) => i.title === 'Sözcü'));
   console.log('np saved:', JSON.stringify({ s: np.status, v: np.values.pubDate > 0, b: np.buy && np.buy.amount, sel: np.buy && np.buy.seller }));
-  await page.click('.tab:has-text("Arşiv")'); await page.click('.chips.sections .chip:has-text("Futbol")'); await page.waitForTimeout(300);
+  await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Futbol"); await page.waitForTimeout(300);
   await page.locator('.section-h:has-text("Kramponlarım")').scrollIntoViewIfNeeded(); await page.evaluate(() => ([...document.querySelectorAll('.sheet-b')].pop() || document.scrollingElement).scrollBy(0, 250)); await page.waitForTimeout(150);
   await page.screenshot({ path: S + 'fb2-stats.png' });
   await page.evaluate(() => ([...document.querySelectorAll('.sheet-b')].pop() || document.scrollingElement).scrollTo(0, 1400)); await page.waitForTimeout(150);

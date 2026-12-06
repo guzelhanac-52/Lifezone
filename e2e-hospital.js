@@ -1,4 +1,8 @@
 const { chromium } = require('playwright'); const fs = require('fs');
+const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri dön, Sağlık alt bölümleri Sağlık'ın içinde
+  for (let i = 0; i < 3 && await page.isVisible('#arch-back'); i++) { await page.click('#arch-back'); await page.waitForTimeout(120); }
+  if (['Boy-kilo', 'Tahliller', 'Görüntüleme', 'Tedavi', 'İlaçlar', 'Raporlar', 'Aşılar', 'Alerjiler'].some((h) => t.startsWith(h))) { await page.click('.archlist .row[data-sec="saglik"]'); await page.waitForTimeout(150); }
+  await page.click(`.archlist .row:has(.title:has-text("${t}"))`); };
 (async () => {
   const W = __dirname + '/', S = (process.env.SHOTS || '/tmp/shots/');
   const body = fs.readFileSync(W + 'dist/lifezone.html', 'utf8');
@@ -64,19 +68,19 @@ const { chromium } = require('playwright'); const fs = require('fs');
   console.log('type name:', (await db()).types.find((t) => t.id === 'hospital').name);
   // Arşiv › Sağlık › Tahliller
   await page.click('.tabbar >> text=Arşiv').catch(async () => { await page.click('text=Arşiv'); }); await page.waitForTimeout(300);
-  await page.click('.chip:has-text("Tahliller")'); await page.waitForTimeout(300);
+  await archOpen(page, "Tahliller"); await page.waitForTimeout(300);
   console.log('cmp table:', (await page.locator('#lab-cmp').innerText()).replace(/\s+/g, ' '));
   await page.click('#lab-names >> text=B12 vitamini'); await page.waitForTimeout(200);
   console.log('hist table:', (await page.locator('#lab-hist').innerText()).replace(/\s+/g, ' '));
   await page.screenshot({ path: S + 'hp-labs.png', fullPage: true });
-  await page.click('.chip:has-text("Görüntüleme")'); await page.waitForTimeout(300);
-  await page.click('.chip:has-text("İlaçlar")'); await page.waitForTimeout(300); console.log('drug archive:', (await page.innerText('#drug-list')).replace(/\s+/g, ' '));
-  await page.click('.chip:has-text("Alerjiler")'); await page.waitForTimeout(200); await page.fill('#allergy-n', 'Penisilin'); await page.fill('#allergy-note', 'Kaşıntı'); await page.click('#allergy-add'); await page.waitForTimeout(200);
+  await archOpen(page, "Görüntüleme"); await page.waitForTimeout(300);
+  await archOpen(page, "İlaçlar"); await page.waitForTimeout(300); console.log('drug archive:', (await page.innerText('#drug-list')).replace(/\s+/g, ' '));
+  await archOpen(page, "Alerjiler"); await page.waitForTimeout(200); await page.fill('#allergy-n', 'Penisilin'); await page.fill('#allergy-note', 'Kaşıntı'); await page.click('#allergy-add'); await page.waitForTimeout(200);
   console.log('allergies:', (await page.innerText('#allergy-list')).replace(/\s+/g, ' '), '| stored', JSON.stringify(((await db()).meta.find((m) => m.id === 'allergies') || {}).list));
-  await page.click('.chip:has-text("Raporlar")'); await page.waitForTimeout(300); console.log('rep archive:', (await page.innerText('#rep-list')).replace(/\s+/g, ' '), '|', (await page.innerText('.tiles')).replace(/\s+/g, ' '));
-  await page.click('.chip:has-text("Aşılar")'); await page.waitForTimeout(300); console.log('vax archive:', (await page.innerText('#vax-list')).replace(/\s+/g, ' '));
-  await page.click('.chip:has-text("Tedavi / işlem")'); await page.waitForTimeout(300); console.log('trt archive:', (await page.innerText('#trt-list')).replace(/\s+/g, ' '));
-  await page.click('.chip:has-text("Görüntüleme")'); await page.waitForTimeout(300);
+  await archOpen(page, "Raporlar"); await page.waitForTimeout(300); console.log('rep archive:', (await page.innerText('#rep-list')).replace(/\s+/g, ' '), '|', (await page.innerText('.tiles')).replace(/\s+/g, ' '));
+  await archOpen(page, "Aşılar"); await page.waitForTimeout(300); console.log('vax archive:', (await page.innerText('#vax-list')).replace(/\s+/g, ' '));
+  await archOpen(page, "Tedavi / işlem"); await page.waitForTimeout(300); console.log('trt archive:', (await page.innerText('#trt-list')).replace(/\s+/g, ' '));
+  await archOpen(page, "Görüntüleme"); await page.waitForTimeout(300);
   console.log('img archive:', (await page.innerText('#img-list')).replace(/\s+/g, ' ')); await page.screenshot({ path: S + 'hp-imgarch.png', fullPage: true });
   // eski kayıt göçü: seed 65, Randevu türü Tahlil, reçete yazılı
   const d = await db(); const old = JSON.parse(JSON.stringify(d)); old.meta = (old.meta || []).map((m) => (m.id === 'seed' ? { ...m, v: 65 } : m));

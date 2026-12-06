@@ -499,7 +499,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.58';
+const APP_VERSION = 'v0.59';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -4028,11 +4028,57 @@ function Delta({ cur, prev }) {
 const fmtHours = (m) => (m >= 600 ? F.num(Math.round(m / 60)) + ' sa' : F.dur(m));
 const actSpent = (a) => (a.cost && !a.cost.income ? a.cost.amount : 0);
 
-function StatsScreen({ section = 'acts', asTab = false }) {
+// v0.59 (Ahmet): Arşiv LİSTE. Üstte sabit genel bölümler, sonra + ekranının temel sırası (ADD_ORDER; + gibi değişmez).
+// Sağlık tek satır, alt bölümleri içinde. Her türün kendi istatistiği var.
+const ARCH_TOP = [['acts', '📊', 'Genel'], ['money', '💰', 'Para'], ['items', '🗄️', 'Arşiv'], ['wardrobe', '👕', 'Gardırop'], ['products', '🛒', 'Ürünler']];
+const ARCH_HEALTH = [['health', '⚖️', 'Boy-kilo'], ['labs', '🧪', 'Tahliller'], ['imaging', '🩻', 'Görüntüleme'], ['treats', '🩹', 'Tedavi / işlem'], ['drugs', '💊', 'İlaçlar'], ['reports', '📄', 'Raporlar'], ['vaccines', '💉', 'Aşılar'], ['allergies', '⚠️', 'Alerjiler']];
+// tür → [bölüm, emoji, ad, türler]
+const ARCH_BY_TYPE = { sleep: ['sleep', '😴', 'Uyku'], brush: ['brush', '🪥', 'Diş fırçalama'], shower: ['shower', '🚿', 'Duş'], haircut: ['haircut', '💈', 'Tıraş'],
+  intimacy: ['intimacy', '❤️', 'Cinsel aktivite'], food: ['food', '🍽️', 'Yemek'], football: ['football', '⚽', 'Futbol'], basketball: ['basketball', '🏀', 'Basketbol'],
+  book: ['book', '📚', 'Kitap'], series_watch: ['series', '📺', 'Dizi'], film: ['film', '🎬', 'Film'], theatre: ['theatre', '🎭', 'Tiyatro'], concert: ['concert', '🎤', 'Konser'],
+  match: ['match', '🏟️', 'Spor müsabakası'], hospital: ['saglik', '🏥', 'Sağlık'], education: ['education', '🎓', 'Eğitim'], exam: ['exam', '✏️', 'Sınav'],
+  travel: ['travel', '✈️', 'Seyahat'], shopping: ['shopping', '🛍️', 'Alışveriş'], visit: ['visit', '📍', 'Ziyaret'] };
+function archSections() {
+  const out = [], seen = new Set();
+  for (const [tid] of ADD_ORDER) {
+    const s = ARCH_BY_TYPE[tid];
+    if (!s || seen.has(s[0])) continue;
+    seen.add(s[0]); out.push([s[0], s[1], s[2], tid]);
+  }
+  for (const [tid, s] of Object.entries(ARCH_BY_TYPE)) if (!seen.has(s[0])) { seen.add(s[0]); out.push([s[0], s[1], s[2], tid]); }
+  return out;
+}
+const ARCH_PARENT = Object.fromEntries(ARCH_HEALTH.map((x) => [x[0], 'saglik']));
+const ARCH_TYPES = { saglik: ['hospital', 'measure'] };
+
+function archSummary(key, tid) {
+  if (key === 'acts') { const n = Q.activities().filter((a) => !Q.planned(a)).length; return n ? n + ' kayıt' : 'Henüz kayıt yok'; }
+  if (key === 'money') return 'Gelir, gider, hesaplar';
+  if (key === 'items') { const n = Store.list('items').filter((i) => !(Store.get('types', i.typeId) || {}).wardrobe).length; return n ? n + ' öğe' : 'Kitap, film, dizi, oyun'; }
+  if (key === 'wardrobe') { const n = Store.list('items').filter((i) => (Store.get('types', i.typeId) || {}).wardrobe && i.status !== 'done').length; return n ? n + ' parça' : 'Giysilerin'; }
+  if (key === 'products') return 'Son kullanma, stok, fiyatlar';
+  if (key === 'saglik') return 'Boy-kilo, tahlil, ilaç, aşı…';
+  if (ARCH_PARENT[key]) return '';
+  const ids = ARCH_TYPES[key] || [tid];
+  const l = Store.list('activities').filter((a) => ids.includes(a.typeId) && !a.approx && a.start <= Date.now());
+  if (!l.length) return 'Henüz kayıt yok';
+  const last = l.reduce((m, a) => Math.max(m, a.start), 0);
+  return l.length + ' kayıt · son: ' + F.shortDate(last);
+}
+
+function ArchRow({ k, e, n, tid, onPick }) {
+  const sub = archSummary(k, tid);
+  return html`<button class="row tap" data-sec=${k} onClick=${() => onPick(k)}>
+    <${Badge} emoji=${e} color="#64748b" size="sm" /><div class="main"><div class="title">${n}</div>${sub && html`<div class="sub">${sub}</div>`}</div>
+    <span class="chev"><${Icon} name="right" size=${18} /></span></button>`;
+}
+
+function StatsScreen({ section = null, asTab = false }) {
   useStore();
-  const [sec, setSec] = useState(section);
+  const [sec, setSec0] = useState(section);
   const [unit, setUnit] = useState('month');
   const [off, setOff] = useState(0);
+  const setSec = (k) => { setSec0(k); const el = document.querySelector('.screen .wrap, .sheet .body'); if (el) el.scrollTop = 0; };
   const p = period(unit, off);
   // Önceki dönem, uygulamayı kullanmaya başlamadan önceyse karşılaştırma yapma.
   const pp = unit === 'all' ? null : period(unit, off - 1);
@@ -4040,13 +4086,10 @@ function StatsScreen({ section = 'acts', asTab = false }) {
   const firstYear = new Date(firstUseTime()).getFullYear();
   const canBack = unit !== 'all' && p.s > firstUseTime() - 1;
   const changeUnit = (u) => { setUnit(u); setOff(0); };
-  const acts = Store.list('activities');
-  // Bölümler veri olmasa da hep görünür (Ahmet, v0.34): Genel, Aktiviteler, Sağlık.
-  const groups = [['', [['acts', '📊 Genel'], ['money', '💰 Para'], ['items', '🗄️ Arşiv'], ['wardrobe', '👕 Gardırop'], ['products', '🛒 Ürünler']]],
-    ['Aktiviteler', [['sleep', '😴 Uyku'], ['brush', '🪥 Diş fırçalama'], ['shower', '🚿 Duş'], ['haircut', '💈 Tıraş'], ['book', '📚 Kitap'], ['series', '📺 Dizi'], ['football', '⚽ Futbol'], ['basketball', '🏀 Basketbol'], ['travel', '✈️ Seyahat']]],
-    ['Sağlık', [['health', '⚖️ Boy-kilo'], ['labs', '🧪 Tahliller'], ['imaging', '🩻 Görüntüleme'], ['treats', '🩹 Tedavi / işlem'], ['drugs', '💊 İlaçlar'], ['reports', '📄 Raporlar'], ['vaccines', '💉 Aşılar'], ['allergies', '⚠️ Alerjiler'], ['intimacy', '❤️ Cinsel aktivite']]]];
-  const secs = groups.flatMap((g) => g[1]);
-  const cur = secs.some((x) => x[0] === sec) ? sec : 'acts';
+  const list = archSections();
+  const all = [...ARCH_TOP, ...list, ...ARCH_HEALTH];
+  const cur = sec && all.some((x) => x[0] === sec) ? sec : null;
+  const meta = cur && all.find((x) => x[0] === cur);
   const Body = { acts: ActStats, money: MoneyStats, items: ItemStats }[cur];
   const periodBar = html`<div class="period">
       <div class="chips">${UNITS.map(([k, l]) => html`<button class=${'chip' + (unit === k ? ' on' : '')} onClick=${() => changeUnit(k)}>${l}</button>`)}</div>
@@ -4057,17 +4100,101 @@ function StatsScreen({ section = 'acts', asTab = false }) {
       </div>`}
     </div>`;
   const pend = asTab ? Store.list('places').filter(placeIncomplete).length : 0;
-  const body = html`
+  const S = {
+    sleep: SleepStats, brush: BrushStats, shower: ShowerStats, intimacy: IntimacyStats, haircut: HaircutStats, football: FootballStats, basketball: BasketballStats, travel: TravelStats,
+    book: BookStats, series: SeriesStats, health: HealthStats, labs: LabStats, imaging: ImagingStats, drugs: DrugStats, allergies: AllergyList, wardrobe: Wardrobe, products: ProductStats,
+    treats: () => html`<${ImagingStats} fid="treats" />`, reports: () => html`<${ImagingStats} fid="reports" />`, vaccines: () => html`<${ImagingStats} fid="vaccines" />`,
+    food: () => html`<${EventStats} typeId="food" />`, film: () => html`<${EventStats} typeId="film" />`, theatre: () => html`<${EventStats} typeId="theatre" />`,
+    concert: () => html`<${EventStats} typeId="concert" />`, match: () => html`<${EventStats} typeId="match" />`, education: () => html`<${EventStats} typeId="education" />`,
+    exam: () => html`<${EventStats} typeId="exam" />`, shopping: () => html`<${EventStats} typeId="shopping" />`, visit: () => html`<${EventStats} typeId="visit" />`,
+  };
+  let content;
+  if (!cur) content = html`
     ${pend > 0 && html`<div class="group" style=${{ marginBottom: '12px' }}><button class="row tap" id="arch-pending" onClick=${() => Nav.push(PlacesScreen)}>
       <span class="badge sm" style=${{ '--c': '#ca8a04' }}>📍</span><div class="main"><div class="title">Bilgisi girilmemiş ${pend} mekân</div><div class="sub">Türünü ve haritadaki yerini gir</div></div>
       <span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`}
-    ${groups.map(([g, list]) => html`<div class="secgroup">${g && html`<div class="seclbl">${g}</div>`}<div class="chips sections">${list.map(([k, l]) => html`<button class=${'chip' + (cur === k ? ' on' : '')} onClick=${() => setSec(k)}>${l}</button>`)}</div></div>`)}
-    ${cur === 'sleep' ? html`<${SleepStats} />` : cur === 'brush' ? html`<${BrushStats} />` : cur === 'shower' ? html`<${ShowerStats} />` : cur === 'intimacy' ? html`<${IntimacyStats} />` : cur === 'haircut' ? html`<${HaircutStats} />` : cur === 'football' ? html`<${FootballStats} />` : cur === 'basketball' ? html`<${BasketballStats} />` : cur === 'travel' ? html`<${TravelStats} />` : cur === 'book' ? html`<${BookStats} />` : cur === 'series' ? html`<${SeriesStats} />` : cur === 'health' ? html`<${HealthStats} />` : cur === 'labs' ? html`<${LabStats} />` : cur === 'imaging' ? html`<${ImagingStats} />` : cur === 'treats' ? html`<${ImagingStats} fid="treats" />` : cur === 'drugs' ? html`<${DrugStats} />` : cur === 'allergies' ? html`<${AllergyList} />` : cur === 'reports' ? html`<${ImagingStats} fid="reports" />` : cur === 'vaccines' ? html`<${ImagingStats} fid="vaccines" />` : cur === 'wardrobe' ? html`<${Wardrobe} />` : cur === 'products' ? html`<${ProductStats} />`
-      : cur === 'items' ? html`<${ItemsList} /><div class="section-h" style=${{ marginTop: '22px' }}>Dönem istatistikleri</div>${periodBar}<${ItemStats} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`
-      : html`${periodBar}<${Body} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`}`;
+    <div class="group archlist">${ARCH_TOP.map(([k, e, n]) => html`<${ArchRow} k=${k} e=${e} n=${n} onPick=${setSec} />`)}</div>
+    <div class="section-h">Aktiviteler</div>
+    <div class="group archlist">${list.map(([k, e, n, tid]) => html`<${ArchRow} k=${k} e=${e} n=${n} tid=${tid} onPick=${setSec} />`)}</div>`;
+  else if (cur === 'saglik') content = html`
+    <div class="group archlist" style=${{ marginTop: '12px' }}>${ARCH_HEALTH.map(([k, e, n]) => html`<${ArchRow} k=${k} e=${e} n=${n} onPick=${setSec} />`)}</div>
+    <div class="section-h">Hastane ziyaretleri</div><${EventStats} typeId="hospital" />`;
+  else if (S[cur]) { const C = S[cur]; content = html`<${C} />`; }
+  else if (cur === 'items') content = html`<${ItemsList} /><div class="section-h" style=${{ marginTop: '22px' }}>Dönem istatistikleri</div>${periodBar}<${ItemStats} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`;
+  else content = html`${periodBar}<${Body} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`;
+  const back = cur && html`<div class="arch-back"><button class="linkbtn" id="arch-back" onClick=${() => setSec(ARCH_PARENT[cur] || null)}><${Icon} name="back" size=${16} /> ${ARCH_PARENT[cur] ? 'Sağlık' : 'Arşiv'}</button>
+    <h2 class="arch-title">${meta[1]} ${meta[2]}</h2></div>`;
+  const body = html`${back}${content}`;
   const addBtn = html`<button class="linkbtn" onClick=${() => Nav.push(ItemTypePick)}>Arşive ekle</button>`;
   if (asTab) return html`<div class="screen"><${TopBar} title="Arşiv">${addBtn}<//><div class="wrap">${body}</div></div>`;
   return html`<${Sheet} title="Arşiv ve istatistik" right=${addBtn}>${body}<//>`;
+}
+
+// ---------- v0.59: Türlerin kendi istatistiği (Yemek, Film, Tiyatro, Konser, Müsabaka, Eğitim, Sınav, Alışveriş, Ziyaret, Hastane) ----------
+const evItem = (id) => { const it = id && Store.get('items', id); return it ? it.title || 'Adsız' : null; };
+const evHome = (a) => !a.placeId || a.placeId === homeId();
+const EVENT_CFG = {
+  food: { unit: 'öğün', by: [['Öğün', (v) => v.meal], ['Nasıl', (v, a) => (evHome(a) ? v.source || 'Ev yapımı' : 'Mekânda (dışarıda)')], ['Nereden sipariş / alındı', (v) => v.from]], places: 'En çok gidilen mekânlar', noHome: true },
+  film: { unit: 'izleme', by: [['Platform', (v) => v.platform]], top: ['En çok izlenen filmler', (v) => evItem(v.film)], uniq: ['Farklı film', (v) => v.film] },
+  theatre: { unit: 'oyun', by: [['Tür', (v) => v.genre], ['En sık izlediğim oyuncular', (v) => v.cast], ['Oyunlar', (v) => v.name]], places: 'En sık gidilen salonlar' },
+  concert: { unit: 'konser', by: [['En sık dinlediğim sanatçılar', (v) => v.artist]], places: 'En sık gidilen salonlar' },
+  match: { unit: 'müsabaka', by: [['Nerede', (v) => v.where], ['Branş', (v) => v.branch], ['Takımlar', (v) => [v.team1, v.team2]], ['Organizasyon', (v) => v.org], ['Kanal', (v) => v.channel]], places: 'Stadyum / salonlar' },
+  education: { unit: 'ders', by: [['Eğitim şekli', (v) => v.mode], ['Sertifika', (v) => v.cert], ['Eğitimi veren kurum', (v) => v.inst], ['Platform', (v) => v.platform]], top: ['Eğitimler', (v) => v.name], uniq: ['Farklı eğitim', (v) => v.name], noHome: true },
+  exam: { unit: 'sınav', by: [['Sınavı düzenleyen kurum', (v) => v.inst], ['Sınavı talep eden kurum', (v) => v.reqInst]], exams: true },
+  shopping: { unit: 'alışveriş', by: [['Nereden', (v) => v.where], ['Site', (v) => v.site]], places: 'En çok alışveriş yaptığım yerler' },
+  visit: { unit: 'ziyaret', places: 'En çok gittiğim yerler', cities: true, approx: true },
+  hospital: { unit: 'ziyaret', by: [['Kurum', (v) => v.inst], ['Branş', (v) => v.branch], ['Doktor', (v) => v.doctor]], places: 'Hastaneler' },
+};
+function evCount(list, f) {
+  const m = {};
+  for (const a of list) { let k = f(a.values || {}, a); for (const x of (Array.isArray(k) ? k : [k])) { const s = typeof x === 'string' ? x.trim() : x; if (s) m[s] = (m[s] || 0) + 1; } }
+  return Object.entries(m).sort((x, y) => y[1] - x[1]).map(([name, value]) => ({ name, value }));
+}
+function EventStats({ typeId }) {
+  useStore();
+  const C = EVENT_CFG[typeId] || { unit: 'kayıt' };
+  const t = Store.get('types', typeId) || { name: 'Tür', emoji: '❔', color: '#475569', fields: [] };
+  const all = Store.list('activities').filter((a) => a.typeId === typeId && (C.approx ? true : !a.approx) && (a.approx || a.start <= Date.now()))
+    .sort((a, b) => (a.approx ? 1 : 0) - (b.approx ? 1 : 0) || b.start - a.start);
+  if (!all.length) return html`<div class="group" style=${{ marginTop: '12px' }}><button class="row tap" id=${'ev-add-' + typeId} onClick=${() => Nav.push(ActivityEditor, { typeId })}>
+    <${Badge} emoji=${t.emoji} color=${t.color} size="sm" /><div class="main"><div class="title">${t.name} ekle</div><div class="sub">Kayıt ekledikçe istatistikleri burada birikir</div></div>
+    <span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`;
+  const y0 = new Date(new Date().getFullYear(), 0, 1).getTime();
+  const dated = all.filter((a) => !a.approx);
+  const thisYear = dated.filter((a) => a.start >= y0).length;
+  const spent = all.reduce((s, a) => s + actSpent(a), 0);
+  const durs = dated.map(Q.duration).filter(Boolean), dur = durs.reduce((s, x) => s + x, 0);
+  const rf = (t.fields || []).find((f) => f.kind === 'rating');
+  const rv = rf ? all.map((a) => a.values && a.values[rf.id]).filter((x) => typeof x === 'number' && x > 0) : [];
+  const avgR = rv.length ? Math.round((rv.reduce((s, x) => s + x, 0) / rv.length) * 10) / 10 : null;
+  const uniq = C.uniq ? new Set(all.map((a) => C.uniq[1](a.values || {})).filter(Boolean)).size : null;
+  const tiles = [['Toplam', all.length + ' ' + C.unit], [String(new Date().getFullYear()), thisYear + ' ' + C.unit]];
+  if (uniq !== null) tiles.push([C.uniq[0], uniq]);
+  if (spent) tiles.push(['Harcama', F.money(spent)]);
+  if (avgR !== null) tiles.push([rf.name === 'Puanım' ? 'Ortalama puanım' : 'Ortalama ' + rf.name.toLocaleLowerCase(TR), F.num(avgR) + ' / ' + (rf.max || 5)]);
+  if (dur) tiles.push(['Toplam süre', fmtHours(dur)]);
+  if (spent && all.filter(actSpent).length > 1) tiles.push(['Ortalama ücret', F.money(spent / all.filter(actSpent).length)]);
+  const bars = (C.by || []).map(([l, f]) => [l, evCount(all, f)]).filter(([, r]) => r.length);
+  const top = C.top ? evCount(all, C.top[1]).filter((r) => r.value > 1).slice(0, 10) : [];
+  const pl = C.places ? evCount(all.filter((a) => !(C.noHome && evHome(a))), (v, a) => { const p = a.placeId && Store.get('places', a.placeId); return p ? p.id : null; }).slice(0, 8)
+    .map((r) => ({ id: r.name, name: Store.get('places', r.name).name, value: r.value })) : [];
+  const cities = C.cities ? evCount(all, (v, a) => { const p = a.placeId && Store.get('places', placeRootId ? placeRootId(a.placeId) : a.placeId); return p ? p.city || p.country : null; }).slice(0, 8) : [];
+  const exams = C.exams ? all.filter((a) => a.values && (a.values.score != null || a.values.rank != null || a.values.name)) : [];
+  const years = []; for (const a of all) { const k = a.approx ? 'Tarihi belirsiz' : String(new Date(a.start).getFullYear()); if (!years.length || years[years.length - 1].k !== k) years.push({ k, list: [] }); years[years.length - 1].list.push(a); }
+  return html`<div class=${'evstats ev-' + typeId}>
+    <div class="tiles" style=${{ marginTop: '12px', flexWrap: 'wrap' }}>${tiles.slice(0, 3).map(([k, v]) => html`<${Tile} k=${k} v=${v} />`)}</div>
+    ${tiles.length > 3 && html`<div class="tiles" style=${{ marginTop: '8px' }}>${tiles.slice(3, 6).map(([k, v]) => html`<${Tile} k=${k} v=${v} />`)}</div>`}
+    ${exams.length > 0 && html`<div class="section-h">Sınav sonuçlarım</div><div class="group tablewrap"><table class="tbl" id="exam-table">
+      <thead><tr><th>Sınav</th><th>Tarih</th><th>Puan</th><th>Sıra</th></tr></thead>
+      <tbody>${exams.map((a) => html`<tr class="tap" onClick=${() => Nav.push(ActivityDetail, { id: a.id })}><td>${a.values.name || Q.title(a)}</td><td>${a.approx ? approxLabel(a.approx) : F.shortDate(a.start)}</td>
+        <td class="num">${a.values.score != null ? F.num(a.values.score) : '–'}</td><td class="num">${a.values.rank != null ? F.num(a.values.rank) : '–'}</td></tr>`)}</tbody></table></div>`}
+    ${top.length > 0 && html`<div class="section-h">${C.top[0]}</div><${HBars} rows=${top} fmt=${(x) => x + ' kez'} />`}
+    ${bars.map(([l, r]) => html`<div class="section-h">${l}</div><${HBars} rows=${r.slice(0, 8)} fmt=${(x) => x + ' kez'} />`)}
+    ${pl.length > 0 && html`<div class="section-h">${C.places}</div><${HBars} rows=${pl} fmt=${(x) => x + ' kez'} onPick=${(r) => Nav.push(PlaceSummary, { id: r.id })} />`}
+    ${cities.length > 0 && html`<div class="section-h">Şehirler</div><${HBars} rows=${cities} fmt=${(x) => x + ' kez'} />`}
+    ${years.map((g) => html`<div class="section-h"><span>${g.k}</span><span class="right muted">${g.list.length} ${C.unit}</span></div>
+      <div class="group">${g.list.slice(0, 100).map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>`)}
+  </div>`;
 }
 
 // ---------- Aktiviteler ----------
@@ -4127,6 +4254,7 @@ function TypeStats({ typeId }) {
   if (typeId === 'intimacy') return html`<${Sheet} title="❤️ Cinsel aktivite" left=${html`<${Back} />`}><${IntimacyStats} /><//>`;
   if (typeId === 'shower') return html`<${Sheet} title="🚿 Duş" left=${html`<${Back} />`}><${ShowerStats} /><//>`;
   if (typeId === 'brush') return html`<${Sheet} title="🪥 Diş fırçalama" left=${html`<${Back} />`}><${BrushStats} /><//>`;
+  if (EVENT_CFG[typeId]) { const tt = Store.get('types', typeId) || { name: 'Tür', emoji: '❔' }; return html`<${Sheet} title=${tt.emoji + ' ' + tt.name} left=${html`<${Back} />`}><${EventStats} typeId=${typeId} /><//>`; }
   const [metric, setMetric] = useState('count');
   const t = Store.get('types', typeId) || { name: 'Tür', emoji: '❔', fields: [] };
   const all = Q.activities().filter((a) => a.typeId === typeId && !Q.planned(a));

@@ -1,4 +1,8 @@
 const { chromium } = require('playwright'); const fs = require('fs');
+const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri dön, Sağlık alt bölümleri Sağlık'ın içinde
+  for (let i = 0; i < 3 && await page.isVisible('#arch-back'); i++) { await page.click('#arch-back'); await page.waitForTimeout(120); }
+  if (['Boy-kilo', 'Tahliller', 'Görüntüleme', 'Tedavi', 'İlaçlar', 'Raporlar', 'Aşılar', 'Alerjiler'].some((h) => t.startsWith(h))) { await page.click('.archlist .row[data-sec="saglik"]'); await page.waitForTimeout(150); }
+  await page.click(`.archlist .row:has(.title:has-text("${t}"))`); };
 (async () => {
   const W = __dirname + '/', S = (process.env.SHOTS || '/tmp/shots/');
   const body = fs.readFileSync(W + 'dist/lifezone.html', 'utf8');
@@ -39,7 +43,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   console.log('saved:', JSON.stringify({ v: last.values, p: last.placeId, c: last.cost && last.cost.amount, cat: last.cost && last.cost.category }));
   await page.click('.tab:has-text("Gelir-gider")'); await page.waitForTimeout(250); await page.screenshot({ path: S + 'hc2-money.png' });
   console.log('money shows 450:', (await page.textContent('body')).includes('450'));
-  await page.click('.tab:has-text("Arşiv")'); await page.click('.chips.sections .chip:has-text("Tıraş")'); await page.waitForTimeout(300);
+  await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Tıraş"); await page.waitForTimeout(300);
   await page.screenshot({ path: S + 'hc3-stats.png' });
   await page.evaluate(() => ([...document.querySelectorAll('.sheet-b')].pop() || document.scrollingElement).scrollTo(0, 750)); await page.waitForTimeout(150);
   await page.screenshot({ path: S + 'hc4-stats2.png' });
