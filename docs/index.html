@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#f3f5f7">
@@ -735,6 +735,8 @@ svg.leaflet-image-layer.leaflet-interactive path {
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { height: 100%; }
 html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* iPhone: 16px altı kutuya odaklanınca sayfa yakınlaşmasın */
+@supports (-webkit-touch-callout: none) { input, select, textarea { font-size: max(16px, 1em) !important; } }
 body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.4; overscroll-behavior: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -1326,12 +1328,12 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
 </head>
 <body>
 <div id="app" lang="tr"><div class="boot">Lifezone</div></div>
-<script>window.LZ_CONFIG = {"dataRepo":"guzelhanac-52/lifezone-data","version":"202612060806"};</script>
-<script src="vendor/preact-htm.umd.js?v=202612060806"></script>
-<script src="vendor/leaflet.js?v=202612060806"></script>
-<script src="vendor/leaflet.markercluster.js?v=202612060806"></script>
-<script src="geo.js?v=202612060806"></script>
-<script src="app.js?v=202612060806"></script>
+<script>window.LZ_CONFIG = {"dataRepo":"guzelhanac-52/lifezone-data","version":"202612062134"};</script>
+<script src="vendor/preact-htm.umd.js?v=202612062134"></script>
+<script src="vendor/leaflet.js?v=202612062134"></script>
+<script src="vendor/leaflet.markercluster.js?v=202612062134"></script>
+<script src="geo.js?v=202612062134"></script>
+<script src="app.js?v=202612062134"></script>
 <script>
 // Sayfa sabit: iOS'ta iki parmakla yakınlaştırma kapalı (harita kendi yakınlaştırmasını kullanır).
 ['gesturestart', 'gesturechange'].forEach(function (e) { document.addEventListener(e, function (ev) { if (!(ev.target.closest && ev.target.closest('.leaflet-container'))) ev.preventDefault(); }, { passive: false }); });
