@@ -63,6 +63,8 @@ h1, h2, h3 { font-family: var(--display); margin: 0; text-wrap: balance; letter-
 
 .topbar { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 .topbar .wrap { display: flex; align-items: center; gap: 10px; padding-block: 14px 10px; }
+/* Ana ekrandan açılınca iOS üst kenarda bulanıklık çizer; başlık onun altına insin */
+@media (display-mode: standalone) { .topbar .wrap { padding-top: 38px; } }
 .topbar h1 { font-size: 28px; font-weight: 700; flex: 1; min-width: 0; }
 .iconbtn { border: 0; background: var(--surface-2); color: var(--fg); width: 38px; height: 38px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 17px; flex: none; }
 .iconbtn.on { background: var(--accent); color: var(--accent-ink); }
