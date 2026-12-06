@@ -48,7 +48,7 @@ const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri d
   console.log('year prev disabled:', await page.isDisabled('button[aria-label="Önceki dönem"]'));
   await page.click('.tbl tr.tap >> nth=1'); await page.waitForTimeout(300); await page.screenshot({ path: S + 's4-type.png' });
   await page.click('.sheet >> nth=-1 >> .linkbtn:has-text("Geri")'); await page.waitForTimeout(200);
-  await st(); await archOpen(page, "Para"); await page.waitForTimeout(200); await page.screenshot({ path: S + 's5-money.png' });
+  await st(); await page.click('.tab:has-text("Gelir")'); await page.click('#money-stats'); await page.waitForTimeout(200); await page.screenshot({ path: S + 's5-money.png' }); await page.click('.sheet >> nth=-1 >> .linkbtn:has-text("Geri")'); await page.click('.tab:has-text("Arşiv")'); await page.waitForTimeout(200);
   await sb(); await page.waitForTimeout(150); await page.screenshot({ path: S + 's6-money2.png' });
   await st(); await archOpen(page, "Arşiv"); await page.waitForTimeout(200); await page.screenshot({ path: S + 's7-items.png' });
 

@@ -103,7 +103,8 @@ const actSpent = (a) => (a.cost && !a.cost.income ? a.cost.amount : 0);
 
 // v0.59 (Ahmet): Arşiv LİSTE. Üstte sabit genel bölümler, sonra + ekranının temel sırası (ADD_ORDER; + gibi değişmez).
 // Sağlık tek satır, alt bölümleri içinde. Her türün kendi istatistiği var.
-const ARCH_TOP = [['acts', '📊', 'Genel'], ['money', '💰', 'Para'], ['items', '🗄️', 'Arşiv'], ['wardrobe', '👕', 'Gardırop'], ['products', '🛒', 'Ürünler']];
+// v0.59.1 (Ahmet): Para Arşiv'den çıktı, Gelir-gider sekmesinde (MoneyStatsSheet).
+const ARCH_TOP = [['acts', '📊', 'Genel'], ['items', '🗄️', 'Arşiv'], ['wardrobe', '👕', 'Gardırop'], ['products', '🛒', 'Ürünler']];
 const ARCH_HEALTH = [['health', '⚖️', 'Boy-kilo'], ['labs', '🧪', 'Tahliller'], ['imaging', '🩻', 'Görüntüleme'], ['treats', '🩹', 'Tedavi / işlem'], ['drugs', '💊', 'İlaçlar'], ['reports', '📄', 'Raporlar'], ['vaccines', '💉', 'Aşılar'], ['allergies', '⚠️', 'Alerjiler']];
 // tür → [bölüm, emoji, ad, türler]
 const ARCH_BY_TYPE = { sleep: ['sleep', '😴', 'Uyku'], brush: ['brush', '🪥', 'Diş fırçalama'], shower: ['shower', '🚿', 'Duş'], haircut: ['haircut', '💈', 'Tıraş'],
@@ -410,6 +411,28 @@ function MoneyStats({ unit, p, prev }) {
           <td class=${'num ' + (r.inc - r.exp >= 0 ? 'income' : 'expense')}>${r.inc || r.exp ? F.money(r.inc - r.exp) : '–'}</td></tr>`)}</tbody></table></div>`}
     <p class="note">Transferler ve döviz hesapları bu toplamlara katılmaz.</p>
   `;
+}
+
+/** v0.59.1 (Ahmet): Gelir-gider istatistiği Gelir-gider sekmesinden açılır (eskiden Arşiv › Para). */
+function MoneyStatsSheet() {
+  useStore();
+  const [unit, setUnit] = useState('month');
+  const [off, setOff] = useState(0);
+  const p = period(unit, off);
+  const pp = unit === 'all' ? null : period(unit, off - 1);
+  const prev = pp && pp.e > firstUseTime() ? pp : null;
+  const canBack = unit !== 'all' && p.s > firstUseTime() - 1;
+  return html`<${Sheet} title="💰 İstatistik" left=${html`<${Back} />`}>
+    <div class="period" id="money-period">
+      <div class="chips">${UNITS.map(([k, l]) => html`<button class=${'chip' + (unit === k ? ' on' : '')} onClick=${() => { setUnit(k); setOff(0); }}>${l}</button>`)}</div>
+      ${unit !== 'all' && html`<div class="cal-h" style=${{ margin: '8px 0 0' }}>
+        <button class="iconbtn" aria-label="Önceki dönem" disabled=${!canBack} onClick=${() => setOff(off - 1)}><${Icon} name="back" size=${16} /></button>
+        <h2 style=${{ fontSize: '17px' }}>${p.label}</h2>
+        <button class="iconbtn" aria-label="Sonraki dönem" disabled=${off >= 0} onClick=${() => setOff(off + 1)}><${Icon} name="right" size=${16} /></button>
+      </div>`}
+    </div>
+    <${MoneyStats} unit=${unit} p=${p} prev=${prev} />
+  <//>`;
 }
 
 // ---------- Arşiv ----------

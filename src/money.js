@@ -184,7 +184,7 @@ function FinanceTab() {
   const total = accs.filter((a) => (a.currency || 'TRY') === 'TRY').reduce((s, a) => s + M.balance(a.id), 0);
   const fa = accFilter && Store.get('accounts', accFilter);
   return html`<div class="screen">
-    <${TopBar} title="Gelir-Gider"><button class="iconbtn" aria-label="Hesaplar ve kategoriler" onClick=${() => Nav.push(MoneySettings)}><${Icon} name="edit" size=${18} /></button><//>
+    <${TopBar} title="Gelir-Gider"><button class="linkbtn" id="money-stats" onClick=${() => Nav.push(MoneyStatsSheet)}>📊 İstatistik</button><button class="iconbtn" aria-label="Hesaplar ve kategoriler" onClick=${() => Nav.push(MoneySettings)}><${Icon} name="edit" size=${18} /></button><//>
     <div class="wrap">
       <div class="money-actions">
         <button class="btn" onClick=${() => Nav.push(MoneyEditor, { kind: 'expense', accountId: accFilter || undefined })}><b class="expense">−</b> Gider</button>
