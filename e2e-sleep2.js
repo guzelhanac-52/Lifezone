@@ -48,5 +48,17 @@ const fillDT = async (pg, sel, v) => { await pg.fill(sel + '-d', v.slice(0, 10))
   await page.click('button[aria-label="Önceki ay"]'); await page.waitForTimeout(150);
   await page.click('.chart rect >> nth=8'); await page.waitForTimeout(150);
   await page.screenshot({ path: S + 'z4-prev.png' });
+  // v0.62: Haftalık / Aylık / Yıllık ortalama grafiği (8 sa kesik çizgi), bütün kayıtlar en son en üstte
+  let F2 = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) F2++; };
+  ok(await page.isVisible('#sl-units') && await page.locator('.chart line.target').count() === 1, 'grafik seçimi ve 8 sa çizgisi');
+  await page.click('#sl-units .chip:has-text("Haftalık")'); await page.waitForTimeout(150);
+  ok((await page.textContent('.chart')).includes('Pzt'), 'haftalık: günler');
+  await page.click('#sl-units .chip:has-text("Yıllık")'); await page.waitForTimeout(150);
+  ok((await page.textContent('.chart')).includes('aylık ortalama') && (await page.textContent('.chart')).includes('Ara'), 'yıllık: ay ortalamaları');
+  await page.screenshot({ path: S + 'z5-year.png' });
+  const dates = await page.$$eval('#sl-log .row .sub', (x) => x.map((e) => e.textContent));
+  ok(dates.length >= 2, 'uyku kayıtları listesi (' + dates.length + ')');
+  console.log('ilk kayıtlar:', dates.slice(0, 3).join(' / '));
+  console.log(F2 ? F2 + ' FAIL' : 'ALL OK');
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();
 })();

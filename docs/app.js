@@ -499,7 +499,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.61';
+const APP_VERSION = 'v0.62';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -4505,10 +4505,8 @@ function SleepStats() {
       <${Tile} k=${'Ort. yatış · ' + MONTHS_SHORT[ms.getMonth()]} v=${cM ? html`${cM.bed}${cY ? html` <small class="muted">${ms.getFullYear()}: ${cY.bed}</small>` : ''}` : '–'} />
       <${Tile} k=${'Ort. uyanma · ' + MONTHS_SHORT[ms.getMonth()]} v=${cM ? html`${cM.wake}${cY ? html` <small class="muted">${ms.getFullYear()}: ${cY.wake}</small>` : ''}` : '–'} />
     </div>
-    <${SleepChart} days=${days} title=${F.monthTitle(ms)} />
-    ${list.length > 0 ? html`<div class="section-h"><span>Bu ayki uykular</span><span class="right muted">${list.length} kayıt</span></div>
-      <div class="group">${list.map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>`
-      : html`<${Empty} title="Bu ay uyku kaydı yok">+ → Uyku ile başlangıç saatini ve süreyi gir.<//>`}
+    <${SleepTrend} nights=${nights} />
+    <${SleepLog} />
     <p class="note">Uyku, uyandığın güne yazılır. Gündüz uyuduysan o günün toplam uykusuna eklenir. Ortalama yatış ve uyanma saati gece uykusundan hesaplanır. Ortalamalar sadece kayıt olan günlerden hesaplanır.</p>
   `;
 }
@@ -4525,7 +4523,7 @@ function DayChart({ days, title, yMin, step, scale = 1, target, targetLabel, fmt
   const withV = days.filter((d) => d.v);
   const avg = withV.length ? withV.reduce((s, d) => s + d.v, 0) / withV.length : 0;
   return html`<div class="chart">
-    <div class="chart-h"><span>${pick ? F.shortDate(pick.d) : title}</span><b class="num">${pick ? (pick.v ? fmt(pick.v) : 'kayıt yok') : avg ? avgLabel + ' ' + fmt(avg) : ''}</b></div>
+    <div class="chart-h"><span>${pick ? pick.long || F.shortDate(pick.d) : title}</span><b class="num">${pick ? (pick.v ? fmt(pick.v) : 'kayıt yok') : avg ? avgLabel + ' ' + fmt(avg) : ''}</b></div>
     <svg viewBox=${`0 0 ${W} ${H}`} role="img" aria-label=${title} onMouseLeave=${() => setSel(null)}>
       ${ticks.map((h) => html`<g><line x1=${L} x2=${W} y1=${y(h)} y2=${y(h)} class=${h === 0 ? 'axis' : 'grid-soft'} />
         <text x=${L - 5} y=${y(h) + 3.5} class="tick" text-anchor="end">${h}</text></g>`)}
@@ -4535,13 +4533,55 @@ function DayChart({ days, title, yMin, step, scale = 1, target, targetLabel, fmt
           ${d.v > 0 && html`<path class=${'bar ' + cls + (sel !== null && sel !== i ? ' dim' : '')}
             d=${`M${x},${H - B} V${yy + r} Q${x},${yy} ${x + r},${yy} H${x + bw - r} Q${x + bw},${yy} ${x + bw},${yy + r} V${H - B} Z`} />`}
           <rect x=${L + i * cw} y="0" width=${cw} height=${H} fill="transparent" onClick=${() => setSel(sel === i ? null : i)} onMouseEnter=${() => setSel(i)} />
-          ${(i === 0 || (i + 1) % 5 === 0) && html`<text x=${L + i * cw + cw / 2} y=${H - 5} class="tick" text-anchor="middle">${i + 1}</text>`}
+          ${d.lab ? html`<text x=${L + i * cw + cw / 2} y=${H - 5} class="tick" text-anchor="middle">${d.lab}</text>`
+            : (i === 0 || (i + 1) % 5 === 0) && html`<text x=${L + i * cw + cw / 2} y=${H - 5} class="tick" text-anchor="middle">${i + 1}</text>`}
         </g>`;
       })}
       ${target && html`<line x1=${L} x2=${W} y1=${y(target)} y2=${y(target)} class="target" />
       <text x=${W} y=${y(target) - 4} class="tick strong" text-anchor="end">${targetLabel}</text>`}
     </svg>
   </div>`;
+}
+/** v0.62 (Ahmet): uyku grafiği Hafta / Ay / Yıl; hafta ve ayda günlük uyku, yılda ayların ortalaması; 8 saatte kesik çizgi. */
+function SleepTrend({ nights }) {
+  const [unit, setUnit] = useState('month');
+  const [off, setOff] = useState(0);
+  const now = new Date();
+  let days, title, label, s0;
+  if (unit === 'week') {
+    const ws = addDays(startOfWeek(now), off * 7); s0 = ws;
+    days = Array.from({ length: 7 }, (_, i) => { const d = addDays(ws, i); return { d, v: d > now ? 0 : nights[dayKey(d)] || 0, lab: DAY_NAMES[i].slice(0, 3) }; });
+    const we = addDays(ws, 6); label = off === 0 ? 'Bu hafta' : `${we.getDate() === ws.getDate() ? '' : ws.getDate() + ' ' + MONTHS_SHORT[ws.getMonth()] + ' – '}${we.getDate()} ${MONTHS_SHORT[we.getMonth()]}`;
+    title = label + ' · günlük uyku';
+  } else if (unit === 'month') {
+    const ms = addMonths(startOfMonth(now), off), me = addMonths(ms, 1); s0 = ms; days = [];
+    for (let d = new Date(ms); d < me; d = addDays(d, 1)) days.push({ d, v: d > now ? 0 : nights[dayKey(d)] || 0 });
+    label = F.monthTitle(ms); title = label + ' · günlük uyku';
+  } else {
+    const yr = now.getFullYear() + off; s0 = new Date(yr, 0, 1);
+    days = Array.from({ length: 12 }, (_, m) => { const a = new Date(yr, m, 1), b = addMonths(a, 1), x = sleepAvg(nights, a.getTime(), b.getTime());
+      return { d: a, v: x ? x.avg : 0, lab: MONTHS_SHORT[m].slice(0, 3), long: F.monthTitle(a) + ' ortalaması' }; });
+    label = String(yr); title = yr + ' · aylık ortalama uyku';
+  }
+  const first = Object.keys(nights).sort()[0];
+  const canBack = first && new Date(first + 'T12:00:00') < s0;
+  return html`<div class="section-h">Ortalama uyku süresi</div>
+    <div class="chips" id="sl-units">${[['week', 'Haftalık'], ['month', 'Aylık'], ['year', 'Yıllık']].map(([k, l]) => html`<button class=${'chip' + (unit === k ? ' on' : '')} onClick=${() => { setUnit(k); setOff(0); }}>${l}</button>`)}</div>
+    <div class="cal-h" style=${{ margin: '8px 0 0' }}>
+      <button class="iconbtn" aria-label="Önceki" disabled=${!canBack} onClick=${() => setOff(off - 1)}><${Icon} name="back" size=${16} /></button>
+      <h2 style=${{ fontSize: '16px' }}>${label}</h2>
+      <button class="iconbtn" aria-label="Sonraki" disabled=${off >= 0} onClick=${() => setOff(off + 1)}><${Icon} name="right" size=${16} /></button>
+    </div>
+    <${DayChart} days=${days} title=${title} yMin=${12} step=${2} scale=${60} target=${8} targetLabel="8 sa" fmt=${F.dur} cls="sleep" />`;
+}
+/** v0.62: bütün uyku kayıtları, en son en üstte; 30'ar 30'ar açılır. */
+function SleepLog() {
+  const [n, setN] = useState(30);
+  const all = Q.activities().filter((a) => a.typeId === 'sleep' && a.end && a.end <= Date.now()).sort((a, b) => b.end - a.end);
+  if (!all.length) return html`<${Empty} title="Henüz uyku kaydı yok">+ → Uyku ile başlangıç saatini ve süreyi gir.<//>`;
+  return html`<div class="section-h"><span>Uyku kayıtları</span><span class="right muted">${all.length} kayıt</span></div>
+    <div class="group" id="sl-log">${all.slice(0, n).map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>
+    ${all.length > n && html`<button class="btn" id="sl-more" style=${{ width: '100%', marginTop: '8px' }} onClick=${() => setN(n + 30)}>Daha fazla göster (${all.length - n})</button>`}`;
 }
 const SleepChart = ({ days, title }) => html`<${DayChart} days=${days} title=${title + ' · günlük uyku'} yMin=${12} step=${2} scale=${60} target=${8} targetLabel="8 sa" fmt=${F.dur} cls="sleep" />`;
 
