@@ -56,9 +56,15 @@ const fillDT = async (pg, sel, v) => { await pg.fill(sel + '-d', v.slice(0, 10))
   await page.click('#sl-units .chip:has-text("Yıllık")'); await page.waitForTimeout(150);
   ok((await page.textContent('.chart')).includes('aylık ortalama') && (await page.textContent('.chart')).includes('Ara'), 'yıllık: ay ortalamaları');
   await page.screenshot({ path: S + 'z5-year.png' });
+  ok(await page.locator('#sl-log').count() === 0 && await page.isVisible('#sl-all'), 'liste sayfada değil, en altta düğme');
+  await page.click('#sl-all'); await page.waitForTimeout(200);
+  await page.screenshot({ path: S + 'z7-all.png' });
   const dates = await page.$$eval('#sl-log .row .sub', (x) => x.map((e) => e.textContent));
   ok(dates.length >= 2, 'uyku kayıtları listesi (' + dates.length + ')');
   console.log('ilk kayıtlar:', dates.slice(0, 3).join(' / '));
+  if (await page.isVisible('#sl-more')) { await page.click('#sl-more'); await page.waitForTimeout(100); ok((await page.locator('#sl-log .row').count()) > 30, 'daha fazla göster'); }
+  await page.click('.sheet >> nth=-1 >> .linkbtn:has-text("Geri")'); await page.waitForTimeout(200);
+  ok(await page.isVisible('#sl-sched'), 'geri: uyku sayfası');
   // v0.63.1: yatış–kalkış grafiği
   ok(await page.isVisible('#sl-sched') && await page.locator('#sl-sched path.seg').count() >= 3, 'yatış-kalkış grafiği çubuklar');
   ok((await page.textContent('#sl-sched')).includes('22:00') && (await page.textContent('#sl-sched')).includes('06:00'), 'saat ekseni 22:00 → 22:00');

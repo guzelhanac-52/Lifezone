@@ -576,8 +576,8 @@ function SleepStats() {
     </div>
     <${SleepTrend} nights=${nights} />
     <${SleepSchedule} />
-    <${SleepLog} />
     <p class="note">Uyku, uyandığın güne yazılır. Gündüz uyuduysan o günün toplam uykusuna eklenir. Ortalama yatış ve uyanma saati gece uykusundan hesaplanır. Ortalamalar sadece kayıt olan günlerden hesaplanır.</p>
+    <${SleepAllBtn} />
   `;
 }
 
@@ -688,6 +688,12 @@ function SleepSchedule() {
       </svg>
     </div>`;
 }
+/** v0.63.2 (Ahmet): sayfanın en altında 'Tüm uyku verilerimi göster' düğmesi; liste ayrı sayfada açılır. */
+function SleepAllBtn() {
+  const n = Q.activities().filter((a) => a.typeId === 'sleep' && a.end && a.end <= Date.now()).length;
+  return html`<button class="btn primary" id="sl-all" style=${{ width: '100%', margin: '12px 0 8px' }} onClick=${() => Nav.push(SleepLogSheet)}>Tüm uyku verilerimi göster${n ? ' (' + n + ')' : ''}</button>`;
+}
+function SleepLogSheet() { useStore(); return html`<${Sheet} title="😴 Tüm uyku kayıtları" left=${html`<${Back} />`}><${SleepLog} /><//>`; }
 /** v0.62: bütün uyku kayıtları, en son en üstte; 30'ar 30'ar açılır. */
 function SleepLog() {
   const [n, setN] = useState(30);
