@@ -104,12 +104,13 @@ const actSpent = (a) => (a.cost && !a.cost.income ? a.cost.amount : 0);
 // v0.59 (Ahmet): Arşiv LİSTE. Üstte sabit genel bölümler, sonra + ekranının temel sırası (ADD_ORDER; + gibi değişmez).
 // Sağlık tek satır, alt bölümleri içinde. Her türün kendi istatistiği var.
 // v0.59.1 (Ahmet): Para Arşiv'den çıktı, Gelir-gider sekmesinde (MoneyStatsSheet).
-const ARCH_TOP = [['acts', '📊', 'Genel'], ['items', '🗄️', 'Arşiv'], ['wardrobe', '👕', 'Gardırop'], ['products', '🛒', 'Ürünler']];
+// v0.61 (Ahmet): Arşiv içindeki 'Arşiv' bölümü KALKTI; her şey kendi adının içinde (film Film'de, dizi Dizi'de, fırça Diş fırçalama'da...).
+const ARCH_TOP = [['acts', '📊', 'Genel'], ['wardrobe', '👕', 'Gardırop'], ['products', '🛒', 'Ürünler']];
 const ARCH_HEALTH = [['health', '⚖️', 'Boy-kilo'], ['labs', '🧪', 'Tahliller'], ['imaging', '🩻', 'Görüntüleme'], ['treats', '🩹', 'Tedavi / işlem'], ['drugs', '💊', 'İlaçlar'], ['reports', '📄', 'Raporlar'], ['vaccines', '💉', 'Aşılar'], ['allergies', '⚠️', 'Alerjiler']];
 // tür → [bölüm, emoji, ad, türler]
 const ARCH_BY_TYPE = { sleep: ['sleep', '😴', 'Uyku'], brush: ['brush', '🪥', 'Diş fırçalama'], shower: ['shower', '🚿', 'Duş'], haircut: ['haircut', '💈', 'Tıraş'],
   intimacy: ['intimacy', '❤️', 'Cinsel aktivite'], food: ['food', '🍽️', 'Yemek'], football: ['football', '⚽', 'Futbol'], basketball: ['basketball', '🏀', 'Basketbol'],
-  book: ['book', '📚', 'Kitap'], series_watch: ['series', '📺', 'Dizi'], film: ['film', '🎬', 'Film'], theatre: ['theatre', '🎭', 'Tiyatro'], concert: ['concert', '🎤', 'Konser'],
+  book: ['book', '📚', 'Kitap'], i_magazine: ['press', '📰', 'Dergi ve gazete'], series_watch: ['series', '📺', 'Dizi'], film: ['film', '🎬', 'Film'], i_ps5: ['games', '🎮', 'Oyunlar'], theatre: ['theatre', '🎭', 'Tiyatro'], concert: ['concert', '🎤', 'Konser'],
   match: ['match', '🏟️', 'Spor müsabakası'], hospital: ['saglik', '🏥', 'Sağlık'], education: ['education', '🎓', 'Eğitim'], exam: ['exam', '✏️', 'Sınav'],
   travel: ['travel', '✈️', 'Seyahat'], shopping: ['shopping', '🛍️', 'Alışveriş'], visit: ['visit', '📍', 'Ziyaret'] };
 function archSections() {
@@ -119,7 +120,12 @@ function archSections() {
     if (!s || seen.has(s[0])) continue;
     seen.add(s[0]); out.push([s[0], s[1], s[2], tid]);
   }
-  for (const [tid, s] of Object.entries(ARCH_BY_TYPE)) if (!seen.has(s[0])) { seen.add(s[0]); out.push([s[0], s[1], s[2], tid]); }
+  // + ekranında olmayanlar (dergi/gazete, oyunlar) yakın türün arkasına
+  const AFTER = { i_magazine: 'book', i_ps5: 'film' };
+  for (const [tid, s] of Object.entries(ARCH_BY_TYPE)) if (!seen.has(s[0])) {
+    seen.add(s[0]); const at = AFTER[tid] ? out.findIndex((x) => x[3] === AFTER[tid]) : -1;
+    if (at >= 0) out.splice(at + 1, 0, [s[0], s[1], s[2], tid]); else out.push([s[0], s[1], s[2], tid]);
+  }
   return out;
 }
 const ARCH_PARENT = Object.fromEntries(ARCH_HEALTH.map((x) => [x[0], 'saglik']));
@@ -128,7 +134,8 @@ const ARCH_TYPES = { saglik: ['hospital', 'measure'] };
 function archSummary(key, tid) {
   if (key === 'acts') { const n = Q.activities().filter((a) => !Q.planned(a)).length; return n ? n + ' kayıt' : 'Henüz kayıt yok'; }
   if (key === 'money') return 'Gelir, gider, hesaplar';
-  if (key === 'items') { const n = Store.list('items').filter((i) => i.typeId !== 'i_book' && !(Store.get('types', i.typeId) || {}).wardrobe).length; return n ? n + ' öğe' : 'Film, dizi, oyun, dergi'; }
+  const IT = { press: ['i_magazine', 'i_newspaper'], games: ['i_ps5', 'i_pc'] }[key];
+  if (IT) { const n = Store.list('items').filter((i) => IT.includes(i.typeId)).length; return n ? n + ' öğe' : 'Henüz eklenmedi'; }
   if (key === 'wardrobe') { const n = Store.list('items').filter((i) => (Store.get('types', i.typeId) || {}).wardrobe && i.status !== 'done').length; return n ? n + ' parça' : 'Giysilerin'; }
   if (key === 'products') return 'Son kullanma, stok, fiyatlar';
   if (key === 'saglik') return 'Boy-kilo, tahlil, ilaç, aşı…';
@@ -175,12 +182,13 @@ function StatsScreen({ section = null, asTab = false }) {
     </div>`;
   const pend = asTab ? Store.list('places').filter(placeIncomplete).length : 0;
   const S = {
-    sleep: SleepStats, brush: BrushStats, shower: ShowerStats, intimacy: IntimacyStats, haircut: HaircutStats, football: FootballStats, basketball: BasketballStats, travel: TravelStats,
+    sleep: SleepStats, brush: () => html`<${BrushStats} /><${ItemShelf} types=${['i_toothbrush', 'i_brushhead']} title="Fırçalarım" quiet=${true} />`, shower: ShowerStats, intimacy: IntimacyStats, haircut: HaircutStats, football: FootballStats, basketball: BasketballStats, travel: TravelStats,
     book: BookStats, series: SeriesStats, health: HealthStats, labs: LabStats, imaging: ImagingStats, drugs: DrugStats, allergies: AllergyList, wardrobe: Wardrobe, products: ProductStats,
     treats: () => html`<${ImagingStats} fid="treats" />`, reports: () => html`<${ImagingStats} fid="reports" />`, vaccines: () => html`<${ImagingStats} fid="vaccines" />`,
-    food: () => html`<${EventStats} typeId="food" />`, film: () => html`<${EventStats} typeId="film" />`, theatre: () => html`<${EventStats} typeId="theatre" />`,
+    food: () => html`<${EventStats} typeId="food" />`, film: () => html`<${ItemShelf} types=${['i_film']} title="Filmlerim" quiet=${true} /><${EventStats} typeId="film" />`, theatre: () => html`<${EventStats} typeId="theatre" />`,
     concert: () => html`<${EventStats} typeId="concert" />`, match: () => html`<${EventStats} typeId="match" />`, education: () => html`<${EventStats} typeId="education" />`,
-    exam: () => html`<${EventStats} typeId="exam" />`, shopping: () => html`<${EventStats} typeId="shopping" />`, visit: () => html`<${EventStats} typeId="visit" />`,
+    exam: () => html`<${EventStats} typeId="exam" />`,
+    press: () => html`<${ItemShelf} types=${['i_magazine', 'i_newspaper']} />`, games: () => html`<${ItemShelf} types=${['i_ps5', 'i_pc']} />`, shopping: () => html`<${EventStats} typeId="shopping" />`, visit: () => html`<${EventStats} typeId="visit" />`,
   };
   let content;
   if (!cur) content = html`
@@ -194,8 +202,8 @@ function StatsScreen({ section = null, asTab = false }) {
     <div class="group archlist" style=${{ marginTop: '12px' }}>${ARCH_HEALTH.map(([k, e, n]) => html`<${ArchRow} k=${k} e=${e} n=${n} onPick=${setSec} />`)}</div>
     <div class="section-h">Hastane ziyaretleri</div><${EventStats} typeId="hospital" />`;
   else if (S[cur]) { const C = S[cur]; content = html`<${C} />`; }
-  else if (cur === 'items') content = html`<${ItemsList} exclude=${['i_book']} /><div class="section-h" style=${{ marginTop: '22px' }}>Dönem istatistikleri</div>${periodBar}<${ItemStats} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`;
-  else content = html`${periodBar}<${Body} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`;
+  else content = html`${periodBar}<${Body} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />
+    ${cur === 'acts' && html`<div class="section-h" style=${{ marginTop: '22px' }}>Arşive eklenen / biten</div><${ItemStats} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`}`;
   const back = cur && html`<div class="arch-back"><button class="linkbtn" id="arch-back" onClick=${() => setSec(ARCH_PARENT[cur] || null)}><${Icon} name="back" size=${16} /> ${ARCH_PARENT[cur] ? 'Sağlık' : 'Arşiv'}</button>
     <h2 class="arch-title">${meta[1]} ${meta[2]}</h2></div>`;
   const body = html`${back}${content}`;
@@ -730,7 +738,15 @@ const FootballStats = () => html`<${RhythmStats} typeId="football" />`;
 const BasketballStats = () => html`<${RhythmStats} typeId="basketball" />`;
 const BookStats = () => { const has = Store.list('items').some((i) => i.typeId === 'i_book');
   return html`<${BookLibrary} />${has && html`<div class="section-h">Kitaplarım</div><${ItemsList} only="i_book" />`}<div class="section-h">Okuma</div><${RhythmStats} typeId="book" />`; };
-const SeriesStats = () => html`<${SeriesLibrary} /><${RhythmStats} typeId="series_watch" />`;
+const SeriesStats = () => html`<${SeriesLibrary} /><${ItemShelf} types=${['i_series']} title="Dizilerim" quiet=${true} /><div class="section-h">İzleme</div><${RhythmStats} typeId="series_watch" />`;
+/** v0.61: arşiv öğeleri kendi bölümünde (arama, durum, liste). quiet: hiç öğe yoksa hiçbir şey gösterme. */
+function ItemShelf({ types, title, quiet = false }) {
+  useStore();
+  const has = Store.list('items').some((i) => types.includes(i.typeId));
+  if (!has) return quiet ? null : html`<div class="group" style=${{ marginTop: '12px' }}>${types.map((tid) => { const t = Store.get('types', tid) || { name: tid, emoji: '❔' };
+    return html`<button class="row tap" onClick=${() => Nav.push(ItemEditor, { typeId: tid })}><${Badge} emoji=${t.emoji} color=${t.color} size="sm" /><div class="main"><div class="title">${t.name} ekle</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`; })}</div>`;
+  return html`${title && html`<div class="section-h">${title}</div>`}<${ItemsList} only=${types} />`;
+}
 const IntimacyStats = () => html`<${CycleEntry} /><${RhythmStats} typeId="intimacy" />`;
 
 /** Süreli, ara sıra yapılan türler (duş, cinsel aktivite): ortalama süre, kaç günde bir, aylık grafik. */

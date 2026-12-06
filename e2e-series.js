@@ -67,7 +67,7 @@ const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri d
   await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Dizi"); await page.waitForTimeout(300);
   await page.evaluate(() => ([...document.querySelectorAll('.sheet-b')].pop() || document.scrollingElement).scrollTo(0, 0)); await page.screenshot({ path: S + 'sr4-stats.png' });
   await page.locator('.section-h:has-text("Bölümler")').scrollIntoViewIfNeeded(); await page.screenshot({ path: S + 'sr5-stats.png' });
-  await archOpen(page, "Arşiv"); await page.waitForTimeout(200);
+  await archOpen(page, "Dizi"); await page.waitForTimeout(200);
   await page.click('.row:has-text("Leyla ile Mecnun")'); await page.waitForTimeout(300);
   console.log('lm next btn:', await page.textContent('#ep-next'));
   await page.click('.eps >> nth=0 >> .ep >> nth=3'); await page.waitForTimeout(200);
@@ -75,7 +75,7 @@ const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri d
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(400);
   await page.click('.row:has-text("Behzat")').catch(() => {});
   await page.goto('http://app.test/'); await page.waitForTimeout(900);
-  await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Arşiv"); await page.waitForTimeout(200);
+  await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Dizi"); await page.waitForTimeout(200);
   await page.click('.row:has-text("Behzat")'); await page.waitForTimeout(300);
   await page.screenshot({ path: S + 'sr3-detail.png', fullPage: true });
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();

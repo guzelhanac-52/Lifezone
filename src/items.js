@@ -40,7 +40,8 @@ function ItemsList({ only = null, exclude = [] } = {}) {
   const [sf, setSf] = useState('');
   const [q, setQ] = useState('');
   const [view, setView] = useState('shelf');
-  const keep = (tid) => (only ? tid === only : !exclude.includes(tid));
+  const onlyL = only ? [].concat(only) : null;
+  const keep = (tid) => (onlyL ? onlyL.includes(tid) : !exclude.includes(tid));
   const types = Q.itemTypes(true).filter((t) => keep(t.id) && Store.list('items').some((i) => i.typeId === t.id));
   const all = Q.items().filter((i) => keep(i.typeId));
   if (only && !all.length) return null;
@@ -51,7 +52,7 @@ function ItemsList({ only = null, exclude = [] } = {}) {
   const shelfOk = items.length > 0 && items.every((i) => (Store.get('types', i.typeId) || {}).shelf);
   return html`
     <div class="group" style=${{ marginTop: '12px' }}><div class="field"><span class="muted"><${Icon} name="search" size=${18} /></span>
-      <input class="in" id="items-q" style=${{ textAlign: 'left' }} placeholder=${only ? ((Store.get('types', only) || {}).name || '') + ' ara' : exclude.includes('i_book') ? 'Film, dizi, oyun ara' : 'Kitap, film, dizi, oyun ara'} value=${q} onInput=${(e) => setQ(e.target.value)} /></div></div>
+      <input class="in" id="items-q" style=${{ textAlign: 'left' }} placeholder=${onlyL ? onlyL.map((x) => (Store.get('types', x) || {}).name || '').join(', ') + ' ara' : exclude.includes('i_book') ? 'Film, dizi, oyun ara' : 'Kitap, film, dizi, oyun ara'} value=${q} onInput=${(e) => setQ(e.target.value)} /></div></div>
     ${types.length > 1 && html`<div class="chips" style=${{ marginTop: '10px' }}>
       <button class=${'chip' + (!tf ? ' on' : '')} onClick=${() => setTf('')}>Hepsi</button>
       ${types.map((t) => html`<button class=${'chip' + (tf === t.id ? ' on' : '')} onClick=${() => setTf(tf === t.id ? '' : t.id)}>${t.emoji} ${t.name}</button>`)}

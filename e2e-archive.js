@@ -19,9 +19,9 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); 
   // v0.59: Arşiv liste: üstte Genel/Para/Arşiv/Gardırop/Ürünler, sonra + ekranının temel sırası; Sağlık tek satır.
   const rows = await page.$$eval('.archlist .row', (x) => x.map((e) => e.dataset.sec));
   console.log('bölümler:', rows.join(' | '));
-  ok(rows.slice(0, 4).join() === 'acts,items,wardrobe,products' && !rows.includes('money'), 'üstte sabit genel bölümler');
-  ok(rows.slice(4, 10).join() === 'sleep,brush,shower,haircut,intimacy,food', '+ ekranı sırası (Uyku, Diş, Duş, Tıraş, Cinsel, Yemek)');
-  ok(rows.length === 24 && rows[rows.length - 1] === 'visit', 'veri yokken 24 satır (Para Gelir-giderde), Ziyaret en sonda');
+  ok(rows.slice(0, 3).join() === 'acts,wardrobe,products' && !rows.includes('money') && !rows.includes('items'), 'üstte sabit genel bölümler');
+  ok(rows.slice(3, 9).join() === 'sleep,brush,shower,haircut,intimacy,food', '+ ekranı sırası (Uyku, Diş, Duş, Tıraş, Cinsel, Yemek)');
+  ok(rows.length === 25 && rows[rows.length - 1] === 'visit', 'veri yokken 25 satır (Para Gelir-giderde, Arşiv yok, Dergi ve Oyunlar var), Ziyaret en sonda');
   await page.screenshot({ path: S + 'arch1-empty.png' });
   for (const k of rows) {
     const before = errs.length;
@@ -56,6 +56,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); 
   for (let i = 0; i < 3 && await page.isVisible('#arch-back'); i++) await page.click('#arch-back');
   ok((await page.textContent('.archlist .row[data-sec="film"] .sub')).includes('2 kayıt'), 'satırda özet: 2 kayıt');
   await page.click('.archlist .row[data-sec="film"]'); await page.waitForTimeout(200);
+  ok(await page.isVisible('.section-h:has-text("Filmlerim")') && await page.isVisible('#items-q'), 'v0.61: filmler Film bölümünde');
   const ft = await page.textContent('.evstats');
   ok(ft.includes('Ortalama puanım') && ft.includes('7 / 10') && ft.includes('Farklı film') && ft.includes('Test Filmi') && ft.includes('Netflix'), 'Film: ortalama puan, farklı film, tekrar izlenen, platform');
   await page.screenshot({ path: S + 'arch4-film.png' });
