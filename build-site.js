@@ -16,7 +16,7 @@ const html = `<!doctype html>
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#f3f5f7">
@@ -44,6 +44,8 @@ ${css}
 <script src="geo.js?v=${version}"></script>
 <script src="app.js?v=${version}"></script>
 <script>
+// Sayfa sabit: iOS'ta iki parmakla yakınlaştırma kapalı (harita kendi yakınlaştırmasını kullanır).
+['gesturestart', 'gesturechange'].forEach(function (e) { document.addEventListener(e, function (ev) { if (!(ev.target.closest && ev.target.closest('.leaflet-container'))) ev.preventDefault(); }, { passive: false }); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
 </script>
 </body>
