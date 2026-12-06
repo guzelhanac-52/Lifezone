@@ -28,7 +28,7 @@ const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri d
   const it = await page.evaluate(() => JSON.parse(localStorage.getItem('lifezone.local.v1')).items.find((i) => i.title === 'National Geographic'));
   console.log('cats:', await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('lifezone.local.v1')); return d.items.map((i) => i.title + '=' + i.buy.catId).join(' | ') + ' | edu: ' + d.cats.filter((c) => c.parentId === 'ce-egitim').map((c) => c.name).join(',') + ' | subs: ' + d.cats.filter((c) => c.parentId === 'ce-eglence').map((c) => c.name).join(',') + ' | dupes: ' + (d.cats.length - new Set(d.cats.map((c) => c.id)).size); }));
   console.log('saved:', JSON.stringify({ s: it.status, f: !!it.finishedAt, v: it.values, b: it.buy && it.buy.amount }));
-  await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Arşiv"); await page.waitForTimeout(300);
+  await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Dergi"); await page.waitForTimeout(300);
   console.log('row sub:', await page.textContent('.row:has-text("National Geographic") .sub'));
   await page.screenshot({ path: S + 'mg2-archive.png' });
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();

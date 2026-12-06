@@ -61,8 +61,9 @@ const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri d
   await page.fill('#f-pages', '60'); await page.waitForTimeout(100);
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(600);
   console.log('b1 status:', await page.evaluate(() => JSON.parse(localStorage.getItem('lifezone.local.v1')).items.find((i) => i.id === 'b1').status));
-  await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Arşiv"); await page.waitForTimeout(300);
-  ok(await page.locator('.shelf').count() === 0 && !(await page.textContent('.wrap')).includes('Suç ve Ceza'), 'v0.59.2: Arşiv bölümünde kitap yok');
+  await page.click('.tab:has-text("Arşiv")'); await page.waitForTimeout(300);
+  for (let i = 0; i < 3 && await page.isVisible('#arch-back'); i++) await page.click('#arch-back');
+  ok(!(await page.isVisible('.archlist .row[data-sec="items"]')), 'v0.61: Arşiv içinde ayrı Arşiv bölümü yok');
   await archOpen(page, "Kitap"); await page.waitForTimeout(300);
   ok(await page.isVisible('.shelf') && await page.isVisible('#items-q'), 'v0.59.2: kitaplık Arşiv › Kitap içinde');
   await page.locator('.shelf').scrollIntoViewIfNeeded(); await page.screenshot({ path: S + 'bk3-shelf.png' });
