@@ -33,14 +33,17 @@ function ItemRow({ it, onClick, picker }) {
 }
 
 /** Arşiv listesi: arama, tür ve durum filtresi. Arşiv ve istatistik ekranının Arşiv bölümünde durur. */
-function ItemsList() {
+// v0.59.2 (Ahmet): kitaplık ve bütün kitaplar Arşiv › Kitap'ta (only='i_book'); Arşiv bölümünde kitaplar yok (exclude).
+function ItemsList({ only = null, exclude = [] } = {}) {
   useStore();
   const [tf, setTf] = useState('');
   const [sf, setSf] = useState('');
   const [q, setQ] = useState('');
   const [view, setView] = useState('shelf');
-  const types = Q.itemTypes(true).filter((t) => Store.list('items').some((i) => i.typeId === t.id));
-  const all = Q.items();
+  const keep = (tid) => (only ? tid === only : !exclude.includes(tid));
+  const types = Q.itemTypes(true).filter((t) => keep(t.id) && Store.list('items').some((i) => i.typeId === t.id));
+  const all = Q.items().filter((i) => keep(i.typeId));
+  if (only && !all.length) return null;
   const items = all.filter((i) => (!tf || i.typeId === tf) && (!sf || i.status === sf) &&
     (!q || ((i.title || '') + ' ' + Object.values(i.values || {}).join(' ')).toLocaleLowerCase(TR).includes(q.toLocaleLowerCase(TR))));
   const spent = items.reduce((s, i) => s + (i.buy && i.buy.amount > 0 ? i.buy.amount : 0), 0);
@@ -48,7 +51,7 @@ function ItemsList() {
   const shelfOk = items.length > 0 && items.every((i) => (Store.get('types', i.typeId) || {}).shelf);
   return html`
     <div class="group" style=${{ marginTop: '12px' }}><div class="field"><span class="muted"><${Icon} name="search" size=${18} /></span>
-      <input class="in" id="items-q" style=${{ textAlign: 'left' }} placeholder="Kitap, film, dizi, oyun ara" value=${q} onInput=${(e) => setQ(e.target.value)} /></div></div>
+      <input class="in" id="items-q" style=${{ textAlign: 'left' }} placeholder=${only ? ((Store.get('types', only) || {}).name || '') + ' ara' : exclude.includes('i_book') ? 'Film, dizi, oyun ara' : 'Kitap, film, dizi, oyun ara'} value=${q} onInput=${(e) => setQ(e.target.value)} /></div></div>
     ${types.length > 1 && html`<div class="chips" style=${{ marginTop: '10px' }}>
       <button class=${'chip' + (!tf ? ' on' : '')} onClick=${() => setTf('')}>Hepsi</button>
       ${types.map((t) => html`<button class=${'chip' + (tf === t.id ? ' on' : '')} onClick=${() => setTf(tf === t.id ? '' : t.id)}>${t.emoji} ${t.name}</button>`)}
@@ -67,7 +70,7 @@ function ItemsList() {
       ? html`<div class="group" style=${{ marginTop: '12px' }}>${items.map((it) => html`<${ItemRow} it=${it} />`)}</div>`
       : all.length > 0 ? html`<${Empty} title="Eşleşen öğe yok">Filtreyi veya aramayı değiştir.<//>`
       : html`<${Empty} title="Arşivin boş">Aldığın kitapları, dergileri, oyunları, izlediğin filmleri ve dizileri buraya ekle. Sonra "Kitap okuma", "Oyun oynama" gibi aktivitelerde listeden seçersin; her öğenin kaç kez kullanıldığı birikir.<//>`}
-    <p class="note">Anında tüketilen alışverişleri (market, kahve…) aktivite olarak ekle. Arşiv, saklanan ve tekrar kullanılan şeyler içindir.</p>
+    ${!only && html`<p class="note">Anında tüketilen alışverişleri (market, kahve…) aktivite olarak ekle. Arşiv, saklanan ve tekrar kullanılan şeyler içindir.</p>`}
   `;
 }
 

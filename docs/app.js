@@ -499,7 +499,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.59.1';
+const APP_VERSION = 'v0.59.2';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -2883,14 +2883,17 @@ function ItemRow({ it, onClick, picker }) {
 }
 
 /** Arşiv listesi: arama, tür ve durum filtresi. Arşiv ve istatistik ekranının Arşiv bölümünde durur. */
-function ItemsList() {
+// v0.59.2 (Ahmet): kitaplık ve bütün kitaplar Arşiv › Kitap'ta (only='i_book'); Arşiv bölümünde kitaplar yok (exclude).
+function ItemsList({ only = null, exclude = [] } = {}) {
   useStore();
   const [tf, setTf] = useState('');
   const [sf, setSf] = useState('');
   const [q, setQ] = useState('');
   const [view, setView] = useState('shelf');
-  const types = Q.itemTypes(true).filter((t) => Store.list('items').some((i) => i.typeId === t.id));
-  const all = Q.items();
+  const keep = (tid) => (only ? tid === only : !exclude.includes(tid));
+  const types = Q.itemTypes(true).filter((t) => keep(t.id) && Store.list('items').some((i) => i.typeId === t.id));
+  const all = Q.items().filter((i) => keep(i.typeId));
+  if (only && !all.length) return null;
   const items = all.filter((i) => (!tf || i.typeId === tf) && (!sf || i.status === sf) &&
     (!q || ((i.title || '') + ' ' + Object.values(i.values || {}).join(' ')).toLocaleLowerCase(TR).includes(q.toLocaleLowerCase(TR))));
   const spent = items.reduce((s, i) => s + (i.buy && i.buy.amount > 0 ? i.buy.amount : 0), 0);
@@ -2898,7 +2901,7 @@ function ItemsList() {
   const shelfOk = items.length > 0 && items.every((i) => (Store.get('types', i.typeId) || {}).shelf);
   return html`
     <div class="group" style=${{ marginTop: '12px' }}><div class="field"><span class="muted"><${Icon} name="search" size=${18} /></span>
-      <input class="in" id="items-q" style=${{ textAlign: 'left' }} placeholder="Kitap, film, dizi, oyun ara" value=${q} onInput=${(e) => setQ(e.target.value)} /></div></div>
+      <input class="in" id="items-q" style=${{ textAlign: 'left' }} placeholder=${only ? ((Store.get('types', only) || {}).name || '') + ' ara' : exclude.includes('i_book') ? 'Film, dizi, oyun ara' : 'Kitap, film, dizi, oyun ara'} value=${q} onInput=${(e) => setQ(e.target.value)} /></div></div>
     ${types.length > 1 && html`<div class="chips" style=${{ marginTop: '10px' }}>
       <button class=${'chip' + (!tf ? ' on' : '')} onClick=${() => setTf('')}>Hepsi</button>
       ${types.map((t) => html`<button class=${'chip' + (tf === t.id ? ' on' : '')} onClick=${() => setTf(tf === t.id ? '' : t.id)}>${t.emoji} ${t.name}</button>`)}
@@ -2917,7 +2920,7 @@ function ItemsList() {
       ? html`<div class="group" style=${{ marginTop: '12px' }}>${items.map((it) => html`<${ItemRow} it=${it} />`)}</div>`
       : all.length > 0 ? html`<${Empty} title="Eşleşen öğe yok">Filtreyi veya aramayı değiştir.<//>`
       : html`<${Empty} title="Arşivin boş">Aldığın kitapları, dergileri, oyunları, izlediğin filmleri ve dizileri buraya ekle. Sonra "Kitap okuma", "Oyun oynama" gibi aktivitelerde listeden seçersin; her öğenin kaç kez kullanıldığı birikir.<//>`}
-    <p class="note">Anında tüketilen alışverişleri (market, kahve…) aktivite olarak ekle. Arşiv, saklanan ve tekrar kullanılan şeyler içindir.</p>
+    ${!only && html`<p class="note">Anında tüketilen alışverişleri (market, kahve…) aktivite olarak ekle. Arşiv, saklanan ve tekrar kullanılan şeyler içindir.</p>`}
   `;
 }
 
@@ -4055,7 +4058,7 @@ const ARCH_TYPES = { saglik: ['hospital', 'measure'] };
 function archSummary(key, tid) {
   if (key === 'acts') { const n = Q.activities().filter((a) => !Q.planned(a)).length; return n ? n + ' kayıt' : 'Henüz kayıt yok'; }
   if (key === 'money') return 'Gelir, gider, hesaplar';
-  if (key === 'items') { const n = Store.list('items').filter((i) => !(Store.get('types', i.typeId) || {}).wardrobe).length; return n ? n + ' öğe' : 'Kitap, film, dizi, oyun'; }
+  if (key === 'items') { const n = Store.list('items').filter((i) => i.typeId !== 'i_book' && !(Store.get('types', i.typeId) || {}).wardrobe).length; return n ? n + ' öğe' : 'Film, dizi, oyun, dergi'; }
   if (key === 'wardrobe') { const n = Store.list('items').filter((i) => (Store.get('types', i.typeId) || {}).wardrobe && i.status !== 'done').length; return n ? n + ' parça' : 'Giysilerin'; }
   if (key === 'products') return 'Son kullanma, stok, fiyatlar';
   if (key === 'saglik') return 'Boy-kilo, tahlil, ilaç, aşı…';
@@ -4121,7 +4124,7 @@ function StatsScreen({ section = null, asTab = false }) {
     <div class="group archlist" style=${{ marginTop: '12px' }}>${ARCH_HEALTH.map(([k, e, n]) => html`<${ArchRow} k=${k} e=${e} n=${n} onPick=${setSec} />`)}</div>
     <div class="section-h">Hastane ziyaretleri</div><${EventStats} typeId="hospital" />`;
   else if (S[cur]) { const C = S[cur]; content = html`<${C} />`; }
-  else if (cur === 'items') content = html`<${ItemsList} /><div class="section-h" style=${{ marginTop: '22px' }}>Dönem istatistikleri</div>${periodBar}<${ItemStats} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`;
+  else if (cur === 'items') content = html`<${ItemsList} exclude=${['i_book']} /><div class="section-h" style=${{ marginTop: '22px' }}>Dönem istatistikleri</div>${periodBar}<${ItemStats} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`;
   else content = html`${periodBar}<${Body} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`;
   const back = cur && html`<div class="arch-back"><button class="linkbtn" id="arch-back" onClick=${() => setSec(ARCH_PARENT[cur] || null)}><${Icon} name="back" size=${16} /> ${ARCH_PARENT[cur] ? 'Sağlık' : 'Arşiv'}</button>
     <h2 class="arch-title">${meta[1]} ${meta[2]}</h2></div>`;
@@ -4655,7 +4658,8 @@ const ShowerStats = () => html`<${RhythmStats} typeId="shower" />`;
 const HaircutStats = () => html`<${RhythmStats} typeId="haircut" />`;
 const FootballStats = () => html`<${RhythmStats} typeId="football" />`;
 const BasketballStats = () => html`<${RhythmStats} typeId="basketball" />`;
-const BookStats = () => html`<${BookLibrary} /><${RhythmStats} typeId="book" />`;
+const BookStats = () => { const has = Store.list('items').some((i) => i.typeId === 'i_book');
+  return html`<${BookLibrary} />${has && html`<div class="section-h">Kitaplarım</div><${ItemsList} only="i_book" />`}<div class="section-h">Okuma</div><${RhythmStats} typeId="book" />`; };
 const SeriesStats = () => html`<${SeriesLibrary} /><${RhythmStats} typeId="series_watch" />`;
 const IntimacyStats = () => html`<${CycleEntry} /><${RhythmStats} typeId="intimacy" />`;
 

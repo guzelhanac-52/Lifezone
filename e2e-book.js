@@ -1,4 +1,5 @@
 const { chromium } = require('playwright'); const fs = require('fs');
+let fails = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) fails++; };
 const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri dön, Sağlık alt bölümleri Sağlık'ın içinde
   for (let i = 0; i < 3 && await page.isVisible('#arch-back'); i++) { await page.click('#arch-back'); await page.waitForTimeout(120); }
   if (['Boy-kilo', 'Tahliller', 'Görüntüleme', 'Tedavi', 'İlaçlar', 'Raporlar', 'Aşılar', 'Alerjiler'].some((h) => t.startsWith(h))) { await page.click('.archlist .row[data-sec="saglik"]'); await page.waitForTimeout(150); }
@@ -60,12 +61,14 @@ const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri d
   await page.fill('#f-pages', '60'); await page.waitForTimeout(100);
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(600);
   console.log('b1 status:', await page.evaluate(() => JSON.parse(localStorage.getItem('lifezone.local.v1')).items.find((i) => i.id === 'b1').status));
-  await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Arşiv"); await page.waitForTimeout(200);
-  await page.waitForTimeout(200); 
+  await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Arşiv"); await page.waitForTimeout(300);
+  ok(await page.locator('.shelf').count() === 0 && !(await page.textContent('.wrap')).includes('Suç ve Ceza'), 'v0.59.2: Arşiv bölümünde kitap yok');
+  await archOpen(page, "Kitap"); await page.waitForTimeout(300);
+  ok(await page.isVisible('.shelf') && await page.isVisible('#items-q'), 'v0.59.2: kitaplık Arşiv › Kitap içinde');
   await page.locator('.shelf').scrollIntoViewIfNeeded(); await page.screenshot({ path: S + 'bk3-shelf.png' });
   await archOpen(page, "Kitap"); await page.waitForTimeout(300);
   await page.evaluate(() => ([...document.querySelectorAll('.sheet-b')].pop() || document.scrollingElement).scrollTo(0, 0)); await page.screenshot({ path: S + 'bk4-stats.png' });
-  await page.locator('.section-h:has-text("Kitaplar")').scrollIntoViewIfNeeded(); await page.screenshot({ path: S + 'bk5-stats.png' });
+  await page.locator('.section-h:has-text("Kitaplar") >> nth=0').scrollIntoViewIfNeeded(); await page.screenshot({ path: S + 'bk5-stats.png' });
   // göç: eski tür tanımları (seed 48) → v0.41
   await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('lifezone.local.v1'));
     d.meta = d.meta.map((m) => (m.id === 'seed' ? { ...m, v: 48 } : m));

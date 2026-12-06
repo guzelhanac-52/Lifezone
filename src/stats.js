@@ -128,7 +128,7 @@ const ARCH_TYPES = { saglik: ['hospital', 'measure'] };
 function archSummary(key, tid) {
   if (key === 'acts') { const n = Q.activities().filter((a) => !Q.planned(a)).length; return n ? n + ' kayıt' : 'Henüz kayıt yok'; }
   if (key === 'money') return 'Gelir, gider, hesaplar';
-  if (key === 'items') { const n = Store.list('items').filter((i) => !(Store.get('types', i.typeId) || {}).wardrobe).length; return n ? n + ' öğe' : 'Kitap, film, dizi, oyun'; }
+  if (key === 'items') { const n = Store.list('items').filter((i) => i.typeId !== 'i_book' && !(Store.get('types', i.typeId) || {}).wardrobe).length; return n ? n + ' öğe' : 'Film, dizi, oyun, dergi'; }
   if (key === 'wardrobe') { const n = Store.list('items').filter((i) => (Store.get('types', i.typeId) || {}).wardrobe && i.status !== 'done').length; return n ? n + ' parça' : 'Giysilerin'; }
   if (key === 'products') return 'Son kullanma, stok, fiyatlar';
   if (key === 'saglik') return 'Boy-kilo, tahlil, ilaç, aşı…';
@@ -194,7 +194,7 @@ function StatsScreen({ section = null, asTab = false }) {
     <div class="group archlist" style=${{ marginTop: '12px' }}>${ARCH_HEALTH.map(([k, e, n]) => html`<${ArchRow} k=${k} e=${e} n=${n} onPick=${setSec} />`)}</div>
     <div class="section-h">Hastane ziyaretleri</div><${EventStats} typeId="hospital" />`;
   else if (S[cur]) { const C = S[cur]; content = html`<${C} />`; }
-  else if (cur === 'items') content = html`<${ItemsList} /><div class="section-h" style=${{ marginTop: '22px' }}>Dönem istatistikleri</div>${periodBar}<${ItemStats} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`;
+  else if (cur === 'items') content = html`<${ItemsList} exclude=${['i_book']} /><div class="section-h" style=${{ marginTop: '22px' }}>Dönem istatistikleri</div>${periodBar}<${ItemStats} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`;
   else content = html`${periodBar}<${Body} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`;
   const back = cur && html`<div class="arch-back"><button class="linkbtn" id="arch-back" onClick=${() => setSec(ARCH_PARENT[cur] || null)}><${Icon} name="back" size=${16} /> ${ARCH_PARENT[cur] ? 'Sağlık' : 'Arşiv'}</button>
     <h2 class="arch-title">${meta[1]} ${meta[2]}</h2></div>`;
@@ -728,7 +728,8 @@ const ShowerStats = () => html`<${RhythmStats} typeId="shower" />`;
 const HaircutStats = () => html`<${RhythmStats} typeId="haircut" />`;
 const FootballStats = () => html`<${RhythmStats} typeId="football" />`;
 const BasketballStats = () => html`<${RhythmStats} typeId="basketball" />`;
-const BookStats = () => html`<${BookLibrary} /><${RhythmStats} typeId="book" />`;
+const BookStats = () => { const has = Store.list('items').some((i) => i.typeId === 'i_book');
+  return html`<${BookLibrary} />${has && html`<div class="section-h">Kitaplarım</div><${ItemsList} only="i_book" />`}<div class="section-h">Okuma</div><${RhythmStats} typeId="book" />`; };
 const SeriesStats = () => html`<${SeriesLibrary} /><${RhythmStats} typeId="series_watch" />`;
 const IntimacyStats = () => html`<${CycleEntry} /><${RhythmStats} typeId="intimacy" />`;
 
