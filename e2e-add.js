@@ -31,6 +31,12 @@ const { chromium } = require('playwright'); const fs = require('fs');
   // v0.37: "Ne yedim" alanı kaldırıldı (Ahmet istemedi).
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(300);
   console.log('titles:', (await page.locator('.tl-item').allTextContents()).join(' || '));
+  // v0.58: dinamik sıra (en çok eklenen üstte), Seyahat/Alışveriş/Ziyaret sonda, süre yazmaz.
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.waitForTimeout(200);
+  const c2 = await page.locator('.sheet .tgrid >> nth=0 >> .tcell').allTextContents();
+  console.log('dyn:', c2.slice(0, 3).join(' | '), '... son:', c2.slice(-3).join(' | '), (c2[0].includes('Sakal') || c2[0].includes('Kahvaltı')) && c2.slice(-3).join('|') === '✈️Şehirlerarası seyahat|🛍️Alışveriş|📍Ziyaret' ? 'OK' : 'FAIL');
+  console.log('süre yazısı:', await page.locator('.tcell small').count() === 0 ? 'OK' : 'FAIL');
+  await page.keyboard.press('Escape'); await page.goto('http://app.test/'); await page.waitForTimeout(700);
   await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Alışveriş")'); await page.waitForTimeout(200);
   console.log('shop dur:', await page.inputValue('#act-dur-m'), '| cost', await page.locator('#act-amount').count());
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();

@@ -412,8 +412,9 @@ const ADD_ORDER = [['sleep'], ['brush'], ['shower'],
   ['intimacy'],
   // v0.37.2 (Ahmet): şimdiye kadar ele alınanlar başta, yemekler cinsel aktiviteden hemen sonra. İleride liste dinamik olabilir (o gün yapılan aşağı kayar/yeşil) — ÇOK SONRA.
   ['food', { label: 'Kahvaltı', emoji: '🍳', init: { meal: 'Kahvaltı' } }], ['food', { label: 'Öğle yemeği', emoji: '🥗', init: { meal: 'Öğle yemeği' } }], ['food', { label: 'Akşam yemeği', emoji: '🍽️', init: { meal: 'Akşam yemeği' } }],
-  ['football'], ['basketball'], ['book'], ['series_watch'], ['film'], ['theatre'], ['concert'], ['match'], ['travel', { label: 'Şehirlerarası seyahat' }], ['visit'], ['hospital'], ['education'], ['exam'],
-  ['shopping']];
+  ['football'], ['basketball'], ['book'], ['series_watch'], ['film'], ['theatre'], ['concert'], ['match'], ['hospital'], ['education'], ['exam'],
+  // v0.58 (Ahmet): sonda sabit: Şehirlerarası seyahat, Alışveriş, Ziyaret (en son). Üsttekiler en çok eklenene göre sıralanır (AddFlow).
+  ['travel', { label: 'Şehirlerarası seyahat', pin: true }], ['shopping', { pin: true }], ['visit', { pin: true }]];
 // Gardırop: satın alınca (ya da hediye gelince) eklenir; durum "Gardıropta" / "Artık yok". Gider kategorisi giysi türüne göre.
 const CLOTHES_KINDS = { 'Tişört': 'Üst Giyim', 'Gömlek': 'Üst Giyim', 'Kazak': 'Üst Giyim', 'Sweatshirt': 'Üst Giyim', 'Mont / Ceket': 'Üst Giyim', 'Takım elbise': 'Üst Giyim', 'Spor forması': 'Üst Giyim',
   'Pantolon': 'Alt Giyim', 'Şort': 'Alt Giyim', 'Eşofman': 'Alt Giyim', 'Ayakkabı': 'Ayakkabı', 'İç giyim / Çorap': 'İç Giyim', 'Aksesuar': 'Aksesuar', 'Diğer': null };
@@ -498,7 +499,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.57';
+const APP_VERSION = 'v0.58';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -2122,15 +2123,21 @@ function AddFlow({ placeId, day }) {
   useStore();
   const live = (id) => { const t = Store.get('types', id); return t && !t.archived && t.mode !== 'item' ? t : null; };
   // Sabit sıra: önce hazır liste, sonra listede olmayan diğer türler.
-  const main = ADD_ORDER.map(([id, o]) => [live(id), o || {}]).filter((x) => x[0]);
+  // v0.58 (Ahmet): dinamik sıra: en çok eklenen en üstte; eşitlikte Ahmet'in sabit sırası. Seyahat, Alışveriş, Ziyaret hep sonda.
+  const acts = Store.list('activities'), cnt = {};
+  acts.forEach((a) => { (cnt[a.typeId] = cnt[a.typeId] || []).push(a); });
+  const uses = (t, o = {}) => { const k = o.init && Object.keys(o.init)[0]; const l = cnt[t.id] || []; return k ? l.filter((a) => a.values && a.values[k] === o.init[k]).length : l.length; };
+  const byUse = (l) => l.map((x, i) => [x, uses(x[0], x[1]), i]).sort((p, q) => q[1] - p[1] || p[2] - q[2]).map((x) => x[0]);
+  const all = ADD_ORDER.map(([id, o]) => [live(id), o || {}]).filter((x) => x[0]);
+  const main = [...byUse(all.filter((x) => !x[1].pin)), ...all.filter((x) => x[1].pin)];
   const inMain = new Set(ADD_ORDER.map((x) => x[0]));
-  const rest = Q.types().filter((t) => !inMain.has(t.id) && !t.noAdd);
+  const rest = byUse(Q.types().filter((t) => !inMain.has(t.id) && !t.noAdd).map((t) => [t, {}])).map((x) => x[0]);
   // Ziyaret: geçmiş ziyaretleri arka arkaya eklemek için ayrı hızlı ekran.
   const cell = (t, o = {}) => html`<button class="tcell" onClick=${() => t.visit ? Nav.push(VisitEditor, { placeId, day, closeAll: true }) : Nav.push(ActivityEditor, { typeId: t.id, placeId, startAt, closeAll: true, initValues: o.init, presetDur: o.dur })}>
     <${Badge} emoji=${o.emoji || t.emoji} color=${t.color} size="lg" /><span>${o.label || t.name}</span>
-    ${t.usesDuration && (o.dur || t.defaultDur) ? html`<small class="muted num">${F.dur(o.dur || t.defaultDur)}</small>` : ''}</button>`;
+</button>`; // v0.58: altta varsayılan süre yazmaz
   return html`<${Sheet} title="Ne yaptın?">
-    <div class="section-h">Aktiviteler <span class="right muted">varsayılan süreleriyle</span></div>
+    <div class="section-h">Aktiviteler <span class="right muted">en çok eklenen üstte</span></div>
     <div class="tgrid">${main.map(([t, o]) => cell(t, o))}</div>
     ${rest.length > 0 && html`<div class="section-h">Diğer</div><div class="tgrid">${rest.map((t) => cell(t))}</div>`}
     <p class="note">Süre, kayıt açılınca "az önce bitti" diye dolu gelir; istersen değiştirirsin. İleri bir tarih seçersen kayıt <b>planlı</b> olur.</p>

@@ -127,7 +127,7 @@ function exifJpeg(date, lat, lon) {
 
   // + ekranında Ziyaret düğmesi hızlı ekranı açar.
   await page.evaluate(() => Nav.push(AddFlow, {})); await page.waitForTimeout(300);
-  await page.click('.tcell:has-text("Ziyaret")'); await page.waitForTimeout(300);
+  await page.click('.tcell:has(span:text-is("Ziyaret"))'); await page.waitForTimeout(300);
   ok(await page.isVisible('#v-again'), '+ › Ziyaret hızlı ekranı açıyor');
 
   // v0.51: Başlangıç + Bitiş (bugün); bitiş başlangıçtan önceyse ertesi gün.
