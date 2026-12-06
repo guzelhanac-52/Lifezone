@@ -59,6 +59,15 @@ const fillDT = async (pg, sel, v) => { await pg.fill(sel + '-d', v.slice(0, 10))
   const dates = await page.$$eval('#sl-log .row .sub', (x) => x.map((e) => e.textContent));
   ok(dates.length >= 2, 'uyku kayıtları listesi (' + dates.length + ')');
   console.log('ilk kayıtlar:', dates.slice(0, 3).join(' / '));
+  // v0.63.1: yatış–kalkış grafiği
+  ok(await page.isVisible('#sl-sched') && await page.locator('#sl-sched path.seg').count() >= 3, 'yatış-kalkış grafiği çubuklar');
+  ok((await page.textContent('#sl-sched')).includes('22:00') && (await page.textContent('#sl-sched')).includes('06:00'), 'saat ekseni 22:00 → 22:00');
+  await page.click('#sl-sched rect[fill="transparent"] >> nth=3'); await page.waitForTimeout(100);
+  console.log('seçilen gün:', await page.textContent('#sl-sched .chart-h'));
+  await page.click('#sl-sch-units .chip:has-text("Haftalık")'); await page.waitForTimeout(100);
+  ok((await page.textContent('#sl-sched')).includes('Pzt'), 'yatış-kalkış haftalık');
+  await page.click('#sl-sch-units .chip:has-text("Aylık")'); await page.click('button[aria-label="Önceki dönem"]'); await page.waitForTimeout(100);
+  await page.locator('#sl-sched').screenshot({ path: S + 'z6-sched.png' });
   console.log(F2 ? F2 + ' FAIL' : 'ALL OK');
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();
 })();

@@ -499,7 +499,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.63';
+const APP_VERSION = 'v0.63.1';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -4506,6 +4506,7 @@ function SleepStats() {
       <${Tile} k=${'Ort. uyanma · ' + MONTHS_SHORT[ms.getMonth()]} v=${cM ? html`${cM.wake}${cY ? html` <small class="muted">${ms.getFullYear()}: ${cY.wake}</small>` : ''}` : '–'} />
     </div>
     <${SleepTrend} nights=${nights} />
+    <${SleepSchedule} />
     <${SleepLog} />
     <p class="note">Uyku, uyandığın güne yazılır. Gündüz uyuduysan o günün toplam uykusuna eklenir. Ortalama yatış ve uyanma saati gece uykusundan hesaplanır. Ortalamalar sadece kayıt olan günlerden hesaplanır.</p>
   `;
@@ -4573,6 +4574,50 @@ function SleepTrend({ nights }) {
       <button class="iconbtn" aria-label="Sonraki" disabled=${off >= 0} onClick=${() => setOff(off + 1)}><${Icon} name="right" size=${16} /></button>
     </div>
     <${DayChart} days=${days} title=${title} yMin=${12} step=${2} scale=${60} target=${8} targetLabel="8 sa" fmt=${F.dur} cls="sleep" />`;
+}
+/** v0.63.1 (Ahmet): yatış–kalkış grafiği. Her gün bir sütun (uyandığı gün), dikey eksen 22:00 → ertesi 22:00; her uyku başlangıçtan bitişe çubuk. */
+function SleepSchedule() {
+  const [unit, setUnit] = useState('month');
+  const [off, setOff] = useState(0);
+  const [sel, setSel] = useState(null);
+  const now = new Date(), H0 = 22, hr = 3600e3;
+  let s0, n, label;
+  if (unit === 'week') { s0 = addDays(startOfWeek(now), off * 7); n = 7; const we = addDays(s0, 6);
+    label = off === 0 ? 'Bu hafta' : `${s0.getDate()} ${MONTHS_SHORT[s0.getMonth()]} – ${we.getDate()} ${MONTHS_SHORT[we.getMonth()]}`; }
+  else { s0 = addMonths(startOfMonth(now), off); n = Math.round((addMonths(s0, 1) - s0) / 864e5); label = F.monthTitle(s0); }
+  // Sütun i'nin penceresi: (i. günden önceki gün 22:00, i. gün 22:00]
+  const win = (i) => { const d = addDays(s0, i); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1, H0).getTime(); };
+  const sleeps = Q.activities().filter((a) => a.typeId === 'sleep' && a.end && a.end > a.start);
+  const cols = Array.from({ length: n }, (_, i) => { const w = win(i);
+    return { d: addDays(s0, i), segs: sleeps.filter((a) => a.end > w && a.end <= w + 24 * hr).sort((a, b) => a.start - b.start)
+      .map((a) => ({ a, y0: Math.max(0, (a.start - w) / hr), y1: (a.end - w) / hr })) }; });
+  const all = sleeps.map((a) => a.end).sort((a, b) => a - b);
+  const canBack = all.length && all[0] <= win(0);
+  const W = 340, Hh = 260, L = 34, B = 20, T = 8, cw = (W - L) / n, bw = Math.max(3, Math.min(18, cw - 3));
+  const y = (h) => T + (Hh - T - B) * (h / 24);
+  const clock = (t) => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const pick = sel !== null && cols[sel];
+  return html`<div class="section-h">Yatış ve kalkış saatleri</div>
+    <div class="chips" id="sl-sch-units">${[['week', 'Haftalık'], ['month', 'Aylık']].map(([k, l]) => html`<button class=${'chip' + (unit === k ? ' on' : '')} onClick=${() => { setUnit(k); setOff(0); setSel(null); }}>${l}</button>`)}</div>
+    <div class="cal-h" style=${{ margin: '8px 0 0' }}>
+      <button class="iconbtn" aria-label="Önceki dönem" disabled=${!canBack} onClick=${() => { setOff(off - 1); setSel(null); }}><${Icon} name="back" size=${16} /></button>
+      <h2 style=${{ fontSize: '16px' }}>${label}</h2>
+      <button class="iconbtn" aria-label="Sonraki dönem" disabled=${off >= 0} onClick=${() => { setOff(off + 1); setSel(null); }}><${Icon} name="right" size=${16} /></button>
+    </div>
+    <div class="chart" id="sl-sched">
+      <div class="chart-h"><span>${pick ? F.shortDate(pick.d) : 'Ne zaman uyudum'}</span><b class="num" style=${{ fontSize: '14px' }}>${pick ? (pick.segs.length ? pick.segs.map((x) => clock(x.a.start) + '–' + clock(x.a.end)).join(', ') : 'kayıt yok') : ''}</b></div>
+      <svg viewBox=${`0 0 ${W} ${Hh}`} role="img" aria-label="Yatış ve kalkış saatleri" onMouseLeave=${() => setSel(null)}>
+        ${[0, 4, 8, 12, 16, 20, 24].map((h) => html`<g><line x1=${L} x2=${W} y1=${y(h)} y2=${y(h)} class=${h === 0 || h === 24 ? 'axis' : 'grid-soft'} />
+          <text x=${L - 5} y=${y(h) + 3.5} class="tick" text-anchor="end">${String((H0 + h) % 24).padStart(2, '0')}:00</text></g>`)}
+        ${cols.map((c, i) => html`<g>
+          ${c.segs.map((x) => { const x0 = L + i * cw + (cw - bw) / 2, a = y(x.y0), b = Math.max(a + 2, y(x.y1)), r = Math.min(3, bw / 2, (b - a) / 2);
+            return html`<path class=${'bar sleep seg' + (sel !== null && sel !== i ? ' dim' : '')} d=${`M${x0},${a + r} Q${x0},${a} ${x0 + r},${a} H${x0 + bw - r} Q${x0 + bw},${a} ${x0 + bw},${a + r} V${b - r} Q${x0 + bw},${b} ${x0 + bw - r},${b} H${x0 + r} Q${x0},${b} ${x0},${b - r} Z`} />`; })}
+          <rect x=${L + i * cw} y="0" width=${cw} height=${Hh} fill="transparent" onClick=${() => setSel(sel === i ? null : i)} onMouseEnter=${() => setSel(i)} />
+          ${unit === 'week' ? html`<text x=${L + i * cw + cw / 2} y=${Hh - 5} class="tick" text-anchor="middle">${DAY_NAMES[i].slice(0, 3)}</text>`
+            : (i === 0 || (i + 1) % 5 === 0) && html`<text x=${L + i * cw + cw / 2} y=${Hh - 5} class="tick" text-anchor="middle">${i + 1}</text>`}
+        </g>`)}
+      </svg>
+    </div>`;
 }
 /** v0.62: bütün uyku kayıtları, en son en üstte; 30'ar 30'ar açılır. */
 function SleepLog() {
