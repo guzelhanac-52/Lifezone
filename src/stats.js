@@ -905,7 +905,7 @@ function BrushStats() {
     </div>
     ${recent.length > 0 && html`<p class="note">Son 30 günde süresi girilen ${recent.length} fırçalamanın ${short} tanesi 2 dakikadan kısa sürdü (diş hekimleri en az 2 dakika öneriyor).</p>`}
     <${BrushTicks} ms=${ms} countOn=${countOn} firstK=${firstK} />
-    <${DayChart} days=${minDays} title=${F.monthTitle(ms) + ' · günde kaç dakika'} yMin=${6} step=${2} target=${4} targetLabel="hedef 4 dk" fmt=${fmtMS} cls="brush" />
+    <${PeriodTrend} perDay=${minOn} head="Günde kaç dakika" what="günde kaç dakika" id="br-min-units" yMin=${6} step=${2} target=${4} targetLabel="hedef 4 dk" fmt=${fmtMS} cls="brush" />
     <${BrushSchedule} />
     ${byPart.some((x) => x.value) && html`<div class="section-h">Günün hangi saatinde? <span class="right muted">son 30 gün</span></div>
       <${HBars} rows=${byPart} fmt=${(v) => v + ' kez'} />`}
@@ -962,39 +962,40 @@ function ItemShelf({ types, title, quiet = false }) {
 const IntimacyStats = () => html`<${CycleEntry} /><${RhythmStats} typeId="intimacy" />`;
 
 /** Süreli, ara sıra yapılan türler (duş, cinsel aktivite): ortalama süre, kaç günde bir, aylık grafik. */
-/** v0.65 (Ahmet): duş süresi grafiği Haftalık / Aylık / Yıllık; hafta ve ayda o günkü toplam duş süresi, yılda ayların ortalaması (duş alınan günlerden). */
-function ShowerTrend({ perDay }) {
+/** v0.65 (Ahmet): süre grafiği Haftalık / Aylık / Yıllık; hafta ve ayda o günkü toplam süre, yılda ayların ortalaması (kayıt olan günlerden).
+ * v0.65.1 (Ahmet: 'uyku, diş fırçalama ve diğerlerinde de olsun'): bütün tür bölümlerinde ortak. */
+function PeriodTrend({ perDay, head, what, id, yMin = 20, step = 5, scale = 1, target, targetLabel, fmt = F.dur, cls }) {
   const [unit, setUnit] = useState('month');
   const [off, setOff] = useState(0);
   const now = new Date();
-  const v = (d) => (d > now ? 0 : Math.round(perDay[dayKey(d)] || 0));
+  const v = (d) => (d > now ? 0 : perDay[dayKey(d)] || 0);
   let days, title, label, s0;
   if (unit === 'week') {
     const ws = addDays(startOfWeek(now), off * 7); s0 = ws;
     days = Array.from({ length: 7 }, (_, i) => { const d = addDays(ws, i); return { d, v: v(d), lab: DAY_NAMES[i].slice(0, 3) }; });
     const we = addDays(ws, 6); label = off === 0 ? 'Bu hafta' : `${ws.getDate()} ${MONTHS_SHORT[ws.getMonth()]} – ${we.getDate()} ${MONTHS_SHORT[we.getMonth()]}`;
-    title = label + ' · günlük duş süresi';
+    title = label + ' · ' + what;
   } else if (unit === 'month') {
     const ms = addMonths(startOfMonth(now), off), me = addMonths(ms, 1); s0 = ms; days = [];
     for (let d = new Date(ms); d < me; d = addDays(d, 1)) days.push({ d, v: v(d) });
-    label = F.monthTitle(ms); title = label + ' · günlük duş süresi';
+    label = F.monthTitle(ms); title = label + ' · ' + what;
   } else {
     const yr = now.getFullYear() + off; s0 = new Date(yr, 0, 1);
     days = Array.from({ length: 12 }, (_, m) => { const a = new Date(yr, m, 1), b = addMonths(a, 1);
       const vals = []; for (let d = new Date(a); d < b && d <= now; d = addDays(d, 1)) { const x = perDay[dayKey(d)]; if (x) vals.push(x); }
-      return { d: a, v: vals.length ? Math.round(vals.reduce((t, x) => t + x, 0) / vals.length) : 0, lab: MONTHS_SHORT[m].slice(0, 3), long: F.monthTitle(a) + ' ortalaması' }; });
-    label = String(yr); title = yr + ' · aylık ortalama duş süresi';
+      return { d: a, v: vals.length ? vals.reduce((t, x) => t + x, 0) / vals.length : 0, lab: MONTHS_SHORT[m].slice(0, 3), long: F.monthTitle(a) + ' ortalaması' }; });
+    label = String(yr); title = yr + ' · aylık ortalama';
   }
   const first = Object.keys(perDay).sort()[0];
   const canBack = first && new Date(first + 'T12:00:00') < s0;
-  return html`<div class="section-h">Duş süresi</div>
-    <div class="chips" id="sh-units">${[['week', 'Haftalık'], ['month', 'Aylık'], ['year', 'Yıllık']].map(([k, l]) => html`<button class=${'chip' + (unit === k ? ' on' : '')} onClick=${() => { setUnit(k); setOff(0); }}>${l}</button>`)}</div>
+  return html`<div class="section-h">${head}</div>
+    <div class="chips" id=${id || null} data-trend="1">${[['week', 'Haftalık'], ['month', 'Aylık'], ['year', 'Yıllık']].map(([k, l]) => html`<button class=${'chip' + (unit === k ? ' on' : '')} onClick=${() => { setUnit(k); setOff(0); }}>${l}</button>`)}</div>
     <div class="cal-h" style=${{ margin: '8px 0 0' }}>
       <button class="iconbtn" aria-label="Önceki" disabled=${!canBack} onClick=${() => setOff(off - 1)}><${Icon} name="back" size=${16} /></button>
       <h2 style=${{ fontSize: '16px' }}>${label}</h2>
       <button class="iconbtn" aria-label="Sonraki" disabled=${off >= 0} onClick=${() => setOff(off + 1)}><${Icon} name="right" size=${16} /></button>
     </div>
-    <${DayChart} days=${days} title=${title} yMin=${20} step=${5} fmt=${F.dur} cls="shower" />`;
+    <${DayChart} days=${days} title=${title} yMin=${yMin} step=${step} scale=${scale} target=${target} targetLabel=${targetLabel} fmt=${fmt} cls=${cls} />`;
 }
 /** v0.65 (Ahmet): duş tikli takvimi. Duş alınan günde her duş için ✓; duş alınmayan gün boş (✗ yok). */
 function ShowerTicks({ ms, all }) {
@@ -1097,7 +1098,7 @@ function RhythmStats({ typeId }) {
       <${Tile} k=${'Riskli günde · ' + yr} v=${all.filter((a) => a.start >= y0 && a.start < y1 && isRisky(a)).length + ' kez'} />
       <${Tile} k=${'Riskli günde korunmasız · ' + yr} v=${all.filter((a) => a.start >= y0 && a.start < y1 && isRisky(a) && a.values && a.values.protection === 'Yok').length + ' kez'} />
     </div>`}`}
-    ${typeId === 'shower' ? html`<${ShowerTrend} perDay=${perDay} />` : html`<${DayChart} days=${days} title=${F.monthTitle(ms) + ' · ' + L.chart} yMin=${L.yMin || 20} step=${L.step || 5} scale=${L.scale || 1} target=${null} fmt=${F.dur} cls=${L.cls} />`}
+    <${PeriodTrend} perDay=${perDay} head=${L.avg.replace('Ortalama ', '').replace(/^./, (c) => c.toLocaleUpperCase(TR))} what=${L.chart} id=${typeId === 'shower' ? 'sh-units' : 'rh-units'} yMin=${L.yMin || 20} step=${L.step || 5} scale=${L.scale || 1} cls=${L.cls} />
     <p class="note">${monthDays ? L.month(monthDays, F.dur(mSum)) : L.none}</p>
     ${typeId === 'shower' && html`<${ShowerTicks} ms=${ms} all=${all} />`}
     ${byPart.some((x) => x.value) && html`<div class="section-h">Günün hangi saatinde? <span class="right muted">${yr}</span></div>
