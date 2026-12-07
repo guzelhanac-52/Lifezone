@@ -182,7 +182,7 @@ function StatsScreen({ section = null, asTab = false }) {
     </div>`;
   const pend = asTab ? Store.list('places').filter(placeIncomplete).length : 0;
   const S = {
-    sleep: SleepStats, brush: () => html`<${BrushStats} /><${ItemShelf} types=${['i_toothbrush', 'i_brushhead']} title="Fırçalarım" quiet=${true} />`, shower: ShowerStats, intimacy: IntimacyStats, haircut: HaircutStats, football: FootballStats, basketball: BasketballStats, travel: TravelStats,
+    sleep: SleepStats, brush: () => html`<${BrushStats} /><${ItemShelf} types=${['i_toothbrush', 'i_brushhead']} title="Tüm fırça ve başlıklar" quiet=${true} />`, shower: ShowerStats, intimacy: IntimacyStats, haircut: HaircutStats, football: FootballStats, basketball: BasketballStats, travel: TravelStats,
     book: BookStats, series: SeriesStats, health: HealthStats, labs: LabStats, imaging: ImagingStats, drugs: DrugStats, allergies: AllergyList, wardrobe: Wardrobe, products: ProductStats,
     treats: () => html`<${ImagingStats} fid="treats" />`, reports: () => html`<${ImagingStats} fid="reports" />`, vaccines: () => html`<${ImagingStats} fid="vaccines" />`,
     food: () => html`<${EventStats} typeId="food" />`, film: () => html`<${ItemShelf} types=${['i_film']} title="Filmlerim" quiet=${true} /><${EventStats} typeId="film" />`, theatre: () => html`<${EventStats} typeId="theatre" />`,
@@ -751,6 +751,79 @@ function WearCard({ typeId, label }) {
   </button>`;
 }
 
+/** v0.64 (Ahmet): fırçalama saatleri grafiği (uykudaki yatış-kalkış gibi). Her gün bir sütun, dikey eksen 04:00 → ertesi 04:00; her fırçalama bir nokta. */
+function BrushSchedule() {
+  const [unit, setUnit] = useState('month');
+  const [off, setOff] = useState(0);
+  const [sel, setSel] = useState(null);
+  const now = new Date(), H0 = 4, hr = 3600e3;
+  let s0, n, label;
+  if (unit === 'week') { s0 = addDays(startOfWeek(now), off * 7); n = 7; const we = addDays(s0, 6);
+    label = off === 0 ? 'Bu hafta' : `${s0.getDate()} ${MONTHS_SHORT[s0.getMonth()]} – ${we.getDate()} ${MONTHS_SHORT[we.getMonth()]}`; }
+  else { s0 = addMonths(startOfMonth(now), off); n = Math.round((addMonths(s0, 1) - s0) / 864e5); label = F.monthTitle(s0); }
+  // Sütun i: i. gün 04:00 → ertesi gün 04:00 (gece yarısından sonraki fırçalama o güne sayılır).
+  const win = (i) => { const d = addDays(s0, i); return new Date(d.getFullYear(), d.getMonth(), d.getDate(), H0).getTime(); };
+  const all = Store.list('activities').filter((a) => a.typeId === 'brush' && !a.approx && a.start <= Date.now());
+  const cols = Array.from({ length: n }, (_, i) => { const w = win(i);
+    return { d: addDays(s0, i), pts: all.filter((a) => a.start >= w && a.start < w + 24 * hr).sort((a, b) => a.start - b.start).map((a) => ({ a, h: (a.start - w) / hr })) }; });
+  const first = all.reduce((m, a) => Math.min(m, a.start), Infinity);
+  const canBack = first < win(0);
+  const W = 340, Hh = 260, L = 34, B = 20, T = 8, cw = (W - L) / n, r = Math.max(2.5, Math.min(5, cw / 2 - 0.5));
+  const y = (h) => T + (Hh - T - B) * (h / 24);
+  const clock = (t) => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const pick = sel !== null && cols[sel];
+  const durTxt = (a) => (a.end && a.end > a.start ? ' (' + fmtMS((a.end - a.start) / 60000) + ')' : '');
+  return html`<div class="section-h">Fırçalama saatleri</div>
+    <div class="chips" id="br-sch-units">${[['week', 'Haftalık'], ['month', 'Aylık']].map(([k, l]) => html`<button class=${'chip' + (unit === k ? ' on' : '')} onClick=${() => { setUnit(k); setOff(0); setSel(null); }}>${l}</button>`)}</div>
+    <div class="cal-h" style=${{ margin: '8px 0 0' }}>
+      <button class="iconbtn" aria-label="Önceki dönem" disabled=${!canBack} onClick=${() => { setOff(off - 1); setSel(null); }}><${Icon} name="back" size=${16} /></button>
+      <h2 style=${{ fontSize: '16px' }}>${label}</h2>
+      <button class="iconbtn" aria-label="Sonraki dönem" disabled=${off >= 0} onClick=${() => { setOff(off + 1); setSel(null); }}><${Icon} name="right" size=${16} /></button>
+    </div>
+    <div class="chart" id="br-sched">
+      <div class="chart-h"><span>${pick ? F.shortDate(pick.d) : 'Ne zaman fırçaladım'}</span><b class="num" style=${{ fontSize: '14px' }}>${pick ? (pick.pts.length ? pick.pts.map((x) => clock(x.a.start) + durTxt(x.a)).join(', ') : 'fırçalama yok') : ''}</b></div>
+      <svg viewBox=${`0 0 ${W} ${Hh}`} role="img" aria-label="Fırçalama saatleri" onMouseLeave=${() => setSel(null)}>
+        ${[0, 4, 8, 12, 16, 20, 24].map((h) => html`<g><line x1=${L} x2=${W} y1=${y(h)} y2=${y(h)} class=${h === 0 || h === 24 ? 'axis' : 'grid-soft'} />
+          <text x=${L - 5} y=${y(h) + 3.5} class="tick" text-anchor="end">${String((H0 + h) % 24).padStart(2, '0')}:00</text></g>`)}
+        ${cols.map((c, i) => html`<g>
+          ${c.pts.map((x) => html`<circle class=${'bar brush' + (sel !== null && sel !== i ? ' dim' : '')} cx=${L + i * cw + cw / 2} cy=${y(x.h)} r=${r} />`)}
+          <rect x=${L + i * cw} y="0" width=${cw} height=${Hh} fill="transparent" onClick=${() => setSel(sel === i ? null : i)} onMouseEnter=${() => setSel(i)} />
+          ${unit === 'week' ? html`<text x=${L + i * cw + cw / 2} y=${Hh - 5} class="tick" text-anchor="middle">${DAY_NAMES[i].slice(0, 3)}</text>`
+            : (i === 0 || (i + 1) % 5 === 0) && html`<text x=${L + i * cw + cw / 2} y=${Hh - 5} class="tick" text-anchor="middle">${i + 1}</text>`}
+        </g>`)}
+      </svg>
+    </div>`;
+}
+/** v0.64 (Ahmet): fırça ve başlık istatistiği: kaç tane, ortalama/en uzun kullanım, ne kadar fırçalama, neden bıraktım. */
+function BrushGear() {
+  const items = Store.list('items').filter((i) => i.typeId === 'i_toothbrush' || i.typeId === 'i_brushhead');
+  if (!items.length) return null;
+  const used = (i) => { const s = Q.itemSince(i); return s ? Math.max(0, Math.floor((((i.status === 'done' && i.finishedAt) || Date.now()) - s) / 86400000)) : null; };
+  const done = items.filter((i) => i.status === 'done' && used(i) !== null);
+  const avg = (arr) => (arr.length ? Math.round(arr.reduce((t, i) => t + used(i), 0) / arr.length) : null);
+  const avgB = avg(done.filter((i) => i.typeId === 'i_toothbrush')), avgH = avg(done.filter((i) => i.typeId === 'i_brushhead'));
+  const longest = items.filter((i) => used(i) !== null).reduce((b, i) => (!b || used(i) > used(b) ? i : b), null);
+  const most = items.map((i) => ({ i, n: Q.itemUses(i.id).length })).reduce((b, x) => (!b || x.n > b.n ? x : b), null);
+  const spent = items.reduce((t, i) => t + ((i.buy && i.buy.amount) || 0), 0);
+  const reasons = {};
+  for (const i of items) if (i.status === 'done' && i.endReason) reasons[i.endReason] = (reasons[i.endReason] || 0) + 1;
+  const nB = items.filter((i) => i.typeId === 'i_toothbrush').length, nH = items.length - nB;
+  return html`<div class="section-h">Fırça istatistikleri</div>
+    <div class="tiles" id="br-gear">
+      <${Tile} k="Fırça" v=${nB} />
+      <${Tile} k="Başlık" v=${nH} />
+      <${Tile} k="Harcanan" v=${spent ? F.money(spent) : '–'} />
+    </div>
+    <div class="tiles two" style=${{ marginTop: '8px' }}>
+      <${Tile} k="Ort. fırça ömrü" v=${avgB !== null ? F.age(avgB) : '–'} />
+      <${Tile} k="Ort. başlık ömrü" v=${avgH !== null ? F.age(avgH) : '–'} />
+      <${Tile} k="En uzun kullanılan" v=${longest ? html`${F.age(used(longest))} <small class="muted">${longest.title || ''}</small>` : '–'} />
+      <${Tile} k="En çok fırçalanan" v=${most && most.n ? html`${most.n} kez <small class="muted">${most.i.title || ''}</small>` : '–'} />
+    </div>
+    ${Object.keys(reasons).length > 0 && html`<div class="section-h">Neden bıraktım?</div><${HBars} rows=${Object.entries(reasons).sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value }))} fmt=${(v) => v + ' tane'} />`}
+    <p class="note">Bir fırçaya dokununca düzenleyebilir, silebilir ya da kullanımını sonlandırabilirsin (ömrünü tamamladı, bozuldu, kırıldı…).</p>`;
+}
+
 function BrushStats() {
   useStore();
   const [off, setOff] = useState(0);
@@ -810,12 +883,14 @@ function BrushStats() {
     </div>
     ${recent.length > 0 && html`<p class="note">Son 30 günde süresi girilen ${recent.length} fırçalamanın ${short} tanesi 2 dakikadan kısa sürdü (diş hekimleri en az 2 dakika öneriyor).</p>`}
     <${DayChart} days=${days} title=${F.monthTitle(ms) + ' · günde kaç kez'} yMin=${3} step=${1} target=${2} targetLabel="hedef 2" fmt=${(v) => F.num(Math.round(v * 10) / 10) + ' kez'} cls="brush" />
+    <${BrushSchedule} />
     ${byPart.some((x) => x.value) && html`<div class="section-h">Günün hangi saatinde? <span class="right muted">son 30 gün</span></div>
       <${HBars} rows=${byPart} fmt=${(v) => v + ' kez'} />`}
     ${list.length > 0 && html`<div class="section-h"><span>Bu ayki kayıtlar</span><span class="right muted">${list.length}</span></div>
       <div class="group">${list.slice(0, 60).map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>`}
     <div class="section-h">Fırçalarım</div>
     <div class="group"><${WearCard} typeId="i_toothbrush" label="Fırça" />${(() => { const cur = Store.list('items').filter((i) => i.typeId === 'i_toothbrush' && i.status === 'active').sort((a, b) => Q.itemSince(b) - Q.itemSince(a))[0]; return !cur || (cur.values || {}).kind === 'Elektrikli' || Store.list('items').some((i) => i.typeId === 'i_brushhead' && i.status === 'active'); })() && html`<${WearCard} typeId="i_brushhead" label="Başlık" />`}</div>
+    <${BrushGear} />
     ${past.length > 0 && html`<div class="section-h"><span>Eskiler</span><span class="right muted">${past.length}</span></div>
       <div class="group">${past.map((it) => html`<${ItemRow} it=${it} />`)}</div>`}
     <p class="note">Manuel fırça 4 ayda, elektrikli fırçanın başlığı 6 ayda bir değişir; elektriklinin gövdesi ömür boyu kullanılır. 7 gün kala ve günü gelince Akış'ta uyarı çıkar.</p>

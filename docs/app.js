@@ -499,7 +499,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.63.3';
+const APP_VERSION = 'v0.64';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -2853,6 +2853,31 @@ function ActivityDetail({ id }) {
 const ACQ = [['buy', 'Satın aldım'], ['gift', 'Hediye'], ['free', 'Ücretsiz']];
 const statusesOf = (t) => (t && t.statuses) || ITEM_STATUS;
 const statusLabel = (k, t) => (statusesOf(t).find((x) => x[0] === k) || [null, ''])[1];
+/** v0.64 (Ahmet): fırça/başlık gibi ömürlü eşyanın kullanımı neden bitti. */
+const END_REASONS = ['Ömrünü tamamladı', 'Bozuldu', 'Kırıldı', 'Kayboldu', 'Kullanılmaz hale geldi'];
+const ymd = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+/** v0.64: kullanımı sonlandır (neden + tarih). Bitmiş olanın nedenini/tarihini değiştirmek için de açılır. */
+function EndItemSheet({ id }) {
+  const it = Store.get('items', id);
+  const [why, setWhy] = useState((it && it.endReason) || '');
+  const [day, setDay] = useState(ymd((it && it.status === 'done' && it.finishedAt) || Date.now()));
+  if (!it) return null;
+  const since = Q.itemSince(it);
+  const save = () => {
+    const at = new Date(day + 'T12:00:00').getTime();
+    if (!day || isNaN(at)) return toast('Tarihi seç');
+    if (since && at < new Date(ymd(since) + 'T00:00:00').getTime()) return toast('Kullanmaya başladığın günden önce olamaz');
+    Store.save('items', { ...it, status: 'done', finishedAt: at, endReason: why || null }); Nav.pop(); toast('Kullanım sonlandı');
+  };
+  return html`<${Sheet} title="Kullanımı sonlandır" left=${html`<${Back} />`} right=${html`<button class="linkbtn" id="end-save" onClick=${save}>Kaydet</button>`}>
+    <div class="muted" style=${{ margin: '4px 2px 10px' }}>${it.title || 'Adsız'}${since ? ' · ' + F.shortDate(since) + ' tarihinden beri' : ''}</div>
+    <div class="section-h">Neden?</div>
+    <div class="chips" id="end-why" style=${{ flexWrap: 'wrap', overflow: 'visible' }}>${END_REASONS.map((r) => html`<button class=${'chip' + (why === r ? ' on' : '')} onClick=${() => setWhy(why === r ? '' : r)}>${r}</button>`)}</div>
+    <div class="section-h">Hangi gün?</div>
+    <div class="group"><div class="field"><span class="lbl">Tarih</span><input class="in" type="date" id="end-date" value=${day} max=${ymd(Date.now())} onInput=${(e) => setDay(e.target.value)} /></div></div>
+    <button class="btn primary block" style=${{ marginTop: '16px' }} onClick=${save}>Sonlandır</button>
+  <//>`;
+}
 
 /** Tek kullanılan şeylerde (krampon) ad + taban türü: "Nike Phantom Elite - Halı Saha". */
 function itemLabel(it) {
@@ -2874,7 +2899,7 @@ function ItemRow({ it, onClick, picker }) {
   const uses = Q.itemUses(it.id).length;
   const rep = t && (t.replaceDays || t.single) && it.status === 'active';
   const pr = t && t.shelf ? Q.progress(it) : t && t.episodic ? Q.series(it) : null;
-  const sub = [t && t.name, t && t.instant ? t.doneLabel || 'Okundu' : statusLabel(it.status, t), pr && pr.pct !== null && it.status === 'active' ? '%' + pr.pct : null, uses ? uses + ' ' + ((t && t.useLabel) || 'kullanım').toLocaleLowerCase(TR) : null, rep ? 'kullanımda ' + F.age(Q.itemAgeDays(it)) + (Q.replaceDue(it) ? ' · değiştir: ' + F.shortDate(Q.replaceDue(it)) : '') : it.buy && it.buy.date ? F.shortDate(it.buy.date) : null].filter(Boolean).join(' · ');
+  const sub = [t && t.name, t && t.instant ? t.doneLabel || 'Okundu' : statusLabel(it.status, t), pr && pr.pct !== null && it.status === 'active' ? '%' + pr.pct : null, uses ? uses + ' ' + ((t && t.useLabel) || 'kullanım').toLocaleLowerCase(TR) : null, rep ? 'kullanımda ' + F.age(Q.itemAgeDays(it)) + (Q.replaceDue(it) ? ' · değiştir: ' + F.shortDate(Q.replaceDue(it)) : '') : t && t.replaceDays && it.status === 'done' && it.finishedAt && Q.itemSince(it) ? F.age(Math.max(0, Math.floor((it.finishedAt - Q.itemSince(it)) / 86400000))) + ' kullanıldı' : it.buy && it.buy.date ? F.shortDate(it.buy.date) : null, it.status === 'done' && it.endReason].filter(Boolean).join(' · ');
   return html`<button class="row tap" onClick=${onClick || (() => Nav.push(ItemDetail, { id: it.id }))}>
     <${Badge} emoji=${t ? t.emoji : '📦'} color=${t ? t.color : '#475569'} />
     <div class="main"><div class="title">${it.title || 'Adsız'}</div><div class="sub">${sub}</div></div>
@@ -3249,9 +3274,12 @@ function ItemDetail({ id }) {
       <div class="field"><span class="lbl">Ne zamandan beri</span><div class="ctl">${F.shortDate(since)}</div></div>
       <div class="field"><span class="lbl">${it.status === 'done' ? 'Kullanım süresi' : 'Kullanılıyor'}</span><div class="ctl num">${F.age(Math.floor((((it.status === 'done' && it.finishedAt) || Date.now()) - since) / 86400000))}</div></div>
       ${it.status === 'done' && it.finishedAt && html`<div class="field"><span class="lbl">Bıraktım</span><div class="ctl">${F.shortDate(it.finishedAt)}</div></div>`}
+      ${it.status === 'done' && it.endReason && html`<div class="field"><span class="lbl">Neden</span><div class="ctl" id="item-why">${it.endReason}</div></div>`}
       ${it.status === 'active' && due && html`<div class="field"><span class="lbl">Değiştirilmesi gereken gün</span><div class=${'ctl' + (worn ? ' expense' : '')} id="item-due"><b>${F.shortDate(due)}</b></div></div>`}
       ${it.status === 'active' && !due && t.replaceNever && html`<div class="field"><span class="lbl">Değiştirme</span><div class="ctl muted">Gövde ömür boyu</div></div>`}
     </div>
+    ${t && t.replaceDays && it.status !== 'queue' && html`<button class="btn block" id="item-end" style=${{ marginTop: '12px' }} onClick=${() => Nav.push(EndItemSheet, { id })}>${it.status === 'done' ? '✏️ Sonlanma nedenini / gününü değiştir' : '⏹ Kullanımı sonlandır'}</button>
+      ${it.status === 'active' && html`<p class="note">Ömrünü tamamladı, bozuldu, kırıldı, kayboldu ya da kullanılmaz hale geldiyse.</p>`}`}
     ${it.status === 'active' && due && !worn && html`<a class="btn block" id="item-ics" style=${{ display: 'block', boxSizing: 'border-box', marginTop: '12px', textAlign: 'center', textDecoration: 'none' }} href=${icsHref(`${t.name} değiştir: ${it.title}`, due)} download="lifezone-hatirlatici.ics">📅 Telefon takvimine hatırlatıcı ekle</a>
       <p class="note">Akış'ta 7 gün kala ve günü gelince ayrıca uyarı çıkar.</p>`}`}
     ${usage.length > 0 && !(t && t.episodic) && html`<div style=${{ display: 'grid', gap: '8px', marginTop: '12px' }}>${usage.map(([ut, f]) => html`
@@ -4113,7 +4141,7 @@ function StatsScreen({ section = null, asTab = false }) {
     </div>`;
   const pend = asTab ? Store.list('places').filter(placeIncomplete).length : 0;
   const S = {
-    sleep: SleepStats, brush: () => html`<${BrushStats} /><${ItemShelf} types=${['i_toothbrush', 'i_brushhead']} title="Fırçalarım" quiet=${true} />`, shower: ShowerStats, intimacy: IntimacyStats, haircut: HaircutStats, football: FootballStats, basketball: BasketballStats, travel: TravelStats,
+    sleep: SleepStats, brush: () => html`<${BrushStats} /><${ItemShelf} types=${['i_toothbrush', 'i_brushhead']} title="Tüm fırça ve başlıklar" quiet=${true} />`, shower: ShowerStats, intimacy: IntimacyStats, haircut: HaircutStats, football: FootballStats, basketball: BasketballStats, travel: TravelStats,
     book: BookStats, series: SeriesStats, health: HealthStats, labs: LabStats, imaging: ImagingStats, drugs: DrugStats, allergies: AllergyList, wardrobe: Wardrobe, products: ProductStats,
     treats: () => html`<${ImagingStats} fid="treats" />`, reports: () => html`<${ImagingStats} fid="reports" />`, vaccines: () => html`<${ImagingStats} fid="vaccines" />`,
     food: () => html`<${EventStats} typeId="food" />`, film: () => html`<${ItemShelf} types=${['i_film']} title="Filmlerim" quiet=${true} /><${EventStats} typeId="film" />`, theatre: () => html`<${EventStats} typeId="theatre" />`,
@@ -4682,6 +4710,79 @@ function WearCard({ typeId, label }) {
   </button>`;
 }
 
+/** v0.64 (Ahmet): fırçalama saatleri grafiği (uykudaki yatış-kalkış gibi). Her gün bir sütun, dikey eksen 04:00 → ertesi 04:00; her fırçalama bir nokta. */
+function BrushSchedule() {
+  const [unit, setUnit] = useState('month');
+  const [off, setOff] = useState(0);
+  const [sel, setSel] = useState(null);
+  const now = new Date(), H0 = 4, hr = 3600e3;
+  let s0, n, label;
+  if (unit === 'week') { s0 = addDays(startOfWeek(now), off * 7); n = 7; const we = addDays(s0, 6);
+    label = off === 0 ? 'Bu hafta' : `${s0.getDate()} ${MONTHS_SHORT[s0.getMonth()]} – ${we.getDate()} ${MONTHS_SHORT[we.getMonth()]}`; }
+  else { s0 = addMonths(startOfMonth(now), off); n = Math.round((addMonths(s0, 1) - s0) / 864e5); label = F.monthTitle(s0); }
+  // Sütun i: i. gün 04:00 → ertesi gün 04:00 (gece yarısından sonraki fırçalama o güne sayılır).
+  const win = (i) => { const d = addDays(s0, i); return new Date(d.getFullYear(), d.getMonth(), d.getDate(), H0).getTime(); };
+  const all = Store.list('activities').filter((a) => a.typeId === 'brush' && !a.approx && a.start <= Date.now());
+  const cols = Array.from({ length: n }, (_, i) => { const w = win(i);
+    return { d: addDays(s0, i), pts: all.filter((a) => a.start >= w && a.start < w + 24 * hr).sort((a, b) => a.start - b.start).map((a) => ({ a, h: (a.start - w) / hr })) }; });
+  const first = all.reduce((m, a) => Math.min(m, a.start), Infinity);
+  const canBack = first < win(0);
+  const W = 340, Hh = 260, L = 34, B = 20, T = 8, cw = (W - L) / n, r = Math.max(2.5, Math.min(5, cw / 2 - 0.5));
+  const y = (h) => T + (Hh - T - B) * (h / 24);
+  const clock = (t) => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const pick = sel !== null && cols[sel];
+  const durTxt = (a) => (a.end && a.end > a.start ? ' (' + fmtMS((a.end - a.start) / 60000) + ')' : '');
+  return html`<div class="section-h">Fırçalama saatleri</div>
+    <div class="chips" id="br-sch-units">${[['week', 'Haftalık'], ['month', 'Aylık']].map(([k, l]) => html`<button class=${'chip' + (unit === k ? ' on' : '')} onClick=${() => { setUnit(k); setOff(0); setSel(null); }}>${l}</button>`)}</div>
+    <div class="cal-h" style=${{ margin: '8px 0 0' }}>
+      <button class="iconbtn" aria-label="Önceki dönem" disabled=${!canBack} onClick=${() => { setOff(off - 1); setSel(null); }}><${Icon} name="back" size=${16} /></button>
+      <h2 style=${{ fontSize: '16px' }}>${label}</h2>
+      <button class="iconbtn" aria-label="Sonraki dönem" disabled=${off >= 0} onClick=${() => { setOff(off + 1); setSel(null); }}><${Icon} name="right" size=${16} /></button>
+    </div>
+    <div class="chart" id="br-sched">
+      <div class="chart-h"><span>${pick ? F.shortDate(pick.d) : 'Ne zaman fırçaladım'}</span><b class="num" style=${{ fontSize: '14px' }}>${pick ? (pick.pts.length ? pick.pts.map((x) => clock(x.a.start) + durTxt(x.a)).join(', ') : 'fırçalama yok') : ''}</b></div>
+      <svg viewBox=${`0 0 ${W} ${Hh}`} role="img" aria-label="Fırçalama saatleri" onMouseLeave=${() => setSel(null)}>
+        ${[0, 4, 8, 12, 16, 20, 24].map((h) => html`<g><line x1=${L} x2=${W} y1=${y(h)} y2=${y(h)} class=${h === 0 || h === 24 ? 'axis' : 'grid-soft'} />
+          <text x=${L - 5} y=${y(h) + 3.5} class="tick" text-anchor="end">${String((H0 + h) % 24).padStart(2, '0')}:00</text></g>`)}
+        ${cols.map((c, i) => html`<g>
+          ${c.pts.map((x) => html`<circle class=${'bar brush' + (sel !== null && sel !== i ? ' dim' : '')} cx=${L + i * cw + cw / 2} cy=${y(x.h)} r=${r} />`)}
+          <rect x=${L + i * cw} y="0" width=${cw} height=${Hh} fill="transparent" onClick=${() => setSel(sel === i ? null : i)} onMouseEnter=${() => setSel(i)} />
+          ${unit === 'week' ? html`<text x=${L + i * cw + cw / 2} y=${Hh - 5} class="tick" text-anchor="middle">${DAY_NAMES[i].slice(0, 3)}</text>`
+            : (i === 0 || (i + 1) % 5 === 0) && html`<text x=${L + i * cw + cw / 2} y=${Hh - 5} class="tick" text-anchor="middle">${i + 1}</text>`}
+        </g>`)}
+      </svg>
+    </div>`;
+}
+/** v0.64 (Ahmet): fırça ve başlık istatistiği: kaç tane, ortalama/en uzun kullanım, ne kadar fırçalama, neden bıraktım. */
+function BrushGear() {
+  const items = Store.list('items').filter((i) => i.typeId === 'i_toothbrush' || i.typeId === 'i_brushhead');
+  if (!items.length) return null;
+  const used = (i) => { const s = Q.itemSince(i); return s ? Math.max(0, Math.floor((((i.status === 'done' && i.finishedAt) || Date.now()) - s) / 86400000)) : null; };
+  const done = items.filter((i) => i.status === 'done' && used(i) !== null);
+  const avg = (arr) => (arr.length ? Math.round(arr.reduce((t, i) => t + used(i), 0) / arr.length) : null);
+  const avgB = avg(done.filter((i) => i.typeId === 'i_toothbrush')), avgH = avg(done.filter((i) => i.typeId === 'i_brushhead'));
+  const longest = items.filter((i) => used(i) !== null).reduce((b, i) => (!b || used(i) > used(b) ? i : b), null);
+  const most = items.map((i) => ({ i, n: Q.itemUses(i.id).length })).reduce((b, x) => (!b || x.n > b.n ? x : b), null);
+  const spent = items.reduce((t, i) => t + ((i.buy && i.buy.amount) || 0), 0);
+  const reasons = {};
+  for (const i of items) if (i.status === 'done' && i.endReason) reasons[i.endReason] = (reasons[i.endReason] || 0) + 1;
+  const nB = items.filter((i) => i.typeId === 'i_toothbrush').length, nH = items.length - nB;
+  return html`<div class="section-h">Fırça istatistikleri</div>
+    <div class="tiles" id="br-gear">
+      <${Tile} k="Fırça" v=${nB} />
+      <${Tile} k="Başlık" v=${nH} />
+      <${Tile} k="Harcanan" v=${spent ? F.money(spent) : '–'} />
+    </div>
+    <div class="tiles two" style=${{ marginTop: '8px' }}>
+      <${Tile} k="Ort. fırça ömrü" v=${avgB !== null ? F.age(avgB) : '–'} />
+      <${Tile} k="Ort. başlık ömrü" v=${avgH !== null ? F.age(avgH) : '–'} />
+      <${Tile} k="En uzun kullanılan" v=${longest ? html`${F.age(used(longest))} <small class="muted">${longest.title || ''}</small>` : '–'} />
+      <${Tile} k="En çok fırçalanan" v=${most && most.n ? html`${most.n} kez <small class="muted">${most.i.title || ''}</small>` : '–'} />
+    </div>
+    ${Object.keys(reasons).length > 0 && html`<div class="section-h">Neden bıraktım?</div><${HBars} rows=${Object.entries(reasons).sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value }))} fmt=${(v) => v + ' tane'} />`}
+    <p class="note">Bir fırçaya dokununca düzenleyebilir, silebilir ya da kullanımını sonlandırabilirsin (ömrünü tamamladı, bozuldu, kırıldı…).</p>`;
+}
+
 function BrushStats() {
   useStore();
   const [off, setOff] = useState(0);
@@ -4741,12 +4842,14 @@ function BrushStats() {
     </div>
     ${recent.length > 0 && html`<p class="note">Son 30 günde süresi girilen ${recent.length} fırçalamanın ${short} tanesi 2 dakikadan kısa sürdü (diş hekimleri en az 2 dakika öneriyor).</p>`}
     <${DayChart} days=${days} title=${F.monthTitle(ms) + ' · günde kaç kez'} yMin=${3} step=${1} target=${2} targetLabel="hedef 2" fmt=${(v) => F.num(Math.round(v * 10) / 10) + ' kez'} cls="brush" />
+    <${BrushSchedule} />
     ${byPart.some((x) => x.value) && html`<div class="section-h">Günün hangi saatinde? <span class="right muted">son 30 gün</span></div>
       <${HBars} rows=${byPart} fmt=${(v) => v + ' kez'} />`}
     ${list.length > 0 && html`<div class="section-h"><span>Bu ayki kayıtlar</span><span class="right muted">${list.length}</span></div>
       <div class="group">${list.slice(0, 60).map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>`}
     <div class="section-h">Fırçalarım</div>
     <div class="group"><${WearCard} typeId="i_toothbrush" label="Fırça" />${(() => { const cur = Store.list('items').filter((i) => i.typeId === 'i_toothbrush' && i.status === 'active').sort((a, b) => Q.itemSince(b) - Q.itemSince(a))[0]; return !cur || (cur.values || {}).kind === 'Elektrikli' || Store.list('items').some((i) => i.typeId === 'i_brushhead' && i.status === 'active'); })() && html`<${WearCard} typeId="i_brushhead" label="Başlık" />`}</div>
+    <${BrushGear} />
     ${past.length > 0 && html`<div class="section-h"><span>Eskiler</span><span class="right muted">${past.length}</span></div>
       <div class="group">${past.map((it) => html`<${ItemRow} it=${it} />`)}</div>`}
     <p class="note">Manuel fırça 4 ayda, elektrikli fırçanın başlığı 6 ayda bir değişir; elektriklinin gövdesi ömür boyu kullanılır. 7 gün kala ve günü gelince Akış'ta uyarı çıkar.</p>
