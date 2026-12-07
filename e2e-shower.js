@@ -44,6 +44,11 @@ const fillDT = async (pg, sel, v) => { await pg.fill(sel + '-d', v.slice(0, 10))
   await page.screenshot({ path: S + 'sh4-stats2.png' });
   await page.evaluate(() => ([...document.querySelectorAll('.sheet-b')].pop() || document.scrollingElement).scrollTo(0, 1500)); await page.waitForTimeout(150);
   await page.screenshot({ path: S + 'sh5-stats3.png' });
+  // v0.65: duş süresi Haftalık/Aylık/Yıllık + tikli takvim
+  for (const u of ['Haftalık', 'Yıllık', 'Aylık']) { await page.click(`#sh-units .chip:has-text("${u}")`); await page.waitForTimeout(100); console.log('unit', u, 'bars:', await page.locator('.chart:has(+ *) path.bar.shower, .chart path.bar.shower').count()); }
+  await page.click('#sh-units .chip:has-text("Yıllık")'); await page.locator('#sh-units').scrollIntoViewIfNeeded(); await page.screenshot({ path: S + 'sh6-yearly.png' });
+  console.log('ticks ✓ cells:', await page.locator('#sh-ticks .tk.ok').count(), 'no ✗:', !(await page.locator('#sh-ticks .tk.miss').count()));
+  await page.locator('#sh-ticks').scrollIntoViewIfNeeded(); await page.screenshot({ path: S + 'sh7-ticks.png' });
   await page.click('button[aria-label="Önceki ay"]'); await page.waitForTimeout(150); console.log('prev month ok');
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();
 })();
