@@ -499,7 +499,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.64';
+const APP_VERSION = 'v0.64.1';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -4783,6 +4783,24 @@ function BrushGear() {
     <p class="note">Bir fırçaya dokununca düzenleyebilir, silebilir ya da kullanımını sonlandırabilirsin (ömrünü tamamladı, bozuldu, kırıldı…).</p>`;
 }
 
+/** v0.64.1 (Ahmet): tikli takvim. Fırçalanan günde her fırçalama için ✓ (2+ yeşil, 1 sarı), fırçalanmayan geçmiş günde kırmızı ✗. */
+function BrushTicks({ ms, countOn, firstK }) {
+  const today = dayKey(new Date());
+  const lead = (ms.getDay() + 6) % 7, n = Math.round((addMonths(ms, 1) - ms) / 864e5);
+  const cells = [];
+  for (let i = 0; i < lead; i++) cells.push(html`<div></div>`);
+  for (let i = 0; i < n; i++) {
+    const k = dayKey(addDays(ms, i)), c = countOn(k), future = k > today || (k === today && !c), before = !firstK || k < firstK; // bugün henüz fırçalanmadıysa ✗ değil
+    const cls = future || before ? '' : c >= 2 ? ' ok' : c === 1 ? ' half' : ' miss';
+    cells.push(html`<div class=${'tk' + cls + (k === today ? ' today' : '')} title=${c + ' kez'}><span class="d">${i + 1}</span><span class="m">${future || before ? '' : c ? '✓'.repeat(Math.min(c, 3)) : '✗'}</span></div>`);
+  }
+  return html`<div class="cal ticks" id="br-ticks" style=${{ marginTop: '12px' }}>
+    <div class="chart-h"><span>${F.monthTitle(ms)} · hangi gün fırçaladım</span></div>
+    <div class="cal-g">${DAY_NAMES.map((d) => html`<div class="wd">${d}</div>`)}${cells}</div>
+    <div class="small muted" style=${{ marginTop: '8px' }}>✓ her fırçalama · <span class="income">yeşil</span> 2+ kez · sarı 1 kez · <span class="expense">✗</span> fırçalanmadı</div>
+  </div>`;
+}
+
 function BrushStats() {
   useStore();
   const [off, setOff] = useState(0);
@@ -4813,6 +4831,10 @@ function BrushStats() {
   for (const a of all) if (a.start >= addDays(now, -30).getTime()) { const p = part(new Date(a.start).getHours()); if (p) byPart[parts.indexOf(p)].value++; }
   const days = [];
   for (let d = new Date(ms); d < me; d = addDays(d, 1)) days.push({ d, v: d > now ? 0 : countOn(dayKey(d)) });
+  // v0.64.1 (Ahmet): günde kaç dakika fırçaladım (o günkü fırçalamaların toplam süresi).
+  const minOn = {};
+  for (const x of sess) { const k = dayKey(x.a.start); minOn[k] = (minOn[k] || 0) + x.m; }
+  const minDays = days.map((x) => ({ d: x.d, v: x.d > now ? 0 : minOn[dayKey(x.d)] || 0 }));
   const canBack = firstK && new Date(firstK + 'T12:00:00') < ms;
   const list = all.filter((a) => a.start >= ms.getTime() && a.start < me.getTime()).sort((a, b) => b.start - a.start);
   const dShort = (t) => { const d = new Date(t); return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`; };
@@ -4841,7 +4863,8 @@ function BrushStats() {
       <${Tile} k="2+ kez olan gün" v=${last30.length ? '%' + Math.round((goal / last30.length) * 100) : '–'} />
     </div>
     ${recent.length > 0 && html`<p class="note">Son 30 günde süresi girilen ${recent.length} fırçalamanın ${short} tanesi 2 dakikadan kısa sürdü (diş hekimleri en az 2 dakika öneriyor).</p>`}
-    <${DayChart} days=${days} title=${F.monthTitle(ms) + ' · günde kaç kez'} yMin=${3} step=${1} target=${2} targetLabel="hedef 2" fmt=${(v) => F.num(Math.round(v * 10) / 10) + ' kez'} cls="brush" />
+    <${BrushTicks} ms=${ms} countOn=${countOn} firstK=${firstK} />
+    <${DayChart} days=${minDays} title=${F.monthTitle(ms) + ' · günde kaç dakika'} yMin=${6} step=${2} target=${4} targetLabel="hedef 4 dk" fmt=${fmtMS} cls="brush" />
     <${BrushSchedule} />
     ${byPart.some((x) => x.value) && html`<div class="section-h">Günün hangi saatinde? <span class="right muted">son 30 gün</span></div>
       <${HBars} rows=${byPart} fmt=${(v) => v + ' kez'} />`}

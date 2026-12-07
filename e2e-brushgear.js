@@ -45,6 +45,8 @@ const fillDT = async (pg, sel, v) => { await pg.fill(sel + '-d', v.slice(0, 10))
   await page.click('#br-sched rect >> nth=0'); await page.waitForTimeout(100);
   console.log('seçili gün:', await page.textContent('#br-sched .chart-h'));
   await page.click('#br-sch-units .chip:has-text("Aylık")');
+  ok(await page.isVisible('#br-ticks') && await page.locator('#br-ticks .tk.ok, #br-ticks .tk.half, #br-ticks .tk.miss').count() > 0, 'v0.64.1: tikli takvim');
+  ok(await page.isVisible('.chart-h:has-text("günde kaç dakika")'), 'v0.64.1: günde kaç dakika grafiği');
   ok(await page.isVisible('.section-h:has-text("Günün hangi saatinde")'), 'eski "Günün hangi saatinde" duruyor');
   ok(await page.isVisible('#br-gear'), 'Fırça istatistikleri');
   ok((await page.textContent('#br-gear')).includes('Fırça') && (await page.textContent('#br-gear')).includes('Başlık'), 'fırça/başlık sayısı');

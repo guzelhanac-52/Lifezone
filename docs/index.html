@@ -1334,16 +1334,25 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
   .mapbar { top: calc(34px + env(safe-area-inset-top, 0px)); }
 }
 
+/* v0.64.1: diş fırçalama tikli takvim */
+.cal.ticks .tk { border-radius: 8px; padding: 4px 0 3px; text-align: center; min-height: 40px; background: var(--surface-2); }
+.cal.ticks .tk .d { display: block; font-size: 11px; color: var(--muted); font-weight: 600; }
+.cal.ticks .tk .m { display: block; font-size: 13px; font-weight: 800; letter-spacing: -1px; line-height: 1.3; }
+.cal.ticks .tk.ok { background: #dcfce7; } .cal.ticks .tk.ok .m { color: #15803d; }
+.cal.ticks .tk.half { background: #fef9c3; } .cal.ticks .tk.half .m { color: #a16207; }
+.cal.ticks .tk.miss { background: #fee2e2; } .cal.ticks .tk.miss .m { color: #b91c1c; }
+.cal.ticks .tk.today { outline: 2px solid var(--accent, #0f766e); }
+
 </style>
 </head>
 <body>
 <div id="app" lang="tr"><div class="boot">Lifezone</div></div>
-<script>window.LZ_CONFIG = {"dataRepo":"guzelhanac-52/lifezone-data","version":"202612070448"};</script>
-<script src="vendor/preact-htm.umd.js?v=202612070448"></script>
-<script src="vendor/leaflet.js?v=202612070448"></script>
-<script src="vendor/leaflet.markercluster.js?v=202612070448"></script>
-<script src="geo.js?v=202612070448"></script>
-<script src="app.js?v=202612070448"></script>
+<script>window.LZ_CONFIG = {"dataRepo":"guzelhanac-52/lifezone-data","version":"202612070516"};</script>
+<script src="vendor/preact-htm.umd.js?v=202612070516"></script>
+<script src="vendor/leaflet.js?v=202612070516"></script>
+<script src="vendor/leaflet.markercluster.js?v=202612070516"></script>
+<script src="geo.js?v=202612070516"></script>
+<script src="app.js?v=202612070516"></script>
 <script>
 // Sayfa sabit: iOS'ta iki parmakla yakınlaştırma kapalı (harita kendi yakınlaştırmasını kullanır).
 ['gesturestart', 'gesturechange'].forEach(function (e) { document.addEventListener(e, function (ev) { if (!(ev.target.closest && ev.target.closest('.leaflet-container'))) ev.preventDefault(); }, { passive: false }); });
