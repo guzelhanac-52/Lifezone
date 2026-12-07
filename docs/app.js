@@ -499,7 +499,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.65.1';
+const APP_VERSION = 'v0.66';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -7804,10 +7804,17 @@ function MoreTab() {
   </div>`;
 }
 
-/** Akış: takvim + gün çizelgesi ya da harita, üstteki düğmeyle geçilir. */
+// v0.66: uygulama her açılışta Akış'ın takvim görünümünde, bugünde başlar; son sekme/görünüm kalıcı hatırlanmaz.
+// 'lifezone.tab' / 'lifezone.flowview' yalnızca tek seferlik başlangıç ipucu (testler kullanır): okunur ve silinir, uygulama yazmaz.
+const takeOnce = (k) => { try { const v = localStorage.getItem(k); localStorage.removeItem(k); return v; } catch (e) { return null; } };
+let flowView = takeOnce('lifezone.flowview') === 'map' ? 'map' : 'cal';
+const START_TAB = takeOnce('lifezone.tab');
+const RESUME_MS = 30 * 60 * 1000; // arka planda bu kadar kalınca dönüşte Akış/bugün'e sıfırlanır
+
+/** Akış: takvim + gün çizelgesi ya da harita, üstteki düğmeyle geçilir (oturum içinde hatırlanır). */
 function FlowTab() {
-  const [view, setView] = useState(() => { try { return localStorage.getItem('lifezone.flowview') || 'cal'; } catch (e) { return 'cal'; } });
-  const sw = (v) => { setView(v); try { localStorage.setItem('lifezone.flowview', v); } catch (e) { /* yok say */ } };
+  const [view, setView] = useState(() => flowView);
+  const sw = (v) => { flowView = v; setView(v); };
   return view === 'map' ? html`<${MapTab} onCalendar=${() => sw('cal')} />` : html`<${TimelineTab} onMap=${() => sw('map')} />`;
 }
 
@@ -8048,20 +8055,35 @@ const TABS = [['timeline', 'Akış', 'feed'], ['money', 'Gelir-gider', 'money'],
 
 function App() {
   useStore();
-  const [tab, setTab] = useState(() => { try { const t = localStorage.getItem('lifezone.tab'); return t === 'map' ? 'timeline' : TABS.some((x) => x[0] === t) ? t : 'timeline'; } catch (e) { return 'timeline'; } });
+  const [tab, setTab] = useState(() => (START_TAB && START_TAB !== 'map' && START_TAB !== 'add' && TABS.some((x) => x[0] === START_TAB) ? START_TAB : 'timeline'));
+  const [launch, setLaunch] = useState(0);
+  useEffect(() => {
+    let hiddenAt = 0;
+    const onVis = () => {
+      if (document.hidden) { hiddenAt = Date.now(); return; }
+      if (hiddenAt && Date.now() - hiddenAt >= RESUME_MS) { flowView = 'cal'; setTab('timeline'); setLaunch((n) => n + 1); }
+      hiddenAt = 0;
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
   const [sheets, _setSheets] = useState([]);
   const [msg, _setMsg] = useState('');
   const [confirmS, _setConfirm] = useState(null);
   setSheets = _setSheets; setToastMsg = _setMsg; setConfirmState = _setConfirm;
   const go = (k) => {
+    // v0.66: düzenleme/ekleme penceresi açıkken sekmelere basılmaz (pencere zaten üstünü kaplar; bu da güvence).
+    if (sheets.length || confirmS) return;
     if (k === 'add') { Nav.push(AddFlow, {}); return; }
-    setTab(k);
-    try { localStorage.setItem('lifezone.tab', k); } catch (e) { /* yok say */ }
+    // v0.66 (Ahmet): bir sekmeye her basışta (açık olana da) o sekmenin açılış ekranı gelir: Akış takvim + bugün, Arşiv ana liste…
+    if (k === 'timeline') flowView = 'cal';
+    setTab(k); setLaunch((n) => n + 1);
+    try { window.scrollTo(0, 0); } catch (e) { /* yok say */ }
   };
   if (Store.mode === 'auth') return html`<div class="shell"><${LoginScreen} />${msg && html`<div class="toast" role="status">${msg}</div>`}</div>`;
   const Screen = { timeline: FlowTab, money: FinanceTab, archive: ArchiveTab, more: MoreTab }[tab] || FlowTab;
   return html`<div class="shell">
-    <${Screen} />
+    <${Screen} key=${tab + ':' + launch} />
     <nav class="tabbar" aria-label="Sekmeler"><div class="in">
       ${TABS.map(([k, label, ic]) => k === 'add'
         ? html`<button class="tab add" aria-label="Aktivite ekle" onClick=${() => go(k)}><span class="plus"><${Icon} name=${ic} /></span></button>`
