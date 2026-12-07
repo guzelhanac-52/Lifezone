@@ -499,7 +499,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.63.2';
+const APP_VERSION = 'v0.63.3';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -4135,6 +4135,10 @@ function StatsScreen({ section = null, asTab = false }) {
   else if (S[cur]) { const C = S[cur]; content = html`<${C} />`; }
   else content = html`${periodBar}<${Body} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />
     ${cur === 'acts' && html`<div class="section-h" style=${{ marginTop: '22px' }}>Arşive eklenen / biten</div><${ItemStats} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`}`;
+  // v0.63.3 (Ahmet): her bölümün en altında 'Tüm … verilerimi göster' (uykuda kendi düğmesi var).
+  const recTypes = !cur || cur === 'sleep' ? null : cur === 'acts' ? '*' : cur === 'health' ? ['measure'] : cur === 'saglik' ? ['hospital']
+    : (() => { const x = list.find((y) => y[0] === cur); return x && Store.get('types', x[3]) && Store.get('types', x[3]).mode !== 'item' && !x[3].startsWith('i_') ? [x[3]] : null; })();
+  if (recTypes) content = html`${content}<${AllRecordsBtn} types=${recTypes} name=${cur === 'acts' ? '' : meta[2]} emoji=${meta[1]} />`;
   const back = cur && html`<div class="arch-back"><button class="linkbtn" id="arch-back" onClick=${() => setSec(ARCH_PARENT[cur] || null)}><${Icon} name="back" size=${16} /> ${ARCH_PARENT[cur] ? 'Sağlık' : 'Arşiv'}</button>
     <h2 class="arch-title">${meta[1]} ${meta[2]}</h2></div>`;
   const body = html`${back}${content}`;
@@ -4618,6 +4622,25 @@ function SleepSchedule() {
         </g>`)}
       </svg>
     </div>`;
+}
+/** v0.63.3: bir bölümün bütün kayıtları (en son üstte, 30'ar) ayrı sayfada. types '*' ise hepsi. */
+const recsOf = (types) => Store.list('activities').filter((a) => (types === '*' || types.includes(a.typeId)) && !Q.planned(a) && (a.approx || a.start <= Date.now()))
+  .sort((a, b) => (a.approx ? 1 : 0) - (b.approx ? 1 : 0) || b.start - a.start);
+function AllRecordsBtn({ types, name, emoji }) {
+  useStore();
+  const n = recsOf(types).length;
+  return html`<button class="btn primary" id="all-recs" style=${{ width: '100%', margin: '16px 0 8px' }} onClick=${() => Nav.push(AllRecordsSheet, { types, name, emoji })}>Tüm ${name ? name.toLocaleLowerCase(TR) + ' ' : ''}verilerimi göster${n ? ' (' + n + ')' : ''}</button>`;
+}
+function AllRecordsSheet({ types, name, emoji }) {
+  useStore();
+  const [n, setN] = useState(30);
+  const all = recsOf(types);
+  return html`<${Sheet} title=${(emoji ? emoji + ' ' : '') + 'Tüm ' + (name ? name.toLocaleLowerCase(TR) + ' ' : '') + 'kayıtları'} left=${html`<${Back} />`}>
+    ${all.length ? html`<div class="section-h"><span>En son en üstte</span><span class="right muted">${all.length} kayıt</span></div>
+      <div class="group" id="all-log">${all.slice(0, n).map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>
+      ${all.length > n && html`<button class="btn" id="all-more" style=${{ width: '100%', marginTop: '8px' }} onClick=${() => setN(n + 30)}>Daha fazla göster (${all.length - n})</button>`}`
+    : html`<${Empty} title="Henüz kayıt yok">+ ekranından ekleyebilirsin.<//>`}
+  <//>`;
 }
 /** v0.63.2 (Ahmet): sayfanın en altında 'Tüm uyku verilerimi göster' düğmesi; liste ayrı sayfada açılır. */
 function SleepAllBtn() {

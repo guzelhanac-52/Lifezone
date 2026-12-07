@@ -60,6 +60,12 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); 
   const ft = await page.textContent('.evstats');
   ok(ft.includes('Ortalama puanım') && ft.includes('7 / 10') && ft.includes('Farklı film') && ft.includes('Test Filmi') && ft.includes('Netflix'), 'Film: ortalama puan, farklı film, tekrar izlenen, platform');
   await page.screenshot({ path: S + 'arch4-film.png' });
+  // v0.63.3: her bölümün en altında 'Tüm … verilerimi göster'
+  ok((await page.textContent('#all-recs')).includes('Tüm film verilerimi göster (2)'), 'Film: tüm verilerimi göster düğmesi');
+  await page.click('#all-recs'); await page.waitForTimeout(200);
+  ok((await page.locator('#all-log .row').count()) === 2, 'Film: tüm kayıtlar sayfası');
+  await page.screenshot({ path: S + 'arch4b-all.png' });
+  await page.click('.sheet >> nth=-1 >> .linkbtn:has-text("Geri")'); await page.waitForTimeout(200);
   await page.click('#arch-back'); await page.click('.archlist .row[data-sec="food"]'); await page.waitForTimeout(200);
   const fo = await page.textContent('.evstats');
   ok(fo.includes('Öğle yemeği') && fo.includes('Sipariş edildi') && fo.includes('Yemeksepeti'), 'Yemek: öğün, nasıl, nereden');
@@ -68,6 +74,9 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); 
   await page.click('#arch-back'); await page.click('.archlist .row[data-sec="concert"]'); await page.waitForTimeout(200);
   ok((await page.textContent('.evstats')).includes('Test Sanatçı'), 'Konser: sanatçı');
   await page.screenshot({ path: S + 'arch5-concert.png' });
+  ok((await page.textContent('#all-recs')).includes('Tüm konser verilerimi göster'), 'Konser: tüm verilerimi göster düğmesi');
+  await page.click('#arch-back'); await page.click('.archlist .row[data-sec="acts"]'); await page.waitForTimeout(200);
+  ok((await page.textContent('#all-recs')).startsWith('Tüm verilerimi göster'), 'Genel: tüm verilerimi göster');
   // v0.59.1: Gelir-gider sekmesinde İstatistik
   await page.click('.tab:has-text("Gelir")'); await page.waitForTimeout(300); await page.click('#money-stats'); await page.waitForTimeout(300);
   ok(await page.isVisible('#money-period') && (await page.textContent('.sheet')).includes('Gider'), 'Gelir-gider › İstatistik açılıyor');
