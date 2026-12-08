@@ -58,8 +58,12 @@ const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri d
   console.log((await page.isVisible('#beard-ticks') && !(await page.isVisible('#rh-units')) ? 'OK   ' : 'FAIL ') + 'Sakal: tikli takvim var, grafik yok');
   await page.$eval('#beard-ticks', (e) => e.scrollIntoView()); await page.screenshot({ path: S + 'hc3b-beard.png' });
   await archOpen(page, "Saç tıraşı"); await page.waitForTimeout(300);
-  console.log(((await page.textContent('body')).includes('Ortalama saç tıraşı süresi') ? 'OK   ' : 'FAIL ') + 'Saç tıraşı bölümü');
-  console.log((await page.isVisible('#rh-units') && !(await page.isVisible('#beard-ticks')) ? 'OK   ' : 'FAIL ') + 'Saç: grafik duruyor');
+  // v0.67.3 (Ahmet: 'saç tıraşında süre önemli değil'): süre kutuları/grafiği yok; tıraş arası gün + berber ücreti grafikleri.
+  const th = (await page.innerText('body')).toLocaleLowerCase('tr');
+  console.log((th.includes('kaç gün arayla saç kestirdim') && !th.includes('ortalama saç tıraşı süresi') && !(await page.isVisible('#rh-units')) ? 'OK   ' : 'FAIL ') + 'Saç tıraşı bölümü: süre yok');
+  console.log((await page.isVisible('#hair-gaps svg') && await page.isVisible('#hair-price svg') ? 'OK   ' : 'FAIL ') + 'Saç: tıraş arası gün + berber ücreti grafikleri');
+  console.log((await page.isVisible('#hair-rule') && (await page.locator('#hair-gaps line.target').count()) === 1 ? 'OK   ' : 'FAIL ') + 'Saç: 21 gün kuralı (sıradaki tıraş, çizgi)');
+  await page.$eval('#hair-rule', (e) => e.scrollIntoView()); await page.screenshot({ path: S + 'hc3c-hair.png' });
   await page.screenshot({ path: S + 'hc3-stats.png' });
   await page.evaluate(() => ([...document.querySelectorAll('.sheet-b')].pop() || document.scrollingElement).scrollTo(0, 750)); await page.waitForTimeout(150);
   await page.screenshot({ path: S + 'hc4-stats2.png' });

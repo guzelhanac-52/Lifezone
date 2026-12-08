@@ -1073,7 +1073,7 @@ function RhythmStats({ typeId, what }) {
       <h2 style=${{ fontSize: '17px' }}>${F.monthTitle(ms)}</h2>
       <button class="iconbtn" aria-label="Sonraki ay" disabled=${off >= 0} onClick=${() => setOff(off + 1)}><${Icon} name="right" size=${16} /></button>
     </div>
-    <div class="section-h">${L.avg}</div>
+    ${what !== 'Saç' && html`<div class="section-h">${L.avg}</div>
     <div class="tiles">
       <${Tile} k=${off === 0 ? 'Bu hafta' : 'Ayın son haftası'} v=${avgIn(ws, we) ? F.dur(avgIn(ws, we)) : '–'} />
       <${Tile} k="Bu ay" v=${avgIn(ms.getTime(), me.getTime()) ? F.dur(avgIn(ms.getTime(), me.getTime())) : '–'} />
@@ -1082,7 +1082,7 @@ function RhythmStats({ typeId, what }) {
     <div class="tiles two" style=${{ marginTop: '8px' }}>
       <${Tile} k=${'En uzun · ' + yr} v=${hi ? html`${F.dur(hi.m)} <small class="muted">${dShort(hi.a.start)}</small>` : '–'} />
       <${Tile} k=${'En kısa · ' + yr} v=${lo ? html`${F.dur(lo.m)} <small class="muted">${dShort(lo.a.start)}</small>` : '–'} />
-    </div>
+    </div>`}
     <div class="section-h">Kaç günde bir?</div>
     <div class="tiles">
       <${Tile} k="Son 30 gün" v=${fmtGap(gap30)} />
@@ -1091,7 +1091,7 @@ function RhythmStats({ typeId, what }) {
     </div>
     <div class="tiles two" style=${{ marginTop: '8px' }}>
       <${Tile} k=${'En uzun ara · ' + yr} v=${maxGap && maxGap.g > 0 ? html`${maxGap.g} gün <small class="muted">${dShort(new Date(maxGap.from + 'T12:00:00'))}–${dShort(new Date(maxGap.to + 'T12:00:00'))}</small>` : '–'} />
-      <${Tile} k=${L.total + ' · ' + yr} v=${ySum ? fmtHours(ySum) : '–'} />
+      ${what === 'Saç' ? html`<${Tile} k=${'Saç tıraşı · ' + yr} v=${keysIn(y0, y1).length + ' kez'} />` : html`<${Tile} k=${L.total + ' · ' + yr} v=${ySum ? fmtHours(ySum) : '–'} />`}
     </div>
     ${typeId === 'book' && html`<${BookExtra} all=${all} y0=${y0} y1=${y1} ms=${ms} me=${me} yr=${yr} />`}
     ${typeId === 'series_watch' && html`<${SeriesExtra} all=${all} y0=${y0} y1=${y1} ms=${ms} me=${me} yr=${yr} />`}
@@ -1108,7 +1108,7 @@ function RhythmStats({ typeId, what }) {
       <${Tile} k=${'Riskli günde · ' + yr} v=${all.filter((a) => a.start >= y0 && a.start < y1 && isRisky(a)).length + ' kez'} />
       <${Tile} k=${'Riskli günde korunmasız · ' + yr} v=${all.filter((a) => a.start >= y0 && a.start < y1 && isRisky(a) && a.values && a.values.protection === 'Yok').length + ' kez'} />
     </div>`}`}
-    ${what === 'Sakal' ? html`<div class="section-h">Hangi gün sakal tıraşı oldum?</div><${ShowerTicks} ms=${ms} all=${all} id="beard-ticks" q="sakal tıraşı olunan günler" unit="sakal tıraşı" />` : html`<${PeriodTrend} perDay=${perDay} head=${L.avg.replace('Ortalama ', '').replace(/^./, (c) => c.toLocaleUpperCase(TR))} what=${L.chart} id=${typeId === 'shower' ? 'sh-units' : 'rh-units'} yMin=${L.yMin || 20} step=${L.step || 5} scale=${L.scale || 1} cls=${L.cls} />
+    ${what === 'Saç' ? html`<${HairCharts} all=${all} />` : what === 'Sakal' ? html`<div class="section-h">Hangi gün sakal tıraşı oldum?</div><${ShowerTicks} ms=${ms} all=${all} id="beard-ticks" q="sakal tıraşı olunan günler" unit="sakal tıraşı" />` : html`<${PeriodTrend} perDay=${perDay} head=${L.avg.replace('Ortalama ', '').replace(/^./, (c) => c.toLocaleUpperCase(TR))} what=${L.chart} id=${typeId === 'shower' ? 'sh-units' : 'rh-units'} yMin=${L.yMin || 20} step=${L.step || 5} scale=${L.scale || 1} cls=${L.cls} />
     <p class="note">${monthDays ? L.month(monthDays, F.dur(mSum)) : L.none}</p>`}
     ${typeId === 'shower' && html`<${ShowerTicks} ms=${ms} all=${all} />`}
     ${byPart.some((x) => x.value) && html`<div class="section-h">Günün hangi saatinde? <span class="right muted">${yr}</span></div>
@@ -1151,6 +1151,30 @@ function TravelStats() {
           ${s !== null && html`<div class=${'end ' + (s < 0 ? 'expense' : 'income')}>${(s < 0 ? '−' : '+') + F.money(Math.abs(s))}</div>`}</button>`; })}</div>`)}`;
 }
 
+/** v0.67.3 (Ahmet: 'saç tıraşında süre önemli değil'): süre grafiği yerine tıraş arası gün ve berber ücreti grafikleri (son 12 tıraş). */
+function HairCharts({ all }) {
+  const l = [...all].sort((a, b) => a.start - b.start);
+  const lab = (t) => { const d = new Date(t); return d.getDate() + '.' + (d.getMonth() + 1); };
+  const gaps = l.slice(1).map((a, i) => ({ d: new Date(a.start), v: Math.max(1, Math.round((startOfDay(a.start) - startOfDay(l[i].start)) / 864e5)), lab: lab(a.start) })).slice(-12);
+  const paid = l.filter((a) => a.cost && !a.cost.income && a.cost.amount > 0).map((a) => ({ d: new Date(a.start), v: a.cost.amount, lab: lab(a.start) })).slice(-12);
+  const nice = (m) => { const r = m / 4, p = Math.pow(10, Math.floor(Math.log10(r || 1))); return [1, 2, 5, 10].map((k) => k * p).find((k) => k >= r) || p * 10; };
+  const gMax = Math.max(0, ...gaps.map((x) => x.v)), pMax = Math.max(0, ...paid.map((x) => x.v));
+  // v0.67.3 (Ahmet): saç tıraşı kural olarak 21 günde bir; grafikte 21 gün çizgisi, sıradaki tıraş günü.
+  const RULE = 21, last = l[l.length - 1];
+  const due = last && addDays(startOfDay(last.start), RULE), left = due && Math.round((due - startOfDay(new Date())) / 864e5);
+  const onTime = gaps.filter((x) => x.v <= RULE).length;
+  return html`<div class="section-h">21 günde bir kuralı</div>
+    <div class="tiles two" id="hair-rule">
+      <${Tile} k="Sıradaki saç tıraşı" v=${due ? html`${due.getDate()} ${MONTHS_SHORT[due.getMonth()]} <small class="muted">${left > 0 ? left + ' gün kaldı' : left === 0 ? 'bugün' : -left + ' gün geçti'}</small>` : '–'} cls=${left < 0 ? 'expense' : ''} />
+      <${Tile} k="Zamanında (≤21 gün)" v=${gaps.length ? html`${onTime}/${gaps.length} <small class="muted">son tıraşlar</small>` : '–'} />
+    </div>
+    <div class="section-h">Kaç gün arayla saç kestirdim?</div>
+    <div id="hair-gaps">${gaps.length ? html`<${DayChart} days=${gaps} title="Son tıraşlar · önceki tıraştan bu yana" yMin=${30} step=${nice(Math.max(30, gMax))} target=${RULE} targetLabel="21 gün" fmt=${(v) => Math.round(v) + ' gün'} cls="haircut" />`
+      : html`<p class="note">Grafik için en az 2 saç tıraşı kaydı gerekir.</p>`}</div>
+    <div class="section-h">Berber ücreti</div>
+    <div id="hair-price">${paid.length ? html`<${DayChart} days=${paid} title="Son ödemeler · tıraş başına" yMin=${100} step=${nice(Math.max(100, pMax))} fmt=${F.money} cls="haircut" />`
+      : html`<p class="note">Ücret girilmiş saç tıraşı yok.</p>`}</div>`;
+}
 /** Tıraşa özel: saç ve sakal ayrı ayrı kaç günde bir, evde/berberde, berber harcaması. */
 function GroomExtra({ what, all, y0, y1, ms, me, yr }) {
   const now = new Date();
