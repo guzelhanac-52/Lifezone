@@ -1008,17 +1008,17 @@ function PeriodTrend({ perDay, head, what, id, yMin = 20, step = 5, scale = 1, t
     <${DayChart} days=${days} title=${title} yMin=${yMin} step=${step} scale=${scale} target=${target} targetLabel=${targetLabel} fmt=${fmt} cls=${cls} />`;
 }
 /** v0.65 (Ahmet): duş tikli takvimi. Duş alınan günde her duş için ✓; duş alınmayan gün boş (✗ yok). */
-function ShowerTicks({ ms, all }) {
+function ShowerTicks({ ms, all, id = 'sh-ticks', q = 'hangi gün duş aldım', unit = 'duş' }) {
   const today = dayKey(new Date()), cnt = {};
   for (const a of all) { const k = dayKey(a.start); cnt[k] = (cnt[k] || 0) + 1; }
   const lead = (ms.getDay() + 6) % 7, n = Math.round((addMonths(ms, 1) - ms) / 864e5), cells = [];
   for (let i = 0; i < lead; i++) cells.push(html`<div></div>`);
   for (let i = 0; i < n; i++) { const k = dayKey(addDays(ms, i)), c = cnt[k] || 0;
     cells.push(html`<div class=${'tk' + (c ? ' ok' : '') + (k === today ? ' today' : '')} title=${c + ' kez'}><span class="d">${i + 1}</span><span class="m">${c ? '✓'.repeat(Math.min(c, 3)) : ''}</span></div>`); }
-  return html`<div class="cal ticks" id="sh-ticks" style=${{ marginTop: '12px' }}>
-    <div class="chart-h"><span>${F.monthTitle(ms)} · hangi gün duş aldım</span></div>
+  return html`<div class="cal ticks" id=${id} style=${{ marginTop: '12px' }}>
+    <div class="chart-h"><span>${F.monthTitle(ms)} · ${q}</span></div>
     <div class="cal-g">${DAY_NAMES.map((d) => html`<div class="wd">${d}</div>`)}${cells}</div>
-    <div class="small muted" style=${{ marginTop: '8px' }}>✓ her duş (günde 2 kez ise ✓✓)</div>
+    <div class="small muted" style=${{ marginTop: '8px' }}>✓ her ${unit} (günde 2 kez ise ✓✓)</div>
   </div>`;
 }
 function RhythmStats({ typeId, what }) {
@@ -1108,8 +1108,8 @@ function RhythmStats({ typeId, what }) {
       <${Tile} k=${'Riskli günde · ' + yr} v=${all.filter((a) => a.start >= y0 && a.start < y1 && isRisky(a)).length + ' kez'} />
       <${Tile} k=${'Riskli günde korunmasız · ' + yr} v=${all.filter((a) => a.start >= y0 && a.start < y1 && isRisky(a) && a.values && a.values.protection === 'Yok').length + ' kez'} />
     </div>`}`}
-    <${PeriodTrend} perDay=${perDay} head=${L.avg.replace('Ortalama ', '').replace(/^./, (c) => c.toLocaleUpperCase(TR))} what=${L.chart} id=${typeId === 'shower' ? 'sh-units' : 'rh-units'} yMin=${L.yMin || 20} step=${L.step || 5} scale=${L.scale || 1} cls=${L.cls} />
-    <p class="note">${monthDays ? L.month(monthDays, F.dur(mSum)) : L.none}</p>
+    ${what === 'Sakal' ? html`<div class="section-h">Hangi gün sakal tıraşı oldum?</div><${ShowerTicks} ms=${ms} all=${all} id="beard-ticks" q="sakal tıraşı olunan günler" unit="sakal tıraşı" />` : html`<${PeriodTrend} perDay=${perDay} head=${L.avg.replace('Ortalama ', '').replace(/^./, (c) => c.toLocaleUpperCase(TR))} what=${L.chart} id=${typeId === 'shower' ? 'sh-units' : 'rh-units'} yMin=${L.yMin || 20} step=${L.step || 5} scale=${L.scale || 1} cls=${L.cls} />
+    <p class="note">${monthDays ? L.month(monthDays, F.dur(mSum)) : L.none}</p>`}
     ${typeId === 'shower' && html`<${ShowerTicks} ms=${ms} all=${all} />`}
     ${byPart.some((x) => x.value) && html`<div class="section-h">Günün hangi saatinde? <span class="right muted">${yr}</span></div>
       <${HBars} rows=${byPart} fmt=${(v) => v + ' kez'} />`}

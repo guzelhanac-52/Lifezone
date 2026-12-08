@@ -54,9 +54,12 @@ const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri d
   const tb = await page.innerText('body');
   console.log((/ortalama sakal tıraşı süresi/i.test(tb.toLocaleLowerCase('tr')) && !/saç kaç günde bir/i.test(tb.toLocaleLowerCase('tr')) ? 'OK   ' : 'FAIL ') + 'Sakal tıraşı bölümü');
   console.log((/Tüm sakal tıraşı verilerimi göster \(\d+\)/.test(tb) ? 'OK   ' : 'FAIL ') + 'Tüm sakal tıraşı verilerimi göster');
-  await page.screenshot({ path: S + 'hc3b-beard.png' });
+  // v0.67.2 (Ahmet): sakal tıraşında süre grafiği yerine duştaki gibi tikli takvim.
+  console.log((await page.isVisible('#beard-ticks') && !(await page.isVisible('#rh-units')) ? 'OK   ' : 'FAIL ') + 'Sakal: tikli takvim var, grafik yok');
+  await page.$eval('#beard-ticks', (e) => e.scrollIntoView()); await page.screenshot({ path: S + 'hc3b-beard.png' });
   await archOpen(page, "Saç tıraşı"); await page.waitForTimeout(300);
   console.log(((await page.textContent('body')).includes('Ortalama saç tıraşı süresi') ? 'OK   ' : 'FAIL ') + 'Saç tıraşı bölümü');
+  console.log((await page.isVisible('#rh-units') && !(await page.isVisible('#beard-ticks')) ? 'OK   ' : 'FAIL ') + 'Saç: grafik duruyor');
   await page.screenshot({ path: S + 'hc3-stats.png' });
   await page.evaluate(() => ([...document.querySelectorAll('.sheet-b')].pop() || document.scrollingElement).scrollTo(0, 750)); await page.waitForTimeout(150);
   await page.screenshot({ path: S + 'hc4-stats2.png' });
