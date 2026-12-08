@@ -654,3 +654,7 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
 #int-ticks .tk .m { letter-spacing: 0; font-size: 12px; }
 .legsq { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin: 0 2px 0 6px; }
 .legsq.per { background: #fecaca; } .legsq.perp { background: #fef2f2; box-shadow: inset 0 0 0 1px #fca5a5; }
+.chart .bar.food { fill: #b45309; }
+:root[data-theme="dark"] .chart .bar.food { fill: #f59e0b; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .chart .bar.food { fill: #f59e0b; } }
+#meal-ticks .tk .m { letter-spacing: 0; font-size: 12px; }
