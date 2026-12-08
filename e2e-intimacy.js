@@ -42,13 +42,13 @@ const fillDT = async (pg, sel, v) => { await pg.fill(sel + '-d', v.slice(0, 10))
   await page.screenshot({ path: S + 'in2-tl.png' });
   await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Cinsel"); await page.waitForTimeout(300);
   await page.screenshot({ path: S + 'in3-stats.png' });
-  // v0.68: tikli aylık takvim (💦 korunmalı, ⚠️ korunmasız), adet günleri kırmızı; Haftalık/Aylık/Yıllık süre grafiği
+  // v0.68: tikli aylık takvim (🔒 korunmalı, 💦 korunmasız), adet günleri kırmızı; Haftalık/Aylık/Yıllık süre grafiği
   let fails = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) fails++; };
   ok(await page.isVisible('#int-ticks'), 'tikli takvim var');
   const tm = await page.$$eval('#int-ticks .tk .m', (x) => x.map((e) => e.textContent).join(''));
   const mStart = new Date(); mStart.setDate(1); mStart.setHours(0, 0, 0, 0);
   const nV = acts.filter((a) => a.start >= mStart.getTime() && a.values.protection === 'Var').length, nY = acts.filter((a) => a.start >= mStart.getTime() && a.values.protection === 'Yok').length;
-  ok((tm.match(/💦/g) || []).length === nV && (tm.match(/⚠️/g) || []).length === nY, `korunmalı ${nV}, korunmasız ${nY} sayısı doğru`);
+  ok((tm.match(/🔒/g) || []).length === nV && (tm.match(/💦/g) || []).length === nY, `korunmalı ${nV}, korunmasız ${nY} sayısı doğru`);
   const per = await page.$$eval('#int-ticks .tk.per', (x) => x.map((e) => e.dataset.k));
   const expPer = [4, 3, 2, 1].map((i) => kk(now - i * D)).filter((k) => k >= kk(mStart.getTime()));
   ok(expPer.every((k) => per.includes(k)) && per.length === expPer.length, 'adet günleri kırmızı: ' + per.join(','));

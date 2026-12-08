@@ -1021,14 +1021,14 @@ function ShowerTicks({ ms, all, id = 'sh-ticks', q = 'hangi gün duş aldım', u
     <div class="small muted" style=${{ marginTop: '8px' }}>✓ her ${unit} (günde 2 kez ise ✓✓)</div>
   </div>`;
 }
-/** v0.68 (Ahmet): cinsel aktivite tikli aylık takvimi. Tik yerine korunma: 💦 korunmalı (v0.68.1 Ahmet: 'bu daha iyi'), ⚠️ korunmasız (girilmemişse ✓).
+/** v0.68 (Ahmet): cinsel aktivite tikli aylık takvimi. Tik yerine korunma (v0.68.2 Ahmet): 🔒 korunmalı, 💦 korunmasız (girilmemişse ✓).
  * Eşinin adet günleri kırmızı (tahmini açık kırmızı): o günlerde olmayacağını gösterir. */
 function IntimacyTicks({ ms, all }) {
   const today = dayKey(new Date()), by = {};
   for (const a of all) { const k = dayKey(a.start); (by[k] = by[k] || []).push(a); }
   const hasC = Cycle.has(), m = hasC ? Cycle.model() : null, pred = hasC ? Cycle.predDays(m) : new Set();
   const lead = (ms.getDay() + 6) % 7, n = Math.round((addMonths(ms, 1) - ms) / 864e5), cells = [];
-  const mark = (a) => { const p = a.values && a.values.protection; return p === 'Var' ? '💦' : p === 'Yok' ? '⚠️' : '✓'; };
+  const mark = (a) => { const p = a.values && a.values.protection; return p === 'Var' ? '🔒' : p === 'Yok' ? '💦' : '✓'; };
   for (let i = 0; i < lead; i++) cells.push(html`<div></div>`);
   for (let i = 0; i < n; i++) { const k = dayKey(addDays(ms, i)), l = (by[k] || []).sort((x, y) => x.start - y.start);
     const inf = hasC ? Cycle.info(dn(k), m) : {}, per = inf.period === 'real' ? ' per' : (inf.period === 'pred' || pred.has(dn(k))) ? ' perp' : '';
@@ -1037,7 +1037,7 @@ function IntimacyTicks({ ms, all }) {
   return html`<div class="cal ticks" id="int-ticks" style=${{ marginTop: '12px' }}>
     <div class="chart-h"><span>${F.monthTitle(ms)} · cinsel aktivite olan günler</span></div>
     <div class="cal-g">${DAY_NAMES.map((d) => html`<div class="wd">${d}</div>`)}${cells}</div>
-    <div class="small muted" style=${{ marginTop: '8px', lineHeight: 1.6 }}>💦 korunmalı · ⚠️ korunmasız${all.some((a) => !(a.values && a.values.protection)) ? ' · ✓ korunma girilmemiş' : ''}${hasC ? html`<br /><span class="legsq per"></span> eşimin adet günleri <span class="legsq perp"></span> tahmini adet` : ''}</div>
+    <div class="small muted" style=${{ marginTop: '8px', lineHeight: 1.6 }}>🔒 korunmalı · 💦 korunmasız${all.some((a) => !(a.values && a.values.protection)) ? ' · ✓ korunma girilmemiş' : ''}${hasC ? html`<br /><span class="legsq per"></span> eşimin adet günleri <span class="legsq perp"></span> tahmini adet` : ''}</div>
   </div>`;
 }
 function RhythmStats({ typeId, what }) {
