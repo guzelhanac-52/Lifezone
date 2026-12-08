@@ -67,7 +67,11 @@ const { chromium } = require('playwright'); const fs = require('fs');
   ok(/MESAFE VE ÜCRET/i.test(st) && /3,4 km/.test(st) && !/SONUÇLAR/i.test(st) && !/Kramponlarım/.test(st) && !/Beraberlik/.test(st), 'Arşiv › Basketbol istatistiği: ' + ['Sayılar ve ücret', '1G 0M', 'Kramponlarım', 'Beraberlik'].map((x) => x + '=' + st.includes(x)).join(' '));
   { const m = await page.evaluate(() => ({ m: !!document.querySelector('#bb-monthly svg'), tr: !!document.querySelector('#rh-units'), t: document.body.innerText }));
     ok(m.m && !m.tr && /AYLIK MAÇ SAYISI/i.test(m.t), 'v0.71: basketbolda aylık maç sayısı grafiği: ' + JSON.stringify({ m: m.m, tr: m.tr }));
-    await page.locator('#bb-monthly').scrollIntoViewIfNeeded(); await page.screenshot({ path: S + 'bb-v071-monthly.png' }); }
+    await page.locator('#bb-monthly').scrollIntoViewIfNeeded(); await page.screenshot({ path: S + 'bb-v071-monthly.png' });
+    await page.click('#bb-monthly-units .chip:has-text("Yıllık")'); await page.waitForTimeout(200);
+    const y = await page.evaluate(() => ({ t: document.body.innerText, n: document.querySelectorAll('#bb-monthly svg text.tick').length, ar: document.querySelector('#bb-monthly svg').getAttribute('aria-label') }));
+    ok(/YILLIK MAÇ SAYISI/i.test(y.t) && /Yıllara göre maç sayısı: 1 maç/.test(y.ar), 'v0.71.1: basketbol Yıllık: ' + y.ar);
+    await page.locator('#bb-monthly').scrollIntoViewIfNeeded(); await page.screenshot({ path: S + 'bb-v0711-yearly.png' }); }
   await page.screenshot({ path: S + 'bb2-stats.png', fullPage: true });
   // v0.39 kurulumu (skorlu basketbol türü, seed 45) → v0.39.1 göçü.
   await page.evaluate(() => { const x = JSON.parse(localStorage.getItem('lifezone.local.v1')); const t = x.types.find((t) => t.id === 'basketball');

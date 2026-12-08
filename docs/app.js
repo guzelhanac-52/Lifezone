@@ -499,7 +499,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.71';
+const APP_VERSION = 'v0.71.1';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -5363,19 +5363,26 @@ function GroomExtra({ what, all, y0, y1, ms, me, yr }) {
   `;
 }
 
-/** v0.70 (Ahmet): futbolda tek grafik: aylık maç sayısı (yıl yıl gezilir). v0.71 (Ahmet): basketbolda da. */
+/** v0.70 (Ahmet): futbolda tek grafik: aylık maç sayısı (yıl yıl gezilir). v0.71 (Ahmet): basketbolda da.
+ * v0.71.1 (Ahmet): Aylık / Yıllık seçici; Yıllık'ta her yıl bir sütun (ilk maçın yılından bu yıla, en az 5 yıl). */
 function FootballMonthly({ all, id }) {
+  const [unit, setUnit] = useState('month');
   const [off, setOff] = useState(0);
   const p = period('year', off);
   const first = all.reduce((m, a) => Math.min(m, a.start), Infinity);
-  const data = fill(buckets('year', p), all, (a) => a.start, () => 1);
-  return html`<div class="section-h">Aylık maç sayısı</div>
-    <div class="cal-h" style=${{ margin: '8px 0 0' }}>
+  const nowY = new Date().getFullYear();
+  const y0 = Math.min(nowY - 4, isFinite(first) ? new Date(first).getFullYear() : nowY);
+  const yb = []; for (let y = y0; y <= nowY; y++) yb.push({ s: new Date(y, 0, 1).getTime(), e: new Date(y + 1, 0, 1).getTime(), label: String(y), long: String(y) });
+  const data = unit === 'year' ? fill(yb, all, (a) => a.start, () => 1) : fill(buckets('year', p), all, (a) => a.start, () => 1);
+  const cid = id || 'fb-monthly';
+  return html`<div class="section-h">${unit === 'year' ? 'Yıllık' : 'Aylık'} maç sayısı</div>
+    <div class="chips" id=${cid + '-units'}>${[['month', 'Aylık'], ['year', 'Yıllık']].map(([k, l]) => html`<button class=${'chip' + (unit === k ? ' on' : '')} onClick=${() => { setUnit(k); setOff(0); }}>${l}</button>`)}</div>
+    ${unit === 'month' && html`<div class="cal-h" style=${{ margin: '8px 0 0' }}>
       <button class="iconbtn" aria-label="Önceki yıl" disabled=${!(first < p.s)} onClick=${() => setOff(off - 1)}><${Icon} name="back" size=${16} /></button>
       <h2 style=${{ fontSize: '16px' }}>${p.label}</h2>
       <button class="iconbtn" aria-label="Sonraki yıl" disabled=${off >= 0} onClick=${() => setOff(off + 1)}><${Icon} name="right" size=${16} /></button>
-    </div>
-    <div id=${id || 'fb-monthly'}><${BarChart} data=${data} fmt=${(v) => v + ' maç'} label=${p.label + ' · aylık maç sayısı'} /></div>`;
+    </div>`}
+    <div id=${cid}><${BarChart} data=${data} fmt=${(v) => v + ' maç'} label=${unit === 'year' ? 'Yıllara göre maç sayısı' : p.label + ' · aylık maç sayısı'} /></div>`;
 }
 
 /** Futbola özel: galibiyet/beraberlik/mağlubiyet, son maçlar, goller, saha ücreti. */

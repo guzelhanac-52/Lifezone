@@ -54,7 +54,12 @@ const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri d
     console.log((r.m && !r.tr ? 'OK' : 'FAIL') + ' v0.70 aylık maç sayısı grafiği (haftalık/yıllık yok)');
     console.log((r.f.split(',').length === 10 && /win:G/.test(r.f) && /draw:B/.test(r.f) && /loss:M/.test(r.f) ? 'OK' : 'FAIL') + ' v0.70 son 10 maç G/B/M renkli: ' + r.f);
     await page.locator('#fb-monthly').scrollIntoViewIfNeeded(); await page.screenshot({ path: S + 'fb-v070-monthly.png' });
-    await page.locator('#fb-form').scrollIntoViewIfNeeded(); await page.screenshot({ path: S + 'fb-v070-form.png' }); }
+    await page.locator('#fb-form').scrollIntoViewIfNeeded(); await page.screenshot({ path: S + 'fb-v070-form.png' });
+    await page.click('#fb-monthly-units .chip:has-text("Yıllık")'); await page.waitForTimeout(200);
+    const ar = await page.evaluate(() => document.querySelector('#fb-monthly svg').getAttribute('aria-label'));
+    console.log((/^Yıllara göre maç sayısı: [1-9]\d* maç$/.test(ar) ? 'OK' : 'FAIL') + ' v0.71.1 futbol Yıllık: ' + ar);
+    await page.locator('#fb-monthly').scrollIntoViewIfNeeded(); await page.screenshot({ path: S + 'fb-v0711-yearly.png' });
+    await page.click('#fb-monthly-units .chip:has-text("Aylık")'); await page.waitForTimeout(150); }
   await page.locator('.section-h:has-text("Kramponlarım")').scrollIntoViewIfNeeded(); await page.evaluate(() => ([...document.querySelectorAll('.sheet-b')].pop() || document.scrollingElement).scrollBy(0, 250)); await page.waitForTimeout(150);
   await page.screenshot({ path: S + 'fb2-stats.png' });
   await page.evaluate(() => ([...document.querySelectorAll('.sheet-b')].pop() || document.scrollingElement).scrollTo(0, 1400)); await page.waitForTimeout(150);
