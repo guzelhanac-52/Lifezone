@@ -113,16 +113,23 @@ const ARCH_BY_TYPE = { sleep: ['sleep', '😴', 'Uyku'], brush: ['brush', '🪥'
   book: ['book', '📚', 'Kitap'], i_magazine: ['press', '📰', 'Dergi ve gazete'], series_watch: ['series', '📺', 'Dizi'], film: ['film', '🎬', 'Film'], i_ps5: ['games', '🎮', 'Oyunlar'], theatre: ['theatre', '🎭', 'Tiyatro'], concert: ['concert', '🎤', 'Konser'],
   match: ['match', '🏟️', 'Spor müsabakası'], hospital: ['saglik', '🏥', 'Sağlık'], education: ['education', '🎓', 'Eğitim'], exam: ['exam', '✏️', 'Sınav'],
   travel: ['travel', '✈️', 'Seyahat'], shopping: ['shopping', '🛍️', 'Alışveriş'], visit: ['visit', '📍', 'Ziyaret'] };
+// v0.67 (Ahmet): Sakal tıraşı ve Saç tıraşı arşivde AYRI bölüm (+ ekranındaki gibi). 'Saç + sakal' kaydı ikisinde de sayılır.
+const GROOM_SEC = { Sakal: ['beard', '🪒', 'Sakal tıraşı'], 'Saç': ['hair', '💈', 'Saç tıraşı'] };
+const GROOM_WHAT = { beard: 'Sakal', hair: 'Saç' };
+/** Kayıt bu tıraş bölümüne mi giriyor? ('Ne yapıldı' boşsa Saç sayılır, kayıt kaybolmasın.) */
+const groomIs = (a, w) => { const v = a.values && a.values.what; return v === w || v === 'Saç + sakal' || (!v && w === 'Saç'); };
 function archSections() {
   const out = [], seen = new Set();
-  for (const [tid] of ADD_ORDER) {
+  for (const [tid, o] of ADD_ORDER) {
+    const g = tid === 'haircut' && o && o.init && GROOM_SEC[o.init.what];
+    if (g) { if (!seen.has(g[0])) { seen.add(g[0]); out.push([g[0], g[1], g[2], tid]); } continue; }
     const s = ARCH_BY_TYPE[tid];
     if (!s || seen.has(s[0])) continue;
     seen.add(s[0]); out.push([s[0], s[1], s[2], tid]);
   }
   // + ekranında olmayanlar (dergi/gazete, oyunlar) yakın türün arkasına
   const AFTER = { i_magazine: 'book', i_ps5: 'film' };
-  for (const [tid, s] of Object.entries(ARCH_BY_TYPE)) if (!seen.has(s[0])) {
+  for (const [tid, s] of Object.entries(ARCH_BY_TYPE)) if (!seen.has(s[0]) && !(tid === 'haircut' && seen.has('hair'))) {
     seen.add(s[0]); const at = AFTER[tid] ? out.findIndex((x) => x[3] === AFTER[tid]) : -1;
     if (at >= 0) out.splice(at + 1, 0, [s[0], s[1], s[2], tid]); else out.push([s[0], s[1], s[2], tid]);
   }
@@ -141,7 +148,7 @@ function archSummary(key, tid) {
   if (key === 'saglik') return 'Boy-kilo, tahlil, ilaç, aşı…';
   if (ARCH_PARENT[key]) return '';
   const ids = ARCH_TYPES[key] || [tid];
-  const l = Store.list('activities').filter((a) => ids.includes(a.typeId) && !a.approx && a.start <= Date.now());
+  const l = Store.list('activities').filter((a) => ids.includes(a.typeId) && !a.approx && a.start <= Date.now() && (!GROOM_WHAT[key] || groomIs(a, GROOM_WHAT[key])));
   if (!l.length) return 'Henüz kayıt yok';
   const last = l.reduce((m, a) => Math.max(m, a.start), 0);
   return l.length + ' kayıt · son: ' + F.shortDate(last);
@@ -182,7 +189,8 @@ function StatsScreen({ section = null, asTab = false }) {
     </div>`;
   const pend = asTab ? Store.list('places').filter(placeIncomplete).length : 0;
   const S = {
-    sleep: SleepStats, brush: () => html`<${BrushStats} /><${ItemShelf} types=${['i_toothbrush', 'i_brushhead']} title="Tüm fırça ve başlıklar" quiet=${true} />`, shower: ShowerStats, intimacy: IntimacyStats, haircut: HaircutStats, football: FootballStats, basketball: BasketballStats, travel: TravelStats,
+    sleep: SleepStats, brush: () => html`<${BrushStats} /><${ItemShelf} types=${['i_toothbrush', 'i_brushhead']} title="Tüm fırça ve başlıklar" quiet=${true} />`, shower: ShowerStats, intimacy: IntimacyStats, haircut: HaircutStats,
+    beard: () => html`<${RhythmStats} typeId="haircut" what="Sakal" />`, hair: () => html`<${RhythmStats} typeId="haircut" what="Saç" />`, football: FootballStats, basketball: BasketballStats, travel: TravelStats,
     book: BookStats, series: SeriesStats, health: HealthStats, labs: LabStats, imaging: ImagingStats, drugs: DrugStats, allergies: AllergyList, wardrobe: Wardrobe, products: ProductStats,
     treats: () => html`<${ImagingStats} fid="treats" />`, reports: () => html`<${ImagingStats} fid="reports" />`, vaccines: () => html`<${ImagingStats} fid="vaccines" />`,
     food: () => html`<${EventStats} typeId="food" />`, film: () => html`<${ItemShelf} types=${['i_film']} title="Filmlerim" quiet=${true} /><${EventStats} typeId="film" />`, theatre: () => html`<${EventStats} typeId="theatre" />`,
@@ -207,7 +215,7 @@ function StatsScreen({ section = null, asTab = false }) {
   // v0.63.3 (Ahmet): her bölümün en altında 'Tüm … verilerimi göster' (uykuda kendi düğmesi var).
   const recTypes = !cur || cur === 'sleep' ? null : cur === 'acts' ? '*' : cur === 'health' ? ['measure'] : cur === 'saglik' ? ['hospital']
     : (() => { const x = list.find((y) => y[0] === cur); return x && Store.get('types', x[3]) && Store.get('types', x[3]).mode !== 'item' && !x[3].startsWith('i_') ? [x[3]] : null; })();
-  if (recTypes) content = html`${content}<${AllRecordsBtn} types=${recTypes} name=${cur === 'acts' ? '' : meta[2]} emoji=${meta[1]} />`;
+  if (recTypes) content = html`${content}<${AllRecordsBtn} types=${recTypes} what=${GROOM_WHAT[cur]} name=${cur === 'acts' ? '' : meta[2]} emoji=${meta[1]} />`;
   const back = cur && html`<div class="arch-back"><button class="linkbtn" id="arch-back" onClick=${() => setSec(ARCH_PARENT[cur] || null)}><${Icon} name="back" size=${16} /> ${ARCH_PARENT[cur] ? 'Sağlık' : 'Arşiv'}</button>
     <h2 class="arch-title">${meta[1]} ${meta[2]}</h2></div>`;
   const body = html`${back}${content}`;
@@ -693,17 +701,17 @@ function SleepSchedule() {
     </div>`;
 }
 /** v0.63.3: bir bölümün bütün kayıtları (en son üstte, 30'ar) ayrı sayfada. types '*' ise hepsi. */
-const recsOf = (types) => Store.list('activities').filter((a) => (types === '*' || types.includes(a.typeId)) && !Q.planned(a) && (a.approx || a.start <= Date.now()))
+const recsOf = (types, what) => Store.list('activities').filter((a) => (types === '*' || types.includes(a.typeId)) && (!what || groomIs(a, what)) && !Q.planned(a) && (a.approx || a.start <= Date.now()))
   .sort((a, b) => (a.approx ? 1 : 0) - (b.approx ? 1 : 0) || b.start - a.start);
-function AllRecordsBtn({ types, name, emoji }) {
+function AllRecordsBtn({ types, what, name, emoji }) {
   useStore();
-  const n = recsOf(types).length;
-  return html`<button class="btn primary" id="all-recs" style=${{ width: '100%', margin: '16px 0 8px' }} onClick=${() => Nav.push(AllRecordsSheet, { types, name, emoji })}>Tüm ${name ? name.toLocaleLowerCase(TR) + ' ' : ''}verilerimi göster${n ? ' (' + n + ')' : ''}</button>`;
+  const n = recsOf(types, what).length;
+  return html`<button class="btn primary" id="all-recs" style=${{ width: '100%', margin: '16px 0 8px' }} onClick=${() => Nav.push(AllRecordsSheet, { types, what, name, emoji })}>Tüm ${name ? name.toLocaleLowerCase(TR) + ' ' : ''}verilerimi göster${n ? ' (' + n + ')' : ''}</button>`;
 }
-function AllRecordsSheet({ types, name, emoji }) {
+function AllRecordsSheet({ types, what, name, emoji }) {
   useStore();
   const [n, setN] = useState(30);
-  const all = recsOf(types);
+  const all = recsOf(types, what);
   return html`<${Sheet} title=${(emoji ? emoji + ' ' : '') + 'Tüm ' + (name ? name.toLocaleLowerCase(TR) + ' ' : '') + 'kayıtları'} left=${html`<${Back} />`}>
     ${all.length ? html`<div class="section-h"><span>En son en üstte</span><span class="right muted">${all.length} kayıt</span></div>
       <div class="group" id="all-log">${all.slice(0, n).map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>
@@ -932,6 +940,8 @@ const fmtGap = (g) => (g === null ? '–' : g <= 1.05 ? 'her gün' : F.num(Math.
 
 const RHYTHM = {
   shower: { avg: 'Ortalama duş süresi', since: 'Son duştan beri', chart: 'duş alınan günler', total: 'Duşta geçen', month: (n, t) => `Bu ay ${n} gün duş alındı, toplam ${t}. Sütun olan günler duş alınan günler; yüksekliği o günkü süre.`, none: 'Bu ay duş kaydı yok.', cls: 'shower' },
+  hair: { avg: 'Ortalama saç tıraşı süresi', since: 'Son saç tıraşından beri', chart: 'saç tıraşı olunan günler', total: 'Saç tıraşında geçen', month: (n, t) => `Bu ay ${n} gün saç tıraşı olundu, toplam ${t}. Sütun olan günler tıraş günleri; yüksekliği o günkü süre.`, none: 'Bu ay saç tıraşı kaydı yok.', cls: 'haircut' },
+  beard: { avg: 'Ortalama sakal tıraşı süresi', since: 'Son sakal tıraşından beri', chart: 'sakal tıraşı olunan günler', total: 'Sakal tıraşında geçen', month: (n, t) => `Bu ay ${n} gün sakal tıraşı olundu, toplam ${t}. Sütun olan günler tıraş günleri; yüksekliği o günkü süre.`, none: 'Bu ay sakal tıraşı kaydı yok.', cls: 'haircut' },
   haircut: { avg: 'Ortalama tıraş süresi', since: 'Son tıraştan beri', chart: 'tıraş olunan günler', total: 'Tıraşta geçen', month: (n, t) => `Bu ay ${n} gün tıraş olundu, toplam ${t}. Sütun olan günler tıraş günleri; yüksekliği o günkü süre.`, none: 'Bu ay tıraş kaydı yok.', cls: 'haircut' },
   book: { avg: 'Ortalama okuma süresi', since: 'Son okumadan beri', chart: 'okuma yapılan günler', total: 'Okumaya ayrılan', month: (n, t) => `Bu ay ${n} gün kitap okundu, toplam ${t}. Sütun olan günler okuma günleri; yüksekliği o günkü süre.`, none: 'Bu ay okuma kaydı yok.', cls: 'book', yMin: 2, step: 1, scale: 60 },
   series_watch: { avg: 'Ortalama izleme süresi', since: 'Son izlemeden beri', chart: 'dizi izlenen günler', total: 'Dizi izlemeye ayrılan', month: (n, t) => `Bu ay ${n} gün dizi izlendi, toplam ${t}. Sütun olan günler izleme günleri; yüksekliği o günkü süre.`, none: 'Bu ay dizi izleme kaydı yok.', cls: 'series', yMin: 2, step: 1, scale: 60 },
@@ -1011,12 +1021,12 @@ function ShowerTicks({ ms, all }) {
     <div class="small muted" style=${{ marginTop: '8px' }}>✓ her duş (günde 2 kez ise ✓✓)</div>
   </div>`;
 }
-function RhythmStats({ typeId }) {
+function RhythmStats({ typeId, what }) {
   useStore();
-  const L = RHYTHM[typeId];
+  const L = RHYTHM[what ? (what === 'Sakal' ? 'beard' : 'hair') : typeId];
   const [off, setOff] = useState(0);
   const now = new Date();
-  const all = Store.list('activities').filter((a) => a.typeId === typeId && !a.approx && a.start <= Date.now());
+  const all = Store.list('activities').filter((a) => a.typeId === typeId && !a.approx && a.start <= Date.now() && (!what || groomIs(a, what)));
   const sess = all.filter((a) => a.end && a.end > a.start).map((a) => ({ a, m: (a.end - a.start) / 60000 }));
   const avgIn = (s, e) => { const v = sess.filter((x) => x.a.start >= s && x.a.start < e); return v.length ? v.reduce((t, x) => t + x.m, 0) / v.length : null; };
   const sumIn = (s, e) => sess.filter((x) => x.a.start >= s && x.a.start < e).reduce((t, x) => t + x.m, 0);
@@ -1087,7 +1097,7 @@ function RhythmStats({ typeId }) {
     ${typeId === 'series_watch' && html`<${SeriesExtra} all=${all} y0=${y0} y1=${y1} ms=${ms} me=${me} yr=${yr} />`}
     ${typeId === 'basketball' && html`<${FootballExtra} basket=${true} all=${all} y0=${y0} y1=${y1} ms=${ms} me=${me} yr=${yr} />`}
     ${typeId === 'football' && html`<${FootballExtra} all=${all} y0=${y0} y1=${y1} ms=${ms} me=${me} yr=${yr} />`}
-    ${typeId === 'haircut' && html`<${GroomExtra} all=${all} y0=${y0} y1=${y1} ms=${ms} me=${me} yr=${yr} />`}
+    ${typeId === 'haircut' && html`<${GroomExtra} what=${what} all=${all} y0=${y0} y1=${y1} ms=${ms} me=${me} yr=${yr} />`}
     ${typeId === 'intimacy' && html`<div class="section-h">Kaç kez, korunma</div>
     <div class="tiles">
       <${Tile} k="Bu ay" v=${all.filter((a) => a.start >= ms.getTime() && a.start < me.getTime()).length + ' kez'} />
@@ -1142,7 +1152,7 @@ function TravelStats() {
 }
 
 /** Tıraşa özel: saç ve sakal ayrı ayrı kaç günde bir, evde/berberde, berber harcaması. */
-function GroomExtra({ all, y0, y1, ms, me, yr }) {
+function GroomExtra({ what, all, y0, y1, ms, me, yr }) {
   const now = new Date();
   const has = (a, w) => { const v = a.values && a.values.what; return v === w || v === 'Saç + sakal'; };
   const one = (w) => {
@@ -1154,7 +1164,8 @@ function GroomExtra({ all, y0, y1, ms, me, yr }) {
   const hair = one('Saç'), beard = one('Sakal');
   const yAll = all.filter((a) => a.start >= y0 && a.start < y1);
   const home = yAll.filter((a) => a.values && a.values.where === 'Evde').length, shop = yAll.filter((a) => a.values && a.values.where === 'Berberde').length;
-  const paid = (l) => l.filter((a) => a.cost && !a.cost.income && a.cost.amount > 0);
+  // v0.67: 'Saç + sakal' ücreti yalnız Saç tıraşı bölümünde sayılır (iki kez sayılmasın).
+  const paid = (l) => l.filter((a) => a.cost && !a.cost.income && a.cost.amount > 0 && !(what === 'Sakal' && a.values && a.values.what === 'Saç + sakal'));
   const ySpend = paid(yAll).reduce((t, a) => t + a.cost.amount, 0);
   const mSpend = paid(all.filter((a) => a.start >= ms.getTime() && a.start < me.getTime())).reduce((t, a) => t + a.cost.amount, 0);
   const shopPaid = paid(yAll.filter((a) => a.values && a.values.where === 'Berberde'));
@@ -1164,13 +1175,13 @@ function GroomExtra({ all, y0, y1, ms, me, yr }) {
   const places = Object.values(byPlace).sort((a, b) => b.value - a.value).slice(0, 5);
   const sinceTxt = (d) => (d === null ? '–' : d === 0 ? 'bugün' : d + ' gün önce');
   return html`
-    <div class="section-h">Saç ve sakal</div>
+    ${!what && html`<div class="section-h">Saç ve sakal</div>
     <div class="tiles two">
       <${Tile} k="✂️ Saç kaç günde bir" v=${fmtGap(hair.gap)} />
       <${Tile} k="🧔 Sakal kaç günde bir" v=${fmtGap(beard.gap)} />
       <${Tile} k="Son saç kesimi" v=${sinceTxt(hair.since)} />
       <${Tile} k="Son sakal tıraşı" v=${sinceTxt(beard.since)} />
-    </div>
+    </div>`}
     <div class="section-h"><span>Evde mi, berberde mi?</span><span class="right muted">${yr}</span></div>
     <div class="tiles">
       <${Tile} k="🏠 Evde" v=${home + ' kez'} />

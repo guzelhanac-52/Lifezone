@@ -43,7 +43,20 @@ const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri d
   console.log('saved:', JSON.stringify({ v: last.values, p: last.placeId, c: last.cost && last.cost.amount, cat: last.cost && last.cost.category }));
   await page.click('.tab:has-text("Gelir-gider")'); await page.waitForTimeout(250); await page.screenshot({ path: S + 'hc2-money.png' });
   console.log('money shows 450:', (await page.textContent('body')).includes('450'));
-  await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Tıraş"); await page.waitForTimeout(300);
+  await page.click('.tab:has-text("Arşiv")'); await page.waitForTimeout(300);
+  // v0.67 (Ahmet): Sakal tıraşı ve Saç tıraşı arşivde ayrı bölüm; 'Saç + sakal' ikisinde de.
+  const cnt = (k) => page.$eval(`.archlist .row[data-sec="${k}"] .sub`, (e) => e.textContent);
+  const nB = parseInt(await cnt('beard')), nH = parseInt(await cnt('hair'));
+  const all2 = (await page.evaluate(() => JSON.parse(localStorage.getItem('lifezone.local.v1')))).activities.filter((a) => a.typeId === 'haircut' && a.start <= Date.now());
+  const exB = all2.filter((a) => /Sakal|sakal/.test(a.values.what)).length, exH = all2.filter((a) => /Saç/.test(a.values.what)).length;
+  console.log((nB === exB && nH === exH ? 'OK   ' : 'FAIL ') + `ayrı sayım sakal ${nB}/${exB} saç ${nH}/${exH}`);
+  await archOpen(page, "Sakal tıraşı"); await page.waitForTimeout(300);
+  const tb = await page.innerText('body');
+  console.log((/ortalama sakal tıraşı süresi/i.test(tb.toLocaleLowerCase('tr')) && !/saç kaç günde bir/i.test(tb.toLocaleLowerCase('tr')) ? 'OK   ' : 'FAIL ') + 'Sakal tıraşı bölümü');
+  console.log((/Tüm sakal tıraşı verilerimi göster \(\d+\)/.test(tb) ? 'OK   ' : 'FAIL ') + 'Tüm sakal tıraşı verilerimi göster');
+  await page.screenshot({ path: S + 'hc3b-beard.png' });
+  await archOpen(page, "Saç tıraşı"); await page.waitForTimeout(300);
+  console.log(((await page.textContent('body')).includes('Ortalama saç tıraşı süresi') ? 'OK   ' : 'FAIL ') + 'Saç tıraşı bölümü');
   await page.screenshot({ path: S + 'hc3-stats.png' });
   await page.evaluate(() => ([...document.querySelectorAll('.sheet-b')].pop() || document.scrollingElement).scrollTo(0, 750)); await page.waitForTimeout(150);
   await page.screenshot({ path: S + 'hc4-stats2.png' });

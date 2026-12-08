@@ -20,8 +20,9 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); 
   const rows = await page.$$eval('.archlist .row', (x) => x.map((e) => e.dataset.sec));
   console.log('bölümler:', rows.join(' | '));
   ok(rows.slice(0, 3).join() === 'acts,wardrobe,products' && !rows.includes('money') && !rows.includes('items'), 'üstte sabit genel bölümler');
-  ok(rows.slice(3, 9).join() === 'sleep,brush,shower,haircut,intimacy,food', '+ ekranı sırası (Uyku, Diş, Duş, Tıraş, Cinsel, Yemek)');
-  ok(rows.length === 25 && rows[rows.length - 1] === 'visit', 'veri yokken 25 satır (Para Gelir-giderde, Arşiv yok, Dergi ve Oyunlar var), Ziyaret en sonda');
+  ok(rows.slice(3, 10).join() === 'sleep,brush,shower,beard,hair,intimacy,food', '+ ekranı sırası (Uyku, Diş, Duş, Sakal tıraşı, Saç tıraşı, Cinsel, Yemek)');
+  ok(!rows.includes('haircut'), 'v0.67: tek Tıraş bölümü yok, Sakal ve Saç ayrı');
+  ok(rows.length === 26 && rows[rows.length - 1] === 'visit', 'veri yokken 26 satır (Para Gelir-giderde, Arşiv yok, Dergi ve Oyunlar var), Ziyaret en sonda');
   await page.screenshot({ path: S + 'arch1-empty.png' });
   for (const k of rows) {
     const before = errs.length;
