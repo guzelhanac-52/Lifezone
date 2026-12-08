@@ -373,6 +373,9 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
 .form-strip .res { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; font-size: 13px; background: var(--surface-2); }
 .form-strip .res.income { background: var(--income); color: #fff; }
 .form-strip .res.expense { background: var(--expense); color: #fff; }
+.form-strip .res.win { background: #16a34a; color: #fff; }
+.form-strip .res.draw { background: #f59e0b; color: #fff; }
+.form-strip .res.loss { background: #dc2626; color: #fff; }
 .tlmove.veh { width: 100%; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; min-height: 34px; }
 .tlmove.veh .tlline { border-left: 4px solid var(--c); height: 34px; }
 .tlmove.veh .tlline.dash { border-left-style: dashed; }

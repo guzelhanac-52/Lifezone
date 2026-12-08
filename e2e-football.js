@@ -50,6 +50,11 @@ const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri d
   const np = await page.evaluate(() => JSON.parse(localStorage.getItem('lifezone.local.v1')).items.find((i) => i.title === 'Sözcü'));
   console.log('np saved:', JSON.stringify({ s: np.status, v: np.values.pubDate > 0, b: np.buy && np.buy.amount, sel: np.buy && np.buy.seller }));
   await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Futbol"); await page.waitForTimeout(300);
+  { const r = await page.evaluate(() => ({ m: !!document.querySelector('#fb-monthly svg'), tr: !!document.querySelector('#rh-units'), f: [...document.querySelectorAll('#fb-form .res')].map((b) => b.className.split(' ')[1] + ':' + b.textContent).join(',') }));
+    console.log((r.m && !r.tr ? 'OK' : 'FAIL') + ' v0.70 aylık maç sayısı grafiği (haftalık/yıllık yok)');
+    console.log((r.f.split(',').length === 10 && /win:G/.test(r.f) && /draw:B/.test(r.f) && /loss:M/.test(r.f) ? 'OK' : 'FAIL') + ' v0.70 son 10 maç G/B/M renkli: ' + r.f);
+    await page.locator('#fb-monthly').scrollIntoViewIfNeeded(); await page.screenshot({ path: S + 'fb-v070-monthly.png' });
+    await page.locator('#fb-form').scrollIntoViewIfNeeded(); await page.screenshot({ path: S + 'fb-v070-form.png' }); }
   await page.locator('.section-h:has-text("Kramponlarım")').scrollIntoViewIfNeeded(); await page.evaluate(() => ([...document.querySelectorAll('.sheet-b')].pop() || document.scrollingElement).scrollBy(0, 250)); await page.waitForTimeout(150);
   await page.screenshot({ path: S + 'fb2-stats.png' });
   await page.evaluate(() => ([...document.querySelectorAll('.sheet-b')].pop() || document.scrollingElement).scrollTo(0, 1400)); await page.waitForTimeout(150);

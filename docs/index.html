@@ -1066,6 +1066,9 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
 .form-strip .res { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; font-size: 13px; background: var(--surface-2); }
 .form-strip .res.income { background: var(--income); color: #fff; }
 .form-strip .res.expense { background: var(--expense); color: #fff; }
+.form-strip .res.win { background: #16a34a; color: #fff; }
+.form-strip .res.draw { background: #f59e0b; color: #fff; }
+.form-strip .res.loss { background: #dc2626; color: #fff; }
 .tlmove.veh { width: 100%; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; min-height: 34px; }
 .tlmove.veh .tlline { border-left: 4px solid var(--c); height: 34px; }
 .tlmove.veh .tlline.dash { border-left-style: dashed; }
@@ -1356,12 +1359,12 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
 </head>
 <body>
 <div id="app" lang="tr"><div class="boot">Lifezone</div></div>
-<script>window.LZ_CONFIG = {"dataRepo":"guzelhanac-52/lifezone-data","version":"202612080521"};</script>
-<script src="vendor/preact-htm.umd.js?v=202612080521"></script>
-<script src="vendor/leaflet.js?v=202612080521"></script>
-<script src="vendor/leaflet.markercluster.js?v=202612080521"></script>
-<script src="geo.js?v=202612080521"></script>
-<script src="app.js?v=202612080521"></script>
+<script>window.LZ_CONFIG = {"dataRepo":"guzelhanac-52/lifezone-data","version":"202612080545"};</script>
+<script src="vendor/preact-htm.umd.js?v=202612080545"></script>
+<script src="vendor/leaflet.js?v=202612080545"></script>
+<script src="vendor/leaflet.markercluster.js?v=202612080545"></script>
+<script src="geo.js?v=202612080545"></script>
+<script src="app.js?v=202612080545"></script>
 <script>
 // Sayfa sabit: iOS'ta iki parmakla yakınlaştırma kapalı (harita kendi yakınlaştırmasını kullanır).
 ['gesturestart', 'gesturechange'].forEach(function (e) { document.addEventListener(e, function (ev) { if (!(ev.target.closest && ev.target.closest('.leaflet-container'))) ev.preventDefault(); }, { passive: false }); });

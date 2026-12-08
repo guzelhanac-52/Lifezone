@@ -499,7 +499,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.69';
+const APP_VERSION = 'v0.70';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -5099,7 +5099,7 @@ function RhythmStats({ typeId, what }) {
       <${Tile} k=${'Riskli günde · ' + yr} v=${all.filter((a) => a.start >= y0 && a.start < y1 && isRisky(a)).length + ' kez'} />
       <${Tile} k=${'Riskli günde korunmasız · ' + yr} v=${all.filter((a) => a.start >= y0 && a.start < y1 && isRisky(a) && a.values && a.values.protection === 'Yok').length + ' kez'} />
     </div>`}`}
-    ${what === 'Saç' ? html`<${HairCharts} all=${all} />` : what === 'Sakal' ? html`<div class="section-h">Hangi gün sakal tıraşı oldum?</div><${ShowerTicks} ms=${ms} all=${all} id="beard-ticks" q="sakal tıraşı olunan günler" unit="sakal tıraşı" />` : html`<${PeriodTrend} perDay=${perDay} head=${L.avg.replace('Ortalama ', '').replace(/^./, (c) => c.toLocaleUpperCase(TR))} what=${L.chart} id=${typeId === 'shower' ? 'sh-units' : 'rh-units'} yMin=${L.yMin || 20} step=${L.step || 5} scale=${L.scale || 1} cls=${L.cls} />
+    ${what === 'Saç' ? html`<${HairCharts} all=${all} />` : typeId === 'football' ? html`<${FootballMonthly} all=${all} />` : what === 'Sakal' ? html`<div class="section-h">Hangi gün sakal tıraşı oldum?</div><${ShowerTicks} ms=${ms} all=${all} id="beard-ticks" q="sakal tıraşı olunan günler" unit="sakal tıraşı" />` : html`<${PeriodTrend} perDay=${perDay} head=${L.avg.replace('Ortalama ', '').replace(/^./, (c) => c.toLocaleUpperCase(TR))} what=${L.chart} id=${typeId === 'shower' ? 'sh-units' : 'rh-units'} yMin=${L.yMin || 20} step=${L.step || 5} scale=${L.scale || 1} cls=${L.cls} />
     <p class="note">${monthDays ? L.month(monthDays, F.dur(mSum)) : L.none}</p>`}
     ${typeId === 'shower' && html`<${ShowerTicks} ms=${ms} all=${all} />`}
     ${typeId === 'intimacy' && html`<div class="section-h">Hangi gün? Korunmalı mı?</div><${IntimacyTicks} ms=${ms} all=${all} />`}
@@ -5363,6 +5363,21 @@ function GroomExtra({ what, all, y0, y1, ms, me, yr }) {
   `;
 }
 
+/** v0.70 (Ahmet): futbolda tek grafik: aylık maç sayısı (yıl yıl gezilir). */
+function FootballMonthly({ all }) {
+  const [off, setOff] = useState(0);
+  const p = period('year', off);
+  const first = all.reduce((m, a) => Math.min(m, a.start), Infinity);
+  const data = fill(buckets('year', p), all, (a) => a.start, () => 1);
+  return html`<div class="section-h">Aylık maç sayısı</div>
+    <div class="cal-h" style=${{ margin: '8px 0 0' }}>
+      <button class="iconbtn" aria-label="Önceki yıl" disabled=${!(first < p.s)} onClick=${() => setOff(off - 1)}><${Icon} name="back" size=${16} /></button>
+      <h2 style=${{ fontSize: '16px' }}>${p.label}</h2>
+      <button class="iconbtn" aria-label="Sonraki yıl" disabled=${off >= 0} onClick=${() => setOff(off + 1)}><${Icon} name="right" size=${16} /></button>
+    </div>
+    <div id="fb-monthly"><${BarChart} data=${data} fmt=${(v) => v + ' maç'} label=${p.label + ' · aylık maç sayısı'} /></div>`;
+}
+
 /** Futbola özel: galibiyet/beraberlik/mağlubiyet, son maçlar, goller, saha ücreti. */
 function FootballExtra({ all, y0, y1, ms, me, yr, basket }) {
   const G = 'Gol'; // basketbolda skor/sayı yok (v0.39.1), krampon yok
@@ -5374,7 +5389,7 @@ function FootballExtra({ all, y0, y1, ms, me, yr, basket }) {
   const played = ty.w + ty.d + ty.l;
   const wl = (t) => (basket ? `${t.w}G ${t.l}M` : `${t.w}G ${t.d}B ${t.l}M`);
   const sorted = all.filter((a) => res(a)).sort((a, b) => b.start - a.start);
-  const form = sorted.slice(0, 5);
+  const form = sorted.slice(0, 10); // v0.70 (Ahmet): son 10 maç
   let unbeaten = 0; for (const a of sorted) { if (res(a) === 'Mağlubiyet') break; unbeaten++; }
   const goalsOf = (l) => l.reduce((t, a) => t + (a.values && typeof a.values.goals === 'number' ? a.values.goals : 0), 0);
   const withGoals = inY.filter((a) => a.values && typeof a.values.goals === 'number');
@@ -5388,7 +5403,7 @@ function FootballExtra({ all, y0, y1, ms, me, yr, basket }) {
     const used = all.filter((a) => a.values && a.values.boots === it.id);
     return { it, n: used.length, goals: goalsOf(used), wins: used.filter((a) => res(a) === 'Galibiyet').length };
   }).sort((a, b) => (a.it.status === 'active' ? -1 : 0) - (b.it.status === 'active' ? -1 : 0) || b.n - a.n);
-  const badge = { Galibiyet: ['G', 'income'], Beraberlik: ['B', 'muted'], Mağlubiyet: ['M', 'expense'] };
+  const badge = { Galibiyet: ['G', 'win'], Beraberlik: ['B', 'draw'], Mağlubiyet: ['M', 'loss'] };
   const resRows = [{ name: '✅ Galibiyet', value: ty.w }, ...(basket ? [] : [{ name: '🤝 Beraberlik', value: ty.d }]), { name: '❌ Mağlubiyet', value: ty.l }];
   return html`
     ${!basket && html`<div class="section-h">Sonuçlar</div>`}
@@ -5398,8 +5413,8 @@ function FootballExtra({ all, y0, y1, ms, me, yr, basket }) {
       <${Tile} k=${String(yr)} v=${played ? wl(ty) : '–'} />
       <${Tile} k=${'Galibiyet oranı · ' + yr} v=${played ? '%' + Math.round((ty.w / played) * 100) : '–'} cls=${played ? 'income' : ''} />
     </div>
-    ${form.length > 0 && html`<div class="group" style=${{ marginTop: '8px' }}><div class="field"><span class="lbl">Son ${form.length} maç</span>
-      <div class="ctl form-strip">${form.map((a) => html`<b class=${'res ' + badge[res(a)][1]} title=${F.shortDate(a.start)}>${badge[res(a)][0]}</b>`)}</div></div>
+    ${form.length > 0 && html`<div class="group" style=${{ marginTop: '8px' }}><div class="field" style=${{ flexDirection: 'column', alignItems: 'stretch', gap: '8px' }}><span class="lbl">Son ${form.length} maç <small class="muted">(soldaki en yeni)</small></span>
+      <div class="form-strip" id="fb-form" style=${{ justifyContent: 'flex-start', flexWrap: 'wrap' }}>${form.map((a) => html`<b class=${'res ' + badge[res(a)][1]} title=${F.shortDate(a.start)}>${badge[res(a)][0]}</b>`)}</div></div>
       <div class="field"><span class="lbl">Yenilmezlik serisi</span><div class="ctl num">${unbeaten} maç</div></div></div>`}
     ${played > 0 && html`<${HBars} rows=${resRows} fmt=${(v) => v + ' maç'} />`}</div>`}
     <div class="section-h">${basket ? 'Mesafe' : 'Goller'} ve ücret</div>
