@@ -499,7 +499,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.67.3';
+const APP_VERSION = 'v0.67.4';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -5111,28 +5111,45 @@ function TravelStats() {
 }
 
 /** v0.67.3 (Ahmet: 'saç tıraşında süre önemli değil'): süre grafiği yerine tıraş arası gün ve berber ücreti grafikleri (son 12 tıraş). */
+/** v0.67.3 (Ahmet: 'saç tıraşında süre önemli değil'): süre grafiği yerine tıraş arası gün grafiği.
+ * v0.67.4 (Ahmet): ücret grafiği ve uyma oranı KALKTI; son tıraştan bu yana soldan sağa dolan çizgi, 21. günde kesik çizgi;
+ * 21'e kadar yeşil, 21–28 sarı, 28 sonrası kırmızı. (Saç uzayan figür fikri: sonraya bırakıldı.) */
+const HAIR_RULE = 21, HAIR_LATE = 28;
+const hairColor = (d) => (d <= HAIR_RULE ? '#16a34a' : d <= HAIR_LATE ? '#eab308' : '#dc2626');
+function HairProgress({ last }) {
+  if (!last) return html`<p class="note" id="hair-progress">Henüz saç tıraşı kaydı yok.</p>`;
+  const d = window.__hairDemo ?? Math.max(0, Math.round((startOfDay(new Date()) - startOfDay(last.start)) / 864e5));
+  const max = Math.max(35, d + 3), pc = (x) => Math.min(100, (x / max) * 100) + '%';
+  const due = addDays(startOfDay(last.start), HAIR_RULE), left = HAIR_RULE - d;
+  return html`<div class="chart" id="hair-progress" style=${{ padding: "14px 16px" }}>
+    <div style=${{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+      <b style=${{ fontSize: '20px', color: hairColor(d) }}>${d === 0 ? 'Bugün' : d + '. gün'}</b>
+      <span class="small muted">${left > 0 ? `21. gün: ${due.getDate()} ${MONTHS_SHORT[due.getMonth()]} · ${left} gün kaldı` : left === 0 ? 'Bugün 21. gün' : `21. günü ${-left} gün geçti`}</span>
+    </div>
+    <div style=${{ position: 'relative', height: '14px', borderRadius: '7px', background: 'var(--line, #e5e7eb)', margin: '12px 0 6px', overflow: 'visible' }}>
+      <div class="hair-fill" style=${{ width: pc(d), height: '100%', borderRadius: '7px', background: hairColor(d), transition: 'width .4s' }}></div>
+      <div style=${{ position: 'absolute', left: pc(HAIR_RULE), top: '-5px', bottom: '-5px', borderLeft: '2px dashed #334155' }}></div>
+    </div>
+    <div style=${{ position: 'relative', height: '16px' }} class="small muted">
+      <span style=${{ position: 'absolute', left: 0 }}>0</span>
+      <span style=${{ position: 'absolute', left: pc(HAIR_RULE), transform: 'translateX(-50%)', fontWeight: 600 }}>21</span>
+      <span style=${{ position: 'absolute', left: pc(HAIR_LATE), transform: 'translateX(-50%)' }}>28</span>
+      <span style=${{ position: 'absolute', right: 0 }}>${max}</span>
+    </div>
+    <div class="small muted" style=${{ marginTop: '6px' }}>Son saç tıraşı: ${F.shortDate(last.start)} · 🟢 21 güne kadar · 🟡 21–28 · 🔴 28 sonrası</div>
+  </div>`;
+}
 function HairCharts({ all }) {
   const l = [...all].sort((a, b) => a.start - b.start);
   const lab = (t) => { const d = new Date(t); return d.getDate() + '.' + (d.getMonth() + 1); };
   const gaps = l.slice(1).map((a, i) => ({ d: new Date(a.start), v: Math.max(1, Math.round((startOfDay(a.start) - startOfDay(l[i].start)) / 864e5)), lab: lab(a.start) })).slice(-12);
-  const paid = l.filter((a) => a.cost && !a.cost.income && a.cost.amount > 0).map((a) => ({ d: new Date(a.start), v: a.cost.amount, lab: lab(a.start) })).slice(-12);
   const nice = (m) => { const r = m / 4, p = Math.pow(10, Math.floor(Math.log10(r || 1))); return [1, 2, 5, 10].map((k) => k * p).find((k) => k >= r) || p * 10; };
-  const gMax = Math.max(0, ...gaps.map((x) => x.v)), pMax = Math.max(0, ...paid.map((x) => x.v));
-  // v0.67.3 (Ahmet): saç tıraşı kural olarak 21 günde bir; grafikte 21 gün çizgisi, sıradaki tıraş günü.
-  const RULE = 21, last = l[l.length - 1];
-  const due = last && addDays(startOfDay(last.start), RULE), left = due && Math.round((due - startOfDay(new Date())) / 864e5);
-  const onTime = gaps.filter((x) => x.v <= RULE).length;
-  return html`<div class="section-h">21 günde bir kuralı</div>
-    <div class="tiles two" id="hair-rule">
-      <${Tile} k="Sıradaki saç tıraşı" v=${due ? html`${due.getDate()} ${MONTHS_SHORT[due.getMonth()]} <small class="muted">${left > 0 ? left + ' gün kaldı' : left === 0 ? 'bugün' : -left + ' gün geçti'}</small>` : '–'} cls=${left < 0 ? 'expense' : ''} />
-      <${Tile} k="Zamanında (≤21 gün)" v=${gaps.length ? html`${onTime}/${gaps.length} <small class="muted">son tıraşlar</small>` : '–'} />
-    </div>
+  const gMax = Math.max(0, ...gaps.map((x) => x.v));
+  return html`<div class="section-h">Son saç tıraşından bu yana</div>
+    <${HairProgress} last=${l[l.length - 1]} />
     <div class="section-h">Kaç gün arayla saç kestirdim?</div>
-    <div id="hair-gaps">${gaps.length ? html`<${DayChart} days=${gaps} title="Son tıraşlar · önceki tıraştan bu yana" yMin=${30} step=${nice(Math.max(30, gMax))} target=${RULE} targetLabel="21 gün" fmt=${(v) => Math.round(v) + ' gün'} cls="haircut" />`
-      : html`<p class="note">Grafik için en az 2 saç tıraşı kaydı gerekir.</p>`}</div>
-    <div class="section-h">Berber ücreti</div>
-    <div id="hair-price">${paid.length ? html`<${DayChart} days=${paid} title="Son ödemeler · tıraş başına" yMin=${100} step=${nice(Math.max(100, pMax))} fmt=${F.money} cls="haircut" />`
-      : html`<p class="note">Ücret girilmiş saç tıraşı yok.</p>`}</div>`;
+    <div id="hair-gaps">${gaps.length ? html`<${DayChart} days=${gaps} title="Son tıraşlar · önceki tıraştan bu yana" yMin=${30} step=${nice(Math.max(30, gMax))} target=${HAIR_RULE} targetLabel="21 gün" fmt=${(v) => Math.round(v) + ' gün'} cls="haircut" />`
+      : html`<p class="note">Grafik için en az 2 saç tıraşı kaydı gerekir.</p>`}</div>`;
 }
 /** Tıraşa özel: saç ve sakal ayrı ayrı kaç günde bir, evde/berberde, berber harcaması. */
 function GroomExtra({ what, all, y0, y1, ms, me, yr }) {

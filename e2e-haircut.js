@@ -61,9 +61,10 @@ const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri d
   // v0.67.3 (Ahmet: 'saç tıraşında süre önemli değil'): süre kutuları/grafiği yok; tıraş arası gün + berber ücreti grafikleri.
   const th = (await page.innerText('body')).toLocaleLowerCase('tr');
   console.log((th.includes('kaç gün arayla saç kestirdim') && !th.includes('ortalama saç tıraşı süresi') && !(await page.isVisible('#rh-units')) ? 'OK   ' : 'FAIL ') + 'Saç tıraşı bölümü: süre yok');
-  console.log((await page.isVisible('#hair-gaps svg') && await page.isVisible('#hair-price svg') ? 'OK   ' : 'FAIL ') + 'Saç: tıraş arası gün + berber ücreti grafikleri');
-  console.log((await page.isVisible('#hair-rule') && (await page.locator('#hair-gaps line.target').count()) === 1 ? 'OK   ' : 'FAIL ') + 'Saç: 21 gün kuralı (sıradaki tıraş, çizgi)');
-  await page.$eval('#hair-rule', (e) => e.scrollIntoView()); await page.screenshot({ path: S + 'hc3c-hair.png' });
+  console.log((await page.isVisible('#hair-gaps svg') && !(await page.isVisible('#hair-price')) ? 'OK   ' : 'FAIL ') + 'Saç: tıraş arası gün grafiği var, ücret grafiği yok (v0.67.4)');
+  console.log((await page.isVisible('#hair-progress') && (await page.locator('#hair-progress .hair-fill').count()) === 1 && !(await page.isVisible('#hair-rule')) && (await page.locator('#hair-gaps line.target').count()) === 1 ? 'OK   ' : 'FAIL ') + 'Saç: dolan çizgi (21 kesik), uyma oranı yok');
+  await page.$eval('#hair-progress', (e) => e.scrollIntoView({ block: 'center' })); await page.screenshot({ path: S + 'hc3c-hair.png' });
+  for (const dd of [14, 24, 31]) { await page.evaluate((x) => { window.__hairDemo = x; }, dd); await archOpen(page, 'Sakal tıraşı'); await archOpen(page, 'Saç tıraşı'); await page.waitForTimeout(150); await page.$eval('#hair-progress', (e) => e.scrollIntoView({ block: 'center' })); await page.locator('#hair-progress').screenshot({ path: S + 'hc-prog' + dd + '.png' }); }
   await page.screenshot({ path: S + 'hc3-stats.png' });
   await page.evaluate(() => ([...document.querySelectorAll('.sheet-b')].pop() || document.scrollingElement).scrollTo(0, 750)); await page.waitForTimeout(150);
   await page.screenshot({ path: S + 'hc4-stats2.png' });
