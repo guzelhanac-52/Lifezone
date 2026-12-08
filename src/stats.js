@@ -1021,6 +1021,25 @@ function ShowerTicks({ ms, all, id = 'sh-ticks', q = 'hangi gün duş aldım', u
     <div class="small muted" style=${{ marginTop: '8px' }}>✓ her ${unit} (günde 2 kez ise ✓✓)</div>
   </div>`;
 }
+/** v0.68 (Ahmet): cinsel aktivite tikli aylık takvimi. Tik yerine korunma: 🛡️ korunmalı, ⚠️ korunmasız (girilmemişse ✓).
+ * Eşinin adet günleri kırmızı (tahmini açık kırmızı): o günlerde olmayacağını gösterir. */
+function IntimacyTicks({ ms, all }) {
+  const today = dayKey(new Date()), by = {};
+  for (const a of all) { const k = dayKey(a.start); (by[k] = by[k] || []).push(a); }
+  const hasC = Cycle.has(), m = hasC ? Cycle.model() : null, pred = hasC ? Cycle.predDays(m) : new Set();
+  const lead = (ms.getDay() + 6) % 7, n = Math.round((addMonths(ms, 1) - ms) / 864e5), cells = [];
+  const mark = (a) => { const p = a.values && a.values.protection; return p === 'Var' ? '🛡️' : p === 'Yok' ? '⚠️' : '✓'; };
+  for (let i = 0; i < lead; i++) cells.push(html`<div></div>`);
+  for (let i = 0; i < n; i++) { const k = dayKey(addDays(ms, i)), l = (by[k] || []).sort((x, y) => x.start - y.start);
+    const inf = hasC ? Cycle.info(dn(k), m) : {}, per = inf.period === 'real' ? ' per' : (inf.period === 'pred' || pred.has(dn(k))) ? ' perp' : '';
+    const prot = l.filter((a) => a.values && a.values.protection === 'Var').length, unp = l.filter((a) => a.values && a.values.protection === 'Yok').length;
+    cells.push(html`<div class=${'tk' + (l.length ? ' ok' : '') + per + (k === today ? ' today' : '')} data-k=${k} title=${l.length + ' kez' + (prot ? ` · ${prot} korunmalı` : '') + (unp ? ` · ${unp} korunmasız` : '')}><span class="d">${i + 1}</span><span class="m">${l.slice(0, 3).map(mark).join('')}</span></div>`); }
+  return html`<div class="cal ticks" id="int-ticks" style=${{ marginTop: '12px' }}>
+    <div class="chart-h"><span>${F.monthTitle(ms)} · cinsel aktivite olan günler</span></div>
+    <div class="cal-g">${DAY_NAMES.map((d) => html`<div class="wd">${d}</div>`)}${cells}</div>
+    <div class="small muted" style=${{ marginTop: '8px', lineHeight: 1.6 }}>🛡️ korunmalı · ⚠️ korunmasız${all.some((a) => !(a.values && a.values.protection)) ? ' · ✓ korunma girilmemiş' : ''}${hasC ? html`<br /><span class="legsq per"></span> eşimin adet günleri <span class="legsq perp"></span> tahmini adet` : ''}</div>
+  </div>`;
+}
 function RhythmStats({ typeId, what }) {
   useStore();
   const L = RHYTHM[what ? (what === 'Sakal' ? 'beard' : 'hair') : typeId];
@@ -1111,6 +1130,7 @@ function RhythmStats({ typeId, what }) {
     ${what === 'Saç' ? html`<${HairCharts} all=${all} />` : what === 'Sakal' ? html`<div class="section-h">Hangi gün sakal tıraşı oldum?</div><${ShowerTicks} ms=${ms} all=${all} id="beard-ticks" q="sakal tıraşı olunan günler" unit="sakal tıraşı" />` : html`<${PeriodTrend} perDay=${perDay} head=${L.avg.replace('Ortalama ', '').replace(/^./, (c) => c.toLocaleUpperCase(TR))} what=${L.chart} id=${typeId === 'shower' ? 'sh-units' : 'rh-units'} yMin=${L.yMin || 20} step=${L.step || 5} scale=${L.scale || 1} cls=${L.cls} />
     <p class="note">${monthDays ? L.month(monthDays, F.dur(mSum)) : L.none}</p>`}
     ${typeId === 'shower' && html`<${ShowerTicks} ms=${ms} all=${all} />`}
+    ${typeId === 'intimacy' && html`<div class="section-h">Hangi gün? Korunmalı mı?</div><${IntimacyTicks} ms=${ms} all=${all} />`}
     ${byPart.some((x) => x.value) && html`<div class="section-h">Günün hangi saatinde? <span class="right muted">${yr}</span></div>
       <${HBars} rows=${byPart} fmt=${(v) => v + ' kez'} />`}
     ${byDow.some((x) => x.value) && html`<div class="section-h">Haftanın hangi günü? <span class="right muted">${yr}</span></div>
