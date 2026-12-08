@@ -1140,7 +1140,7 @@ function RhythmStats({ typeId, what }) {
       <${Tile} k=${'Riskli günde · ' + yr} v=${all.filter((a) => a.start >= y0 && a.start < y1 && isRisky(a)).length + ' kez'} />
       <${Tile} k=${'Riskli günde korunmasız · ' + yr} v=${all.filter((a) => a.start >= y0 && a.start < y1 && isRisky(a) && a.values && a.values.protection === 'Yok').length + ' kez'} />
     </div>`}`}
-    ${what === 'Saç' ? html`<${HairCharts} all=${all} />` : typeId === 'football' ? html`<${FootballMonthly} all=${all} />` : what === 'Sakal' ? html`<div class="section-h">Hangi gün sakal tıraşı oldum?</div><${ShowerTicks} ms=${ms} all=${all} id="beard-ticks" q="sakal tıraşı olunan günler" unit="sakal tıraşı" />` : html`<${PeriodTrend} perDay=${perDay} head=${L.avg.replace('Ortalama ', '').replace(/^./, (c) => c.toLocaleUpperCase(TR))} what=${L.chart} id=${typeId === 'shower' ? 'sh-units' : 'rh-units'} yMin=${L.yMin || 20} step=${L.step || 5} scale=${L.scale || 1} cls=${L.cls} />
+    ${what === 'Saç' ? html`<${HairCharts} all=${all} />` : typeId === 'football' || typeId === 'basketball' ? html`<${FootballMonthly} all=${all} id=${typeId === 'basketball' ? 'bb-monthly' : 'fb-monthly'} />` : what === 'Sakal' ? html`<div class="section-h">Hangi gün sakal tıraşı oldum?</div><${ShowerTicks} ms=${ms} all=${all} id="beard-ticks" q="sakal tıraşı olunan günler" unit="sakal tıraşı" />` : html`<${PeriodTrend} perDay=${perDay} head=${L.avg.replace('Ortalama ', '').replace(/^./, (c) => c.toLocaleUpperCase(TR))} what=${L.chart} id=${typeId === 'shower' ? 'sh-units' : 'rh-units'} yMin=${L.yMin || 20} step=${L.step || 5} scale=${L.scale || 1} cls=${L.cls} />
     <p class="note">${monthDays ? L.month(monthDays, F.dur(mSum)) : L.none}</p>`}
     ${typeId === 'shower' && html`<${ShowerTicks} ms=${ms} all=${all} />`}
     ${typeId === 'intimacy' && html`<div class="section-h">Hangi gün? Korunmalı mı?</div><${IntimacyTicks} ms=${ms} all=${all} />`}
@@ -1404,8 +1404,8 @@ function GroomExtra({ what, all, y0, y1, ms, me, yr }) {
   `;
 }
 
-/** v0.70 (Ahmet): futbolda tek grafik: aylık maç sayısı (yıl yıl gezilir). */
-function FootballMonthly({ all }) {
+/** v0.70 (Ahmet): futbolda tek grafik: aylık maç sayısı (yıl yıl gezilir). v0.71 (Ahmet): basketbolda da. */
+function FootballMonthly({ all, id }) {
   const [off, setOff] = useState(0);
   const p = period('year', off);
   const first = all.reduce((m, a) => Math.min(m, a.start), Infinity);
@@ -1416,7 +1416,7 @@ function FootballMonthly({ all }) {
       <h2 style=${{ fontSize: '16px' }}>${p.label}</h2>
       <button class="iconbtn" aria-label="Sonraki yıl" disabled=${off >= 0} onClick=${() => setOff(off + 1)}><${Icon} name="right" size=${16} /></button>
     </div>
-    <div id="fb-monthly"><${BarChart} data=${data} fmt=${(v) => v + ' maç'} label=${p.label + ' · aylık maç sayısı'} /></div>`;
+    <div id=${id || 'fb-monthly'}><${BarChart} data=${data} fmt=${(v) => v + ' maç'} label=${p.label + ' · aylık maç sayısı'} /></div>`;
 }
 
 /** Futbola özel: galibiyet/beraberlik/mağlubiyet, son maçlar, goller, saha ücreti. */

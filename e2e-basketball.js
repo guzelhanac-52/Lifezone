@@ -65,6 +65,9 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Basketbol"); await page.waitForTimeout(300);
   const st = await page.evaluate(() => document.body.innerText);
   ok(/MESAFE VE ÜCRET/i.test(st) && /3,4 km/.test(st) && !/SONUÇLAR/i.test(st) && !/Kramponlarım/.test(st) && !/Beraberlik/.test(st), 'Arşiv › Basketbol istatistiği: ' + ['Sayılar ve ücret', '1G 0M', 'Kramponlarım', 'Beraberlik'].map((x) => x + '=' + st.includes(x)).join(' '));
+  { const m = await page.evaluate(() => ({ m: !!document.querySelector('#bb-monthly svg'), tr: !!document.querySelector('#rh-units'), t: document.body.innerText }));
+    ok(m.m && !m.tr && /AYLIK MAÇ SAYISI/i.test(m.t), 'v0.71: basketbolda aylık maç sayısı grafiği: ' + JSON.stringify({ m: m.m, tr: m.tr }));
+    await page.locator('#bb-monthly').scrollIntoViewIfNeeded(); await page.screenshot({ path: S + 'bb-v071-monthly.png' }); }
   await page.screenshot({ path: S + 'bb2-stats.png', fullPage: true });
   // v0.39 kurulumu (skorlu basketbol türü, seed 45) → v0.39.1 göçü.
   await page.evaluate(() => { const x = JSON.parse(localStorage.getItem('lifezone.local.v1')); const t = x.types.find((t) => t.id === 'basketball');
