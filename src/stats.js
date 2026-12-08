@@ -973,7 +973,7 @@ const FootballStats = () => html`<${RhythmStats} typeId="football" />`;
 const BasketballStats = () => html`<${RhythmStats} typeId="basketball" />`;
 const BookStats = () => { const has = Store.list('items').some((i) => i.typeId === 'i_book');
   return html`<${BookLibrary} />${has && html`<div class="section-h">Kitaplarım</div><${ItemsList} only="i_book" />`}<div class="section-h">Okuma</div><${RhythmStats} typeId="book" />`; };
-const SeriesStats = () => html`<${SeriesLibrary} /><${ItemShelf} types=${['i_series']} title="Dizilerim" quiet=${true} /><div class="section-h">İzleme</div><${RhythmStats} typeId="series_watch" />`;
+const SeriesStats = () => html`<${SeriesLibrary} /><div class="section-h">İzleme</div><${RhythmStats} typeId="series_watch" />`;
 /** v0.61: arşiv öğeleri kendi bölümünde (arama, durum, liste). quiet: hiç öğe yoksa hiçbir şey gösterme. */
 function ItemShelf({ types, title, quiet = false }) {
   useStore();
@@ -1559,7 +1559,7 @@ function SeriesLibrary() {
   if (!list.length) return html`<div class="group" style=${{ marginTop: '12px' }}><button class="row tap" onClick=${() => Nav.push(ItemEditor, { typeId: 'i_series' })}><${Badge} emoji="🎞️" color="#7c3aed" size="sm" /><div class="main"><div class="title">Dizi ekle</div><div class="sub">İzlediğin ya da izleyeceğin diziler</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`;
   const n = (st) => list.filter((b) => (b.status || 'queue') === st).length;
   const eps = list.reduce((t, it) => t + Q.series(it).watched, 0);
-  const watching = list.filter((b) => b.status === 'active');
+  const spent = list.reduce((t, i) => t + (i.buy && i.buy.amount > 0 ? i.buy.amount : 0), 0);
   return html`
     <div class="section-h">Dizilerim</div>
     <div class="tiles">
@@ -1567,16 +1567,39 @@ function SeriesLibrary() {
       <${Tile} k="İzliyorum" v=${n('active')} />
       <${Tile} k="İzlenecek" v=${n('queue')} />
     </div>
-    <div class="tiles two" style=${{ marginTop: '8px' }}>
+    <div class=${'tiles' + (spent > 0 ? '' : ' two')} style=${{ marginTop: '8px' }}>
       <${Tile} k="Toplam dizi" v=${list.length} />
       <${Tile} k="İzlenen bölüm" v=${F.num(eps)} />
+      ${spent > 0 && html`<${Tile} k="Harcanan" v=${F.money(spent)} cls="expense" />`}
     </div>
-    ${watching.length > 0 && html`<div class="section-h">Şu an izlediklerim</div>
-      <div class="group">${watching.map((it) => { const pr = Q.series(it); return html`<button class="row tap" style=${{ display: 'block' }} onClick=${() => Nav.push(ItemDetail, { id: it.id })}>
-        <div style=${{ display: 'flex', alignItems: 'center', gap: '10px' }}><${Badge} emoji="📺" color="#7c3aed" size="sm" />
-          <div class="main"><div class="title">${it.title}</div><div class="sub">${[pr.last ? 'Son: ' + epLabel(pr.last.s, pr.last.e) : null, pr.next ? 'Sıradaki: ' + epLabel(pr.next.s, pr.next.e, 1, true) : null].filter(Boolean).join(' · ')}</div></div>
-          <b class="num">${pr.pct !== null ? '%' + pr.pct : ''}</b></div>
-        ${pr.pct !== null && html`<div class="wear"><i style=${{ width: pr.pct + '%' }}></i></div>`}</button>`; })}</div>`}
+    <${SeriesWatchlist} list=${list} />
+  `;
+}
+
+/** v0.72 (Ahmet): izleme listesi gibi dizi listesi. Sekmeler İzliyorum / İzlenecek / Biten / Hepsi; satırda yüzde çubuğu ve sıradaki bölüm. Dokununca dizi sayfası (sezon kutucukları). */
+function SeriesWatchlist({ list }) {
+  const [tab, setTab] = useState(list.some((b) => b.status === 'active') ? 'active' : list.some((b) => (b.status || 'queue') === 'queue') ? 'queue' : 'all');
+  const [q, setQ] = useState('');
+  const cnt = (st) => list.filter((b) => (b.status || 'queue') === st).length;
+  const rank = { active: 0, queue: 1, done: 2 };
+  const last = (it) => { const u = Q.itemUses(it.id)[0]; return u ? u.start : it.createdAt || 0; };
+  const rows = list.filter((b) => (tab === 'all' || (b.status || 'queue') === tab) && (!q || (b.title || '').toLocaleLowerCase(TR).includes(q.toLocaleLowerCase(TR))))
+    .sort((a, b) => (rank[a.status || 'queue'] - rank[b.status || 'queue']) || (last(b) - last(a)));
+  return html`
+    <div class="section-h"><span>İzleme listem</span><button class="linkbtn" id="series-add" onClick=${() => Nav.push(ItemEditor, { typeId: 'i_series' })}>+ Dizi ekle</button></div>
+    <div class="chips" id="series-tabs">
+      ${[['active', 'İzliyorum'], ['queue', 'İzlenecek'], ['done', 'Biten'], ['all', 'Hepsi']].map(([k, l]) => html`<button class=${'chip' + (tab === k ? ' on' : '')} data-k=${k} onClick=${() => setTab(k)}>${l} <span class="num">${k === 'all' ? list.length : cnt(k)}</span></button>`)}
+    </div>
+    ${list.length > 6 && html`<div class="group" style=${{ marginTop: '10px' }}><div class="field"><span class="muted"><${Icon} name="search" size=${18} /></span>
+      <input class="in" id="series-q" style=${{ textAlign: 'left' }} placeholder="Dizi ara" value=${q} onInput=${(e) => setQ(e.target.value)} /></div></div>`}
+    ${rows.length ? html`<div class="group" id="series-list" style=${{ marginTop: '10px' }}>${rows.map((it) => { const pr = Q.series(it); const done = it.status === 'done' || pr.pct === 100;
+      const sub = done ? ['Bitti', pr.total ? pr.total + ' bölüm' : null, it.finishedAt ? F.shortDate(it.finishedAt) : null] : [pr.next && pr.watched ? 'Sıradaki: ' + epLabel(pr.next.s, pr.next.e, 1, true) : null, !pr.watched ? (pr.seasons.length && !pr.flat ? pr.seasons.length + ' sezon' : null) : null, pr.total ? pr.watched + '/' + pr.total + ' bölüm' : pr.watched ? pr.watched + ' bölüm' : 'Başlanmadı'];
+      return html`<button class="row tap series-row" style=${{ display: 'block' }} onClick=${() => Nav.push(ItemDetail, { id: it.id })}>
+        <div style=${{ display: 'flex', alignItems: 'center', gap: '10px' }}><${Badge} emoji=${done ? '✅' : '📺'} color="#7c3aed" size="sm" />
+          <div class="main"><div class="title">${it.title || 'Adsız'}</div><div class="sub">${sub.filter(Boolean).join(' · ')}</div></div>
+          <b class=${'num' + (done ? ' income' : '')}>${pr.pct !== null ? '%' + pr.pct : ''}</b></div>
+        ${pr.pct !== null && html`<div class="wear"><i class=${pr.pct >= 100 ? 'done' : ''} style=${{ width: pr.pct + '%' }}></i></div>`}</button>`; })}</div>`
+      : html`<p class="note">${q ? 'Eşleşen dizi yok.' : 'Bu listede dizi yok.'}</p>`}
   `;
 }
 

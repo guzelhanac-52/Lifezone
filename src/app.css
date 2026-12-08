@@ -396,10 +396,19 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
 :root[data-theme="dark"] .chart .bar.book { fill: #fbbf24; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .chart .bar.book { fill: #fbbf24; } }
 /* Dizi: sezon sezon bölüm kutuları */
-.eps { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 6px; }
-.ep { height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); font: 600 13px var(--body); cursor: pointer; font-variant-numeric: tabular-nums; }
-.ep.on { background: var(--c); border-color: transparent; color: #fff; }
-.ep.add { border-style: dashed; color: var(--accent); font-size: 17px; }
+.seasons { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 4px; scrollbar-width: none; }
+.seasons::-webkit-scrollbar { display: none; }
+.season { flex: none; min-width: 92px; text-align: left; border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 8px 10px; display: grid; gap: 2px; cursor: pointer; color: var(--fg); }
+.season b { font: 700 14px var(--body); }
+.season span.num { font-size: 12px; color: var(--muted); font-weight: 600; }
+.season .wear { display: block; margin-top: 4px; height: 4px; }
+.season.full span.num { color: var(--income); }
+.season.on { border-color: var(--accent); box-shadow: 0 0 0 1.5px var(--accent) inset; background: var(--accent-soft); }
+.ep { width: 100%; text-align: left; }
+.ep .tick { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font: 800 14px var(--body); color: #fff; }
+.ep.on .tick { background: var(--income); border-color: var(--income); }
+.ep.on .title { color: var(--income); font-weight: 700; }
+.ep.add .title { color: var(--accent); }
 .ep:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .chart .bar.series { fill: #7c3aed; }
 :root[data-theme="dark"] .chart .bar.series { fill: #a78bfa; }

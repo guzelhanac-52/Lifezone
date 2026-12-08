@@ -282,25 +282,16 @@ function SeasonGrid({ it, type }) {
       <${Tile} k="Bitti" v=${pr.pct === null ? '–' : '%' + pr.pct} cls=${pr.pct === 100 ? 'income' : ''} />
     </div>
     ${wt && pr.next && it.status !== 'done' && html`<button class="btn primary block" id="ep-next" style=${{ marginTop: '10px' }} onClick=${() => Nav.push(ActivityEditor, { typeId: wt[0].id, initValues: nextEpValues(wt[0], { series: it.id }, null) })}>▶ ${epLabel(pr.next.s, pr.next.e)} izledim</button>`}
+    ${pr.seasons.length > 0 && html`<${SeasonTabs} pr=${pr} open=${open} type=${type} />`}
+    ${!pr.seasons.length && html`<p class="note">Dizinin sezonlarını “Düzenle”den ekle.</p>`}
     ${wt && (() => { const past = Q.seriesPast(it.id); return html`<div class="section-h">Geçmişte izlediklerim</div>
       ${past.length > 0 && html`<div class="group" id="past-list">${past.map((a) => html`<button class="row tap" onClick=${() => Nav.push(PastSeriesEditor, { itemId: it.id, id: a.id })}>
         <span class="badge sm" style=${{ '--c': '#7c3aed' }}>🕰️</span><div class="main"><div class="title">${pastLabel(a, it)}</div><div class="sub">${[approxLabel(a.approx), a.values.platform, a.values.rating > 0 ? a.values.rating + '/10' : null].filter(Boolean).join(' · ')}</div></div></button>`)}</div>`}
       <button class="btn block" id="past-add" style=${{ marginTop: '8px' }} onClick=${() => Nav.push(PastSeriesEditor, { itemId: it.id })}>🕰️ Geçmişte izlediklerimi ekle</button>
       <p class="note">Hangi gün, nereden izlediğini hatırlamadığın bölümler için. Akışa, takvime ve haritaya düşmez.</p>`; })()}
-    ${pr.seasons.map((x) => {
-      const n = Math.max(x.total, ...[...pr.seen.keys()].filter((k) => +k.split(':')[0] === x.n).map((k) => +k.split(':')[1]), 0);
-      return html`<div class="section-h"><span>${pr.flat ? 'Bölümler' : x.n + '. sezon'}</span><span class="right muted num">${x.total ? `${x.watched}/${x.total} · %${x.pct}` : x.watched ? x.watched + ' bölüm' : ''}</span></div>
-        ${x.total > 0 && html`<div class="wear" style=${{ margin: '0 0 8px' }}><i class=${x.pct >= 100 ? 'done' : ''} style=${{ width: x.pct + '%' }}></i></div>`}
-        <div class="eps" role="list">${Array.from({ length: n }, (_, i) => {
-          const a = pr.seen.get(x.n + ':' + (i + 1)), pf = a && a.values && a.values.platform;
-          return html`<button role="listitem" class=${'ep' + (a ? ' on' : '')} style=${pf ? { '--c': PLAT_COLORS[pf] || type.color } : { '--c': type.color }}
-            title=${epLabel(x.n, i + 1) + (a ? ' · ' + whenText(a) + (pf ? ' · ' + pf : '') : ' · izlenmedi')} aria-label=${epLabel(x.n, i + 1) + (a ? ', izlendi' : ', izlenmedi')} onClick=${() => open(x.n, i + 1)}>${i + 1}</button>`;
-        })}${!x.total && html`<button class="ep add" aria-label="Sonraki bölüm" onClick=${() => open(x.n, n + 1)}>+</button>`}</div>`;
-    })}
-    ${!pr.seasons.length && html`<p class="note">Dizinin sezonlarını “Düzenle”den ekle.</p>`}
     ${plats.length > 0 && html`<div class="section-h">Hangi platformdan izledim?</div>
       <${HBars} rows=${plats.map(([name, value]) => ({ name, value }))} fmt=${(v) => v + ' bölüm'} />`}
-    <p class="note">Dolu kutular izlenen bölümler; rengi izlediğin platform. Boş kutuya dokununca o bölümü kaydedersin.</p>`;
+    <p class="note">Yeşil tikli bölümler izlendi. Tiksiz bölüme dokununca o bölümü kaydedersin.</p>`;
 }
 
 /** v0.43: geçmiş kaydın kapsadığı bölümler: "Tüm dizi", "1. sezon", "1. sezon 1. bölüm – 3. sezon 5. bölüm". */
@@ -375,6 +366,29 @@ function PastSeriesEditor({ itemId, id }) {
     <button class="btn primary block" style=${{ marginTop: '12px' }} onClick=${save}>Kaydet</button>
     ${existing && html`<button class="btn block expense" id="past-del" style=${{ marginTop: '8px' }} onClick=${del}>Sil</button>`}
   <//>`;
+}
+/** v0.72 (Ahmet, TV Time gibi): üstte sezon kutucukları (her birinde bitirme yüzdesi), seçili sezonun bölümleri alt alta; izlenenler yeşil ve tikli.
+ *  Açılışta 1. sezon seçili. Bölüme dokununca kaydı açılır, izlenmemişse o bölüm kaydedilir. */
+function SeasonTabs({ pr, open, type }) {
+  const [sel, setSel] = useState(pr.seasons[0].n);
+  const x = pr.seasons.find((y) => y.n === sel) || pr.seasons[0];
+  const n = Math.max(x.total, ...[...pr.seen.keys()].filter((k) => +k.split(':')[0] === x.n).map((k) => +k.split(':')[1]), 0);
+  const pctTxt = (y) => (y.total ? '%' + y.pct : y.watched ? y.watched + ' bölüm' : '–');
+  return html`
+    ${!pr.flat && html`<div class="section-h">Sezonlar</div>
+      <div class="seasons" id="season-tabs" role="tablist">${pr.seasons.map((y) => html`<button role="tab" aria-selected=${y.n === x.n} data-s=${y.n}
+        class=${'season' + (y.n === x.n ? ' on' : '') + (y.total && y.pct >= 100 ? ' full' : '')} onClick=${() => setSel(y.n)}>
+        <b>${y.n}. Sezon</b><span class="num">${y.total && y.pct >= 100 ? '✓ ' : ''}${pctTxt(y)}</span>
+        ${y.total > 0 && html`<span class="wear"><i class=${y.pct >= 100 ? 'done' : ''} style=${{ width: y.pct + '%' }}></i></span>`}</button>`)}</div>`}
+    <div class="section-h"><span>${pr.flat ? 'Bölümler' : x.n + '. sezon'}</span><span class="right muted num" id="season-pct">${x.total ? `${x.watched}/${x.total} bölüm · %${x.pct} bitti` : x.watched ? x.watched + ' bölüm izlendi' : ''}</span></div>
+    ${x.total > 0 && html`<div class="wear" style=${{ margin: '0 0 8px' }}><i class=${x.pct >= 100 ? 'done' : ''} style=${{ width: x.pct + '%' }}></i></div>`}
+    <div class="group eps" role="list">${Array.from({ length: n }, (_, i) => {
+      const a = pr.seen.get(x.n + ':' + (i + 1)), pf = a && a.values && a.values.platform;
+      const r = a && a.values && a.values.rating > 0 ? a.values.rating + '/10' : null;
+      return html`<button role="listitem" class=${'row tap ep' + (a ? ' on' : '')} aria-label=${epLabel(x.n, i + 1) + (a ? ', izlendi' : ', izlenmedi')} onClick=${() => open(x.n, i + 1)}>
+        <div class="main"><div class="title">${i + 1}. Bölüm</div>${a && html`<div class="sub">${[whenText(a), pf, r ? '⭐ ' + r : null].filter(Boolean).join(' · ')}</div>`}</div>
+        <span class="tick">${a ? '✓' : ''}</span></button>`;
+    })}${!x.total && html`<button class="row tap ep add" aria-label="Sonraki bölüm" onClick=${() => open(x.n, n + 1)}><div class="main"><div class="title">+ ${n + 1}. bölümü ekle</div></div></button>`}</div>`;
 }
 /** Geçmiş kayıttan sonra dizinin durumu: hepsi izlendiyse Bitti, değilse (izlenen varsa) İzliyorum. */
 function pastStatus(it0, when) {
