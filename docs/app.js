@@ -499,7 +499,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.67.4';
+const APP_VERSION = 'v0.67.5';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -5113,7 +5113,7 @@ function TravelStats() {
 /** v0.67.3 (Ahmet: 'saç tıraşında süre önemli değil'): süre grafiği yerine tıraş arası gün ve berber ücreti grafikleri (son 12 tıraş). */
 /** v0.67.3 (Ahmet: 'saç tıraşında süre önemli değil'): süre grafiği yerine tıraş arası gün grafiği.
  * v0.67.4 (Ahmet): ücret grafiği ve uyma oranı KALKTI; son tıraştan bu yana soldan sağa dolan çizgi, 21. günde kesik çizgi;
- * 21'e kadar yeşil, 21–28 sarı, 28 sonrası kırmızı. (Saç uzayan figür fikri: sonraya bırakıldı.) */
+ * 21'e kadar yeşil, 21–28 sarı, 28 sonrası kırmızı. v0.67.5 (Ahmet): 21'de küçük, 28'de büyük kesik çizgi. (Saç uzayan figür fikri: sonraya bırakıldı.) */
 const HAIR_RULE = 21, HAIR_LATE = 28;
 const hairColor = (d) => (d <= HAIR_RULE ? '#16a34a' : d <= HAIR_LATE ? '#eab308' : '#dc2626');
 function HairProgress({ last }) {
@@ -5128,12 +5128,13 @@ function HairProgress({ last }) {
     </div>
     <div style=${{ position: 'relative', height: '14px', borderRadius: '7px', background: 'var(--line, #e5e7eb)', margin: '12px 0 6px', overflow: 'visible' }}>
       <div class="hair-fill" style=${{ width: pc(d), height: '100%', borderRadius: '7px', background: hairColor(d), transition: 'width .4s' }}></div>
-      <div style=${{ position: 'absolute', left: pc(HAIR_RULE), top: '-5px', bottom: '-5px', borderLeft: '2px dashed #334155' }}></div>
+      <div class="mark21" style=${{ position: 'absolute', left: pc(HAIR_RULE), top: '-3px', bottom: '-3px', borderLeft: '2px dashed #334155' }}></div>
+      <div class="mark28" style=${{ position: 'absolute', left: pc(HAIR_LATE), top: '-9px', bottom: '-9px', borderLeft: '3px dashed #0f172a' }}></div>
     </div>
     <div style=${{ position: 'relative', height: '16px' }} class="small muted">
       <span style=${{ position: 'absolute', left: 0 }}>0</span>
       <span style=${{ position: 'absolute', left: pc(HAIR_RULE), transform: 'translateX(-50%)', fontWeight: 600 }}>21</span>
-      <span style=${{ position: 'absolute', left: pc(HAIR_LATE), transform: 'translateX(-50%)' }}>28</span>
+      <span style=${{ position: 'absolute', left: pc(HAIR_LATE), transform: 'translateX(-50%)', fontWeight: 700, color: 'var(--text, #0f172a)' }}>28</span>
       <span style=${{ position: 'absolute', right: 0 }}>${max}</span>
     </div>
     <div class="small muted" style=${{ marginTop: '6px' }}>Son saç tıraşı: ${F.shortDate(last.start)} · 🟢 21 güne kadar · 🟡 21–28 · 🔴 28 sonrası</div>
