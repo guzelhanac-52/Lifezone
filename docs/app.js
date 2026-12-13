@@ -499,7 +499,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.73';
+const APP_VERSION = 'v0.73.1';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -4083,7 +4083,7 @@ const ARCH_HEALTH = [['health', '⚖️', 'Boy-kilo'], ['labs', '🧪', 'Tahlill
 // tür → [bölüm, emoji, ad, türler]
 const ARCH_BY_TYPE = { sleep: ['sleep', '😴', 'Uyku'], brush: ['brush', '🪥', 'Diş fırçalama'], shower: ['shower', '🚿', 'Duş'], haircut: ['haircut', '💈', 'Tıraş'],
   intimacy: ['intimacy', '❤️', 'Cinsel aktivite'], food: ['food', '🍽️', 'Yemek'], football: ['football', '⚽', 'Futbol'], basketball: ['basketball', '🏀', 'Basketbol'],
-  book: ['book', '📚', 'Kitap'], i_magazine: ['press', '📰', 'Dergi ve gazete'], series_watch: ['series', '📺', 'Dizi'], film: ['film', '🎬', 'Film'], i_ps5: ['games', '🎮', 'Oyunlar'], theatre: ['theatre', '🎭', 'Tiyatro'], concert: ['concert', '🎤', 'Konser'],
+  book: ['book', '📚', 'Kitap'], i_magazine: ['magazine', '📰', 'Dergi'], i_newspaper: ['newspaper', '🗞️', 'Gazete'], series_watch: ['series', '📺', 'Dizi'], film: ['film', '🎬', 'Film'], i_ps5: ['games', '🎮', 'Oyunlar'], theatre: ['theatre', '🎭', 'Tiyatro'], concert: ['concert', '🎤', 'Konser'],
   match: ['match', '🏟️', 'Spor müsabakası'], hospital: ['saglik', '🏥', 'Sağlık'], education: ['education', '🎓', 'Eğitim'], exam: ['exam', '✏️', 'Sınav'],
   travel: ['travel', '✈️', 'Seyahat'], shopping: ['shopping', '🛍️', 'Alışveriş'], visit: ['visit', '📍', 'Ziyaret'] };
 // v0.67 (Ahmet): Sakal tıraşı ve Saç tıraşı arşivde AYRI bölüm (+ ekranındaki gibi). 'Saç + sakal' kaydı ikisinde de sayılır.
@@ -4113,7 +4113,7 @@ function archSections() {
     seen.add(s[0]); out.push([s[0], same ? (o && o.emoji) || t.emoji : s[1], same ? (o && o.label) || t.name : s[2], tid]);
   }
   // + ekranında olmayanlar (dergi/gazete, oyunlar) yakın türün arkasına
-  const AFTER = { i_magazine: 'book', i_ps5: 'film' };
+  const AFTER = { i_ps5: 'film' }; // v0.73.1 (Ahmet): Dergi ve Gazete ayrı satır, + ekranında olmadıkları için en altta
   if (seen.has('dinner') && Store.list('activities').some((a) => a.typeId === 'food' && mealIs(a, 'Ara öğün'))) {
     seen.add('food'); out.splice(out.findIndex((x) => x[0] === 'dinner') + 1, 0, ['snack', '🥨', 'Ara öğün', 'food']); }
   for (const [tid, s] of Object.entries(ARCH_BY_TYPE)) if (!seen.has(s[0]) && !(tid === 'haircut' && seen.has('hair')) && !(tid === 'food' && seen.has('dinner'))) {
@@ -4128,7 +4128,7 @@ const ARCH_TYPES = { saglik: ['hospital', 'measure'] };
 function archSummary(key, tid) {
   if (key === 'acts') { const n = Q.activities().filter((a) => !Q.planned(a)).length; return n ? n + ' kayıt' : 'Henüz kayıt yok'; }
   if (key === 'money') return 'Gelir, gider, hesaplar';
-  const IT = { press: ['i_magazine', 'i_newspaper'], games: ['i_ps5', 'i_pc'] }[key];
+  const IT = { magazine: ['i_magazine'], newspaper: ['i_newspaper'], games: ['i_ps5', 'i_pc'] }[key];
   if (IT) { const n = Store.list('items').filter((i) => IT.includes(i.typeId)).length; return n ? n + ' öğe' : 'Henüz eklenmedi'; }
   if (key === 'wardrobe') { const n = Store.list('items').filter((i) => (Store.get('types', i.typeId) || {}).wardrobe && i.status !== 'done').length; return n ? n + ' parça' : 'Giysilerin'; }
   if (key === 'products') return 'Son kullanma, stok, fiyatlar';
@@ -4184,7 +4184,7 @@ function StatsScreen({ section = null, asTab = false }) {
     dinner: () => html`<${MealStats} meal="Akşam yemeği" />`, snack: () => html`<${MealStats} meal="Ara öğün" />`, film: () => html`<${ItemShelf} types=${['i_film']} title="Filmlerim" quiet=${true} /><${EventStats} typeId="film" />`, theatre: () => html`<${EventStats} typeId="theatre" />`,
     concert: () => html`<${EventStats} typeId="concert" />`, match: () => html`<${EventStats} typeId="match" />`, education: () => html`<${EventStats} typeId="education" />`,
     exam: () => html`<${EventStats} typeId="exam" />`,
-    press: () => html`<${ItemShelf} types=${['i_magazine', 'i_newspaper']} />`, games: () => html`<${ItemShelf} types=${['i_ps5', 'i_pc']} />`, shopping: () => html`<${EventStats} typeId="shopping" />`, visit: () => html`<${EventStats} typeId="visit" />`,
+    magazine: () => html`<${ItemShelf} types=${['i_magazine']} />`, newspaper: () => html`<${ItemShelf} types=${['i_newspaper']} />`, games: () => html`<${ItemShelf} types=${['i_ps5', 'i_pc']} />`, shopping: () => html`<${EventStats} typeId="shopping" />`, visit: () => html`<${EventStats} typeId="visit" />`,
   };
   let content;
   if (!cur) content = html`
