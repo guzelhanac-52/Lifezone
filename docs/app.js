@@ -499,7 +499,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.73.2';
+const APP_VERSION = 'v0.75';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -4181,7 +4181,7 @@ function StatsScreen({ section = null, asTab = false }) {
     book: BookStats, series: SeriesStats, health: HealthStats, labs: LabStats, imaging: ImagingStats, drugs: DrugStats, allergies: AllergyList, wardrobe: Wardrobe, products: ProductStats,
     treats: () => html`<${ImagingStats} fid="treats" />`, reports: () => html`<${ImagingStats} fid="reports" />`, vaccines: () => html`<${ImagingStats} fid="vaccines" />`,
     food: () => html`<${EventStats} typeId="food" />`, breakfast: () => html`<${MealStats} meal="Kahvaltı" />`, lunch: () => html`<${MealStats} meal="Öğle yemeği" />`,
-    dinner: () => html`<${MealStats} meal="Akşam yemeği" />`, snack: () => html`<${MealStats} meal="Ara öğün" />`, film: () => html`<${ItemShelf} types=${['i_film']} title="Filmlerim" quiet=${true} /><${EventStats} typeId="film" />`, theatre: () => html`<${EventStats} typeId="theatre" />`,
+    dinner: () => html`<${MealStats} meal="Akşam yemeği" />`, snack: () => html`<${MealStats} meal="Ara öğün" />`, film: () => html`<${FilmStats} /><${ItemShelf} types=${['i_film']} title="Bütün filmlerim" quiet=${true} /><div class="section-h">İzlemeler</div><${EventStats} typeId="film" />`, theatre: () => html`<${EventStats} typeId="theatre" />`,
     concert: () => html`<${EventStats} typeId="concert" />`, match: () => html`<${EventStats} typeId="match" />`, education: () => html`<${EventStats} typeId="education" />`,
     exam: () => html`<${EventStats} typeId="exam" />`,
     magazine: () => html`<${ItemShelf} types=${['i_magazine']} />`, newspaper: () => html`<${ItemShelf} types=${['i_newspaper']} />`, games: () => html`<${ItemShelf} types=${['i_ps5', 'i_pc']} />`, shopping: () => html`<${EventStats} typeId="shopping" />`, visit: () => html`<${EventStats} typeId="visit" />`,
@@ -4276,6 +4276,122 @@ function EventStats({ typeId }) {
     ${cities.length > 0 && html`<div class="section-h">Şehirler</div><${HBars} rows=${cities} fmt=${(x) => x + ' kez'} />`}
     ${years.map((g) => html`<div class="section-h"><span>${g.k}</span><span class="right muted">${g.list.length} ${C.unit}</span></div>
       <div class="group">${g.list.slice(0, 100).map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>`)}
+  </div>`;
+}
+
+// ---------- v0.74 (Ahmet): Arşiv › Film izleme istatistikleri ----------
+/** Filmin vizyon zamanı: vizyon tarihi, yoksa yıl (1 Temmuz). */
+const filmRel = (it) => { const v = it.values || {}; if (v.release) return { t: v.release, y: new Date(v.release).getFullYear(), exact: true };
+  const y = Number(v.year); return y > 1800 ? { t: new Date(y, 6, 1).getTime(), y, exact: false } : null; };
+const filmRelLabel = (r) => (r.exact ? F.shortDate(r.t) : String(r.y));
+/** İzleme sayısı grafiği: Tümü / Sinema, Aylık (yıl yıl) / Yıllık. */
+function FilmCount({ all }) {
+  const [unit, setUnit] = useState('month');
+  const [what, setWhat] = useState('all');
+  const [off, setOff] = useState(0);
+  const list = what === 'cinema' ? all.filter((a) => a.values && a.values.platform === 'Sinema') : all;
+  const p = period('year', off);
+  const first = all.reduce((m, a) => Math.min(m, a.start), Infinity);
+  const nowY = new Date().getFullYear();
+  const y0 = Math.min(nowY - 4, isFinite(first) ? new Date(first).getFullYear() : nowY);
+  const yb = []; for (let y = y0; y <= nowY; y++) yb.push({ s: new Date(y, 0, 1).getTime(), e: new Date(y + 1, 0, 1).getTime(), label: String(y), long: String(y) });
+  const data = unit === 'year' ? fill(yb, list, (a) => a.start, () => 1) : fill(buckets('year', p), list, (a) => a.start, () => 1);
+  const word = what === 'cinema' ? 'sinemaya gidiş' : 'film izleme';
+  const fmt = (v) => v + (what === 'cinema' ? ' kez' : ' film');
+  return html`<div class="section-h">${unit === 'year' ? 'Yıllık' : 'Aylık'} ${word} sayısı</div>
+    <div class="chips" id="film-what">${[['all', 'Tümü'], ['cinema', '🍿 Sinema']].map(([k, l]) => html`<button class=${'chip' + (what === k ? ' on' : '')} onClick=${() => setWhat(k)}>${l}</button>`)}</div>
+    <div class="chips" id="film-units" style=${{ marginTop: '6px' }}>${[['month', 'Aylık'], ['year', 'Yıllık']].map(([k, l]) => html`<button class=${'chip' + (unit === k ? ' on' : '')} onClick=${() => { setUnit(k); setOff(0); }}>${l}</button>`)}</div>
+    ${unit === 'month' && html`<div class="cal-h" style=${{ margin: '8px 0 0' }}>
+      <button class="iconbtn" aria-label="Önceki yıl" disabled=${!(first < p.s)} onClick=${() => setOff(off - 1)}><${Icon} name="back" size=${16} /></button>
+      <h2 style=${{ fontSize: '16px' }}>${p.label}</h2>
+      <button class="iconbtn" aria-label="Sonraki yıl" disabled=${off >= 0} onClick=${() => setOff(off + 1)}><${Icon} name="right" size=${16} /></button>
+    </div>`}
+    <div id="film-count"><${BarChart} data=${data} fmt=${fmt} label=${unit === 'year' ? 'Yıllara göre ' + word : p.label + ' · aylık ' + word} /></div>`;
+}
+/** Vizyon yıllarına göre: onyıllar çubuğu ya da yıl yıl tablo (dokununca o yılın filmleri). */
+function FilmByRelease({ films }) {
+  const [mode, setMode] = useState('decade');
+  const [open, setOpen] = useState(null);
+  const withR = films.map((it) => ({ it, r: filmRel(it) })).filter((x) => x.r);
+  if (!withR.length) return null;
+  const byY = {}; for (const x of withR) (byY[x.r.y] = byY[x.r.y] || []).push(x.it);
+  const byD = {}; for (const x of withR) { const d = Math.floor(x.r.y / 10) * 10; byD[d] = (byD[d] || 0) + 1; }
+  const years = Object.keys(byY).map(Number).sort((a, b) => b - a);
+  return html`<div class="section-h"><span>Vizyon yıllarına göre</span><span class="right muted">${withR.length} film</span></div>
+    <div class="chips" id="film-rel-mode">${[['decade', 'On yıllar'], ['year', 'Yıl yıl tablo']].map(([k, l]) => html`<button class=${'chip' + (mode === k ? ' on' : '')} onClick=${() => setMode(k)}>${l}</button>`)}</div>
+    ${mode === 'decade' ? html`<div id="film-decades" style=${{ marginTop: '8px' }}><${HBars} rows=${Object.keys(byD).map(Number).sort((a, b) => b - a).map((d) => ({ name: d + "'ler", value: byD[d] }))} fmt=${(v) => v + ' film'} /></div>`
+      : html`<div class="group tablewrap" style=${{ marginTop: '8px' }}><table class="tbl" id="film-years"><thead><tr><th>Vizyon yılı</th><th>Film</th></tr></thead>
+        <tbody>${years.map((y) => html`<tr class="tap" onClick=${() => setOpen(open === y ? null : y)}><td>${open === y ? '▾ ' : '▸ '}${y}</td><td class="num">${byY[y].length}</td></tr>
+          ${open === y && byY[y].sort((a, b) => (a.title || '').localeCompare(b.title || '', TR)).map((it) => html`<tr class="tap sub" onClick=${() => Nav.push(ItemDetail, { id: it.id })}><td colspan="2" style=${{ textAlign: 'left', paddingLeft: '26px' }}>🎬 ${it.title || 'Adsız'}</td></tr>`)}`)}</tbody></table></div>`}`;
+}
+function FilmStats() {
+  useStore();
+  const films = Store.list('items').filter((i) => i.typeId === 'i_film');
+  const all = Store.list('activities').filter((a) => a.typeId === 'film' && !a.approx && a.start <= Date.now());
+  if (!films.length && !all.length) return null;
+  const yr = new Date().getFullYear(), y0 = new Date(yr, 0, 1).getTime();
+  const cinema = all.filter((a) => a.values && a.values.platform === 'Sinema');
+  const yAll = all.filter((a) => a.start >= y0), yCin = cinema.filter((a) => a.start >= y0);
+  const yFilms = new Set(yAll.map((a) => a.values && a.values.film).filter(Boolean)).size;
+  // Film süresi: o filmin en uzun izleyişi (yarıda kesilen izleyiş filmi kısa göstermesin).
+  const len = {}; for (const a of all) { const f = a.values && a.values.film, d = Q.duration(a); if (f && d > 0) len[f] = Math.max(len[f] || 0, d); }
+  const lens = Object.entries(len).filter(([id]) => Store.get('items', id)).map(([id, m]) => ({ it: Store.get('items', id), m }));
+  const longest = lens.reduce((b, x) => (!b || x.m > b.m ? x : b), null), shortest = lens.reduce((b, x) => (!b || x.m < b.m ? x : b), null);
+  const avgLen = lens.length ? lens.reduce((t, x) => t + x.m, 0) / lens.length : null;
+  const totalDur = all.reduce((t, a) => t + (Q.duration(a) || 0), 0);
+  const rel = films.map((it) => ({ it, r: filmRel(it) })).filter((x) => x.r).sort((a, b) => a.r.t - b.r.t);
+  const oldest = rel[0], newest = rel[rel.length - 1];
+  // Puan: filmin izleyişlerindeki puanlarımın ortalaması (10 üzerinden).
+  const rs = {}; for (const a of all) { const f = a.values && a.values.film, r = a.values && a.values.rating; if (f && typeof r === 'number' && r > 0) (rs[f] = rs[f] || []).push(r); }
+  const rated = Object.entries(rs).filter(([id]) => Store.get('items', id)).map(([id, l]) => ({ it: Store.get('items', id), r: l.reduce((t, x) => t + x, 0) / l.length }));
+  const avgR = rated.length ? rated.reduce((t, x) => t + x.r, 0) / rated.length : null;
+  const best = rated.slice().sort((a, b) => b.r - a.r || (a.it.title || '').localeCompare(b.it.title || '', TR)).slice(0, 10);
+  const dist = Array.from({ length: 10 }, (_, i) => ({ name: '⭐ ' + (10 - i), value: rated.filter((x) => Math.round(x.r) === 10 - i).length })).filter((x) => x.value);
+  const paid = cinema.filter((a) => a.cost && !a.cost.income && a.cost.amount > 0);
+  const cinSpent = paid.reduce((t, a) => t + a.cost.amount, 0), yCinSpent = paid.filter((a) => a.start >= y0).reduce((t, a) => t + a.cost.amount, 0);
+  const halls = evCount(cinema, (v, a) => a.placeId || null).filter((r) => Store.get('places', r.name)).slice(0, 8).map((r) => ({ id: r.name, name: Store.get('places', r.name).name, value: r.value }));
+  const rew = evCount(all, (v) => v.film).filter((r) => r.value > 1 && Store.get('items', r.name)).length;
+  const one = (x, sub) => x ? html`<div style=${{ overflow: 'hidden', textOverflow: 'ellipsis' }}>${x.it.title || 'Adsız'}</div><small class="muted">${sub}</small>` : '–';
+  const tap = (x) => x && (() => Nav.push(ItemDetail, { id: x.it.id }));
+  const BTile = ({ k, x, sub, id }) => html`<button class="tile tap" id=${id} style=${{ textAlign: 'left', font: 'inherit', color: 'inherit', border: 'none' }} onClick=${tap(x)} disabled=${!x}><div class="k">${k}</div><div class="v" style=${{ fontSize: '15px' }}>${one(x, sub)}</div></button>`;
+  return html`<div id="film-stats">
+    <div class="section-h">Filmlerim</div>
+    <div class="tiles">
+      <${Tile} k="Toplam film" v=${films.length} />
+      <${Tile} k=${yr + ' izlenen film'} v=${yFilms} />
+      <${Tile} k="Toplam izleme" v=${all.length} />
+    </div>
+    <div class="tiles" style=${{ marginTop: '8px' }}>
+      <${Tile} k="Tekrar izlenen" v=${rew + ' film'} />
+      <${Tile} k="Ortalama puanım" v=${avgR !== null ? F.num(Math.round(avgR * 10) / 10) + ' / 10' : '–'} />
+      <${Tile} k="Toplam süre" v=${totalDur ? fmtHours(totalDur) : '–'} />
+    </div>
+    ${rel.length > 0 && html`<div class="section-h">Vizyon tarihine göre</div>
+    <div class="tiles two">
+      <${BTile} k="En eski film" x=${oldest} sub=${oldest && filmRelLabel(oldest.r)} id="film-oldest" />
+      <${BTile} k="En yeni film" x=${newest} sub=${newest && filmRelLabel(newest.r)} id="film-newest" />
+    </div>`}
+    ${lens.length > 0 && html`<div class="section-h">Film süresi</div>
+    <div class="tiles two">
+      <${BTile} k="En uzun film" x=${longest} sub=${longest && F.dur(longest.m)} id="film-longest" />
+      <${BTile} k="En kısa film" x=${shortest} sub=${shortest && F.dur(shortest.m)} id="film-shortest" />
+    </div>
+    <div class="tiles two" style=${{ marginTop: '8px' }}><${Tile} k="Ortalama film süresi" v=${F.dur(Math.round(avgLen))} /><${Tile} k="Süresi bilinen" v=${lens.length + ' film'} /></div>`}
+    ${all.length > 0 && html`<${FilmCount} all=${all} />`}
+    <div class="section-h">🍿 Sinema</div>
+    <div class="tiles">
+      <${Tile} k="Sinemaya gidiş" v=${cinema.length + ' kez'} />
+      <${Tile} k=${String(yr)} v=${yCin.length + ' kez'} />
+      <${Tile} k="Ort. bilet" v=${paid.length ? F.money(cinSpent / paid.length) : '–'} />
+    </div>
+    <div class="tiles two" style=${{ marginTop: '8px' }}>
+      <${Tile} k="Sinemaya harcanan" v=${cinSpent ? F.money(cinSpent) : '–'} cls=${cinSpent ? 'expense' : ''} />
+      <${Tile} k=${yr + ' harcanan'} v=${yCinSpent ? F.money(yCinSpent) : '–'} cls=${yCinSpent ? 'expense' : ''} />
+    </div>
+    ${halls.length > 0 && html`<div class="section-h">En çok gittiğim sinemalar</div><${HBars} rows=${halls} fmt=${(x) => x + ' kez'} onPick=${(r) => Nav.push(PlaceSummary, { id: r.id })} />`}
+    <${FilmByRelease} films=${films} />
+    ${best.length > 0 && html`<div class="section-h">En yüksek puan verdiğim filmler</div><div id="film-best"><${HBars} rows=${best.map((x) => ({ id: x.it.id, name: x.it.title || 'Adsız', value: Math.round(x.r * 10) / 10 }))} fmt=${(v) => F.num(v) + ' / 10'} onPick=${(r) => Nav.push(ItemDetail, { id: r.id })} /></div>`}
+    ${dist.length > 1 && html`<div class="section-h">Puan dağılımı</div><${HBars} rows=${dist} fmt=${(v) => v + ' film'} />`}
   </div>`;
 }
 
