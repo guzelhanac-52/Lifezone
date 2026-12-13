@@ -23,8 +23,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); 
   ok(rows.slice(3, 12).join() === 'sleep,brush,shower,beard,hair,intimacy,breakfast,lunch,dinner', '+ ekranı sırası (Uyku, Diş, Duş, Sakal tıraşı, Saç tıraşı, Cinsel, Kahvaltı, Öğle, Akşam)');
   ok(!rows.includes('food') && !rows.includes('snack'), 'v0.69: tek Yemek bölümü yok; ara öğün kaydı yokken Ara öğün yok');
   ok(!rows.includes('haircut'), 'v0.67: tek Tıraş bölümü yok, Sakal ve Saç ayrı');
-  ok(rows.length === 29 && rows.slice(-3).join() === 'visit,magazine,newspaper', 'v0.73.1: veri yokken 29 satır; Dergi ve Gazete ayrı, + ekranında olmadıkları için en altta (Ziyaret\'ten sonra)');
-  ok(rows.indexOf('games') === rows.indexOf('film') + 1, 'Oyunlar yine Film izleme\'den sonra');
+  ok(rows.length === 29 && rows.slice(-4).join() === 'visit,magazine,newspaper,games', 'v0.73.1: veri yokken 29 satır; Dergi ve Gazete ayrı, + ekranında olmadıkları için en altta (Ziyaret\'ten sonra)');
+  ok(rows.indexOf('games') === rows.length - 1, 'v0.73.2: Oyunlar da en altta (Gazete\'den sonra)');
   await page.screenshot({ path: S + 'arch1-empty.png' });
   for (const k of rows) {
     const before = errs.length;

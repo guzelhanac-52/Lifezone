@@ -499,7 +499,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.73.1';
+const APP_VERSION = 'v0.73.2';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -4113,7 +4113,7 @@ function archSections() {
     seen.add(s[0]); out.push([s[0], same ? (o && o.emoji) || t.emoji : s[1], same ? (o && o.label) || t.name : s[2], tid]);
   }
   // + ekranında olmayanlar (dergi/gazete, oyunlar) yakın türün arkasına
-  const AFTER = { i_ps5: 'film' }; // v0.73.1 (Ahmet): Dergi ve Gazete ayrı satır, + ekranında olmadıkları için en altta
+  const AFTER = {}; // v0.73.1/v0.73.2 (Ahmet): Dergi, Gazete ve Oyunlar + ekranında olmadıkları için en altta
   if (seen.has('dinner') && Store.list('activities').some((a) => a.typeId === 'food' && mealIs(a, 'Ara öğün'))) {
     seen.add('food'); out.splice(out.findIndex((x) => x[0] === 'dinner') + 1, 0, ['snack', '🥨', 'Ara öğün', 'food']); }
   for (const [tid, s] of Object.entries(ARCH_BY_TYPE)) if (!seen.has(s[0]) && !(tid === 'haircut' && seen.has('hair')) && !(tid === 'food' && seen.has('dinner'))) {

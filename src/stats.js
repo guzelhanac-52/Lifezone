@@ -140,7 +140,7 @@ function archSections() {
     seen.add(s[0]); out.push([s[0], same ? (o && o.emoji) || t.emoji : s[1], same ? (o && o.label) || t.name : s[2], tid]);
   }
   // + ekranında olmayanlar (dergi/gazete, oyunlar) yakın türün arkasına
-  const AFTER = { i_ps5: 'film' }; // v0.73.1 (Ahmet): Dergi ve Gazete ayrı satır, + ekranında olmadıkları için en altta
+  const AFTER = {}; // v0.73.1/v0.73.2 (Ahmet): Dergi, Gazete ve Oyunlar + ekranında olmadıkları için en altta
   if (seen.has('dinner') && Store.list('activities').some((a) => a.typeId === 'food' && mealIs(a, 'Ara öğün'))) {
     seen.add('food'); out.splice(out.findIndex((x) => x[0] === 'dinner') + 1, 0, ['snack', '🥨', 'Ara öğün', 'food']); }
   for (const [tid, s] of Object.entries(ARCH_BY_TYPE)) if (!seen.has(s[0]) && !(tid === 'haircut' && seen.has('hair')) && !(tid === 'food' && seen.has('dinner'))) {
