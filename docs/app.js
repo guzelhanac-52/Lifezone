@@ -499,7 +499,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.72';
+const APP_VERSION = 'v0.73';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -4108,7 +4108,9 @@ function archSections() {
     if (m) { if (!seen.has(m[0])) { seen.add(m[0]); out.push([m[0], m[1], m[2], tid]); } continue; }
     const s = ARCH_BY_TYPE[tid];
     if (!s || seen.has(s[0])) continue;
-    seen.add(s[0]); out.push([s[0], s[1], s[2], tid]);
+    // v0.73 (Ahmet): ad ve emoji + ekranındaki düğmeyle AYNI (tür adı değişirse ikisi birlikte değişir). Sağlık bölümü (boy-kilo, tahlil… içinde) 'Sağlık' kalır.
+    const t = Store.get('types', tid), same = t && s[0] !== 'saglik';
+    seen.add(s[0]); out.push([s[0], same ? (o && o.emoji) || t.emoji : s[1], same ? (o && o.label) || t.name : s[2], tid]);
   }
   // + ekranında olmayanlar (dergi/gazete, oyunlar) yakın türün arkasına
   const AFTER = { i_magazine: 'book', i_ps5: 'film' };

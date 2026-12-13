@@ -25,7 +25,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
     if (u.startsWith('http://app.test')) return route.fulfill({ body: `<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"></head><body>${body}</body></html>`, contentType: 'text/html' });
     return route.abort(); });
   await page.goto('http://app.test/'); await page.waitForTimeout(900);
-  await page.click('.tab:has-text("Arşiv")'); await page.waitForTimeout(200); await page.click('.archlist .row:has(.title:text-is("Dizi"))'); await page.waitForTimeout(300);
+  await page.click('.tab:has-text("Arşiv")'); await page.waitForTimeout(200); await page.click('.archlist .row:has(.title:text-is("Dizi izleme"))'); await page.waitForTimeout(300);
   const rows = async () => (await page.locator('#series-list .series-row .title').allTextContents()).join(',');
   console.log('tab izliyorum:', await rows(), '|', (await page.textContent('#series-list')).replace(/\s+/g, ' ').trim());
   await page.evaluate(() => document.querySelector('#series-tabs').scrollIntoView({ block: 'center' })); await page.waitForTimeout(150); await page.screenshot({ path: S + 'v0.72-dizi-liste.png' });

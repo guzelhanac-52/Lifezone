@@ -63,7 +63,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); 
   ok(ft.includes('Ortalama puanım') && ft.includes('7 / 10') && ft.includes('Farklı film') && ft.includes('Test Filmi') && ft.includes('Netflix'), 'Film: ortalama puan, farklı film, tekrar izlenen, platform');
   await page.screenshot({ path: S + 'arch4-film.png' });
   // v0.63.3: her bölümün en altında 'Tüm … verilerimi göster'
-  ok((await page.textContent('#all-recs')).includes('Tüm film verilerimi göster (2)'), 'Film: tüm verilerimi göster düğmesi');
+  ok((await page.textContent('#all-recs')).includes('Tüm film izleme verilerimi göster (2)'), 'v0.73 Film izleme: tüm verilerimi göster düğmesi');
   await page.click('#all-recs'); await page.waitForTimeout(200);
   ok((await page.locator('#all-log .row').count()) === 2, 'Film: tüm kayıtlar sayfası');
   await page.screenshot({ path: S + 'arch4b-all.png' });
