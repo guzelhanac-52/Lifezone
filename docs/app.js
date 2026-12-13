@@ -499,7 +499,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.75';
+const APP_VERSION = 'v0.76';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -4181,7 +4181,7 @@ function StatsScreen({ section = null, asTab = false }) {
     book: BookStats, series: SeriesStats, health: HealthStats, labs: LabStats, imaging: ImagingStats, drugs: DrugStats, allergies: AllergyList, wardrobe: Wardrobe, products: ProductStats,
     treats: () => html`<${ImagingStats} fid="treats" />`, reports: () => html`<${ImagingStats} fid="reports" />`, vaccines: () => html`<${ImagingStats} fid="vaccines" />`,
     food: () => html`<${EventStats} typeId="food" />`, breakfast: () => html`<${MealStats} meal="Kahvaltı" />`, lunch: () => html`<${MealStats} meal="Öğle yemeği" />`,
-    dinner: () => html`<${MealStats} meal="Akşam yemeği" />`, snack: () => html`<${MealStats} meal="Ara öğün" />`, film: () => html`<${FilmStats} /><${ItemShelf} types=${['i_film']} title="Bütün filmlerim" quiet=${true} /><div class="section-h">İzlemeler</div><${EventStats} typeId="film" />`, theatre: () => html`<${EventStats} typeId="theatre" />`,
+    dinner: () => html`<${MealStats} meal="Akşam yemeği" />`, snack: () => html`<${MealStats} meal="Ara öğün" />`, film: () => html`<${FilmStats} /><${ItemShelf} types=${['i_film']} title="Bütün filmlerim" quiet=${true} /><div class="section-h">İzlemeler</div><${EventStats} typeId="film" />`, theatre: () => html`<${TheatreStats} /><div class="section-h">Gidişler</div><${EventStats} typeId="theatre" />`,
     concert: () => html`<${EventStats} typeId="concert" />`, match: () => html`<${EventStats} typeId="match" />`, education: () => html`<${EventStats} typeId="education" />`,
     exam: () => html`<${EventStats} typeId="exam" />`,
     magazine: () => html`<${ItemShelf} types=${['i_magazine']} />`, newspaper: () => html`<${ItemShelf} types=${['i_newspaper']} />`, games: () => html`<${ItemShelf} types=${['i_ps5', 'i_pc']} />`, shopping: () => html`<${EventStats} typeId="shopping" />`, visit: () => html`<${EventStats} typeId="visit" />`,
@@ -4392,6 +4392,93 @@ function FilmStats() {
     <${FilmByRelease} films=${films} />
     ${best.length > 0 && html`<div class="section-h">En yüksek puan verdiğim filmler</div><div id="film-best"><${HBars} rows=${best.map((x) => ({ id: x.it.id, name: x.it.title || 'Adsız', value: Math.round(x.r * 10) / 10 }))} fmt=${(v) => F.num(v) + ' / 10'} onPick=${(r) => Nav.push(ItemDetail, { id: r.id })} /></div>`}
     ${dist.length > 1 && html`<div class="section-h">Puan dağılımı</div><${HBars} rows=${dist} fmt=${(v) => v + ' film'} />`}
+  </div>`;
+}
+
+// ---------- v0.76: Arşiv › Tiyatro istatistikleri ----------
+/** Tiyatro sayısı / harcaması grafiği: Aylık (yıl yıl) / Yıllık. */
+function TheatreCount({ all }) {
+  const [unit, setUnit] = useState('month');
+  const [what, setWhat] = useState('count');
+  const [off, setOff] = useState(0);
+  const p = period('year', off);
+  const first = all.reduce((m, a) => Math.min(m, a.start), Infinity);
+  const nowY = new Date().getFullYear();
+  const y0 = Math.min(nowY - 4, isFinite(first) ? new Date(first).getFullYear() : nowY);
+  const yb = []; for (let y = y0; y <= nowY; y++) yb.push({ s: new Date(y, 0, 1).getTime(), e: new Date(y + 1, 0, 1).getTime(), label: String(y), long: String(y) });
+  const val = what === 'spent' ? actSpent : () => 1;
+  const data = fill(unit === 'year' ? yb : buckets('year', p), all, (a) => a.start, val);
+  const fmt = what === 'spent' ? F.money : (v) => v + ' oyun';
+  const word = what === 'spent' ? 'tiyatro harcaması' : 'tiyatroya gidiş';
+  return html`<div class="section-h">${unit === 'year' ? 'Yıllık' : 'Aylık'} ${word}</div>
+    <div class="chips" id="th-what">${[['count', 'Gidiş sayısı'], ['spent', 'Harcama']].map(([k, l]) => html`<button class=${'chip' + (what === k ? ' on' : '')} onClick=${() => setWhat(k)}>${l}</button>`)}</div>
+    <div class="chips" id="th-units" style=${{ marginTop: '6px' }}>${[['month', 'Aylık'], ['year', 'Yıllık']].map(([k, l]) => html`<button class=${'chip' + (unit === k ? ' on' : '')} onClick=${() => { setUnit(k); setOff(0); }}>${l}</button>`)}</div>
+    ${unit === 'month' && html`<div class="cal-h" style=${{ margin: '8px 0 0' }}>
+      <button class="iconbtn" aria-label="Önceki yıl" disabled=${!(first < p.s)} onClick=${() => setOff(off - 1)}><${Icon} name="back" size=${16} /></button>
+      <h2 style=${{ fontSize: '16px' }}>${p.label}</h2>
+      <button class="iconbtn" aria-label="Sonraki yıl" disabled=${off >= 0} onClick=${() => setOff(off + 1)}><${Icon} name="right" size=${16} /></button>
+    </div>`}
+    <div id="th-count"><${BarChart} data=${data} fmt=${fmt} label=${unit === 'year' ? 'Yıllara göre ' + word : p.label + ' · aylık ' + word} /></div>`;
+}
+function TheatreStats() {
+  useStore();
+  const all = Store.list('activities').filter((a) => a.typeId === 'theatre' && !a.approx && a.start <= Date.now()).sort((a, b) => b.start - a.start);
+  if (!all.length) return null;
+  const yr = new Date().getFullYear(), y0 = new Date(yr, 0, 1).getTime();
+  const nm = (a) => ((a.values && a.values.name) || '').trim();
+  const plays = new Set(all.map(nm).filter(Boolean).map((x) => x.toLocaleLowerCase(TR))).size;
+  const yAll = all.filter((a) => a.start >= y0);
+  const paid = all.filter((a) => actSpent(a) > 0), spent = paid.reduce((t, a) => t + actSpent(a), 0), ySpent = yAll.reduce((t, a) => t + actSpent(a), 0);
+  const durL = all.filter((a) => Q.duration(a) > 0), totalDur = durL.reduce((t, a) => t + Q.duration(a), 0);
+  const longest = durL.reduce((b, a) => (!b || Q.duration(a) > Q.duration(b) ? a : b), null), shortest = durL.reduce((b, a) => (!b || Q.duration(a) < Q.duration(b) ? a : b), null);
+  const priciest = paid.reduce((b, a) => (!b || actSpent(a) > actSpent(b) ? a : b), null);
+  const rew = evCount(all, (v) => (v.name || '').trim()).filter((r) => r.value > 1);
+  const cast = evCount(all, (v) => v.cast).slice(0, 10);
+  const castN = evCount(all, (v) => v.cast).length;
+  const genres = evCount(all, (v) => v.genre);
+  const out = all.filter((a) => !evHome(a));
+  const halls = evCount(out, (v, a) => a.placeId || null).filter((r) => Store.get('places', r.name)).slice(0, 8).map((r) => ({ id: r.name, name: Store.get('places', r.name).name, value: r.value }));
+  const rs = {}; for (const a of out) { const r = a.values && a.values.placeRate; if (a.placeId && typeof r === 'number' && r > 0) (rs[a.placeId] = rs[a.placeId] || []).push(r); }
+  const hallR = Object.entries(rs).filter(([id]) => Store.get('places', id)).map(([id, l]) => ({ id, name: Store.get('places', id).name, value: Math.round((l.reduce((t, x) => t + x, 0) / l.length) * 10) / 10 })).sort((a, b) => b.value - a.value).slice(0, 8);
+  const sellers = evCount(all, (v, a) => a.ticket && a.ticket.seller);
+  const one = (a, sub) => a ? html`<div style=${{ overflow: 'hidden', textOverflow: 'ellipsis' }}>${nm(a) || 'Adsız oyun'}</div><small class="muted">${sub}</small>` : '–';
+  const BTile = ({ k, a, sub, id }) => html`<button class="tile tap" id=${id} style=${{ textAlign: 'left', font: 'inherit', color: 'inherit', border: 'none' }} onClick=${a && (() => Nav.push(ActivityDetail, { id: a.id }))} disabled=${!a}><div class="k">${k}</div><div class="v" style=${{ fontSize: '15px' }}>${one(a, sub)}</div></button>`;
+  return html`<div id="th-stats">
+    <div class="section-h">Tiyatrom</div>
+    <div class="tiles">
+      <${Tile} k="Toplam gidiş" v=${all.length + ' oyun'} />
+      <${Tile} k=${String(yr)} v=${yAll.length + ' oyun'} />
+      <${Tile} k="Farklı oyun" v=${plays} />
+    </div>
+    <div class="tiles" style=${{ marginTop: '8px' }}>
+      <${Tile} k="Tekrar izlenen" v=${rew.length + ' oyun'} />
+      <${Tile} k="Farklı oyuncu" v=${castN} />
+      <${Tile} k="Toplam süre" v=${totalDur ? fmtHours(totalDur) : '–'} />
+    </div>
+    <div class="tiles two" style=${{ marginTop: '8px' }}>
+      <${BTile} k="İlk tiyatrom" a=${all[all.length - 1]} sub=${F.shortDate(all[all.length - 1].start)} id="th-first" />
+      <${BTile} k="Son tiyatrom" a=${all[0]} sub=${F.shortDate(all[0].start)} id="th-last" />
+    </div>
+    ${durL.length > 0 && html`<div class="section-h">Oyun süresi</div>
+    <div class="tiles two">
+      <${BTile} k="En uzun oyun" a=${longest} sub=${longest && F.dur(Q.duration(longest))} id="th-longest" />
+      <${BTile} k="En kısa oyun" a=${shortest} sub=${shortest && F.dur(Q.duration(shortest))} id="th-shortest" />
+    </div>
+    <div class="tiles two" style=${{ marginTop: '8px' }}><${Tile} k="Ortalama süre" v=${F.dur(Math.round(totalDur / durL.length))} /><${Tile} k="Süresi bilinen" v=${durL.length + ' oyun'} /></div>`}
+    <${TheatreCount} all=${all} />
+    <div class="section-h">🎟️ Bilet</div>
+    <div class="tiles">
+      <${Tile} k="Toplam harcama" v=${spent ? F.money(spent) : '–'} cls=${spent ? 'expense' : ''} />
+      <${Tile} k=${yr + ' harcama'} v=${ySpent ? F.money(ySpent) : '–'} cls=${ySpent ? 'expense' : ''} />
+      <${Tile} k="Ort. bilet" v=${paid.length ? F.money(spent / paid.length) : '–'} />
+    </div>
+    ${priciest && html`<div class="tiles two" style=${{ marginTop: '8px' }}><${BTile} k="En pahalı bilet" a=${priciest} sub=${F.money(actSpent(priciest))} id="th-priciest" /><${Tile} k="Ücretli gidiş" v=${paid.length + ' oyun'} /></div>`}
+    ${sellers.length > 0 && html`<div class="section-h">Bileti nereden aldım</div><${HBars} rows=${sellers.slice(0, 8)} fmt=${(x) => x + ' kez'} />`}
+    ${rew.length > 0 && html`<div class="section-h">Tekrar izlediğim oyunlar</div><div id="th-rew"><${HBars} rows=${rew.slice(0, 10)} fmt=${(x) => x + ' kez'} /></div>`}
+    ${cast.length > 0 && html`<div class="section-h">En sık izlediğim oyuncular</div><div id="th-cast"><${HBars} rows=${cast} fmt=${(x) => x + ' oyun'} /></div>`}
+    ${genres.length > 0 && html`<div class="section-h">Türlere göre</div><div id="th-genre"><${HBars} rows=${genres} fmt=${(x) => x + ' oyun'} /></div>`}
+    ${halls.length > 0 && html`<div class="section-h">En çok gittiğim salonlar</div><div id="th-halls"><${HBars} rows=${halls} fmt=${(x) => x + ' kez'} onPick=${(r) => Nav.push(PlaceSummary, { id: r.id })} /></div>`}
+    ${hallR.length > 0 && html`<div class="section-h">Salon puanlarım</div><div id="th-hallrate"><${HBars} rows=${hallR} fmt=${(v) => F.num(v) + ' / 5 ⭐'} onPick=${(r) => Nav.push(PlaceSummary, { id: r.id })} /></div>`}
   </div>`;
 }
 
