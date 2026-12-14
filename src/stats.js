@@ -209,7 +209,7 @@ function StatsScreen({ section = null, asTab = false }) {
     treats: () => html`<${ImagingStats} fid="treats" />`, reports: () => html`<${ImagingStats} fid="reports" />`, vaccines: () => html`<${ImagingStats} fid="vaccines" />`,
     food: () => html`<${EventStats} typeId="food" />`, breakfast: () => html`<${MealStats} meal="Kahvaltı" />`, lunch: () => html`<${MealStats} meal="Öğle yemeği" />`,
     dinner: () => html`<${MealStats} meal="Akşam yemeği" />`, snack: () => html`<${MealStats} meal="Ara öğün" />`, film: () => html`<${FilmStats} /><${ItemShelf} types=${['i_film']} title="Bütün filmlerim" quiet=${true} /><div class="section-h">İzlemeler</div><${EventStats} typeId="film" />`, theatre: () => html`<${TheatreStats} /><div class="section-h">Gidişler</div><${EventStats} typeId="theatre" />`,
-    concert: () => html`<${ConcertStats} /><div class="section-h">Gidişler</div><${EventStats} typeId="concert" />`, match: () => html`<${EventStats} typeId="match" />`, education: () => html`<${EventStats} typeId="education" />`,
+    concert: () => html`<${ConcertStats} /><div class="section-h">Gidişler</div><${EventStats} typeId="concert" />`, match: () => html`<${MatchStats} /><div class="section-h">Müsabakalar</div><${EventStats} typeId="match" />`, education: () => html`<${EventStats} typeId="education" />`,
     exam: () => html`<${EventStats} typeId="exam" />`,
     magazine: () => html`<${ItemShelf} types=${['i_magazine']} />`, newspaper: () => html`<${ItemShelf} types=${['i_newspaper']} />`, games: () => html`<${ItemShelf} types=${['i_ps5', 'i_pc']} />`, shopping: () => html`<${EventStats} typeId="shopping" />`, visit: () => html`<${EventStats} typeId="visit" />`,
   };
@@ -424,7 +424,7 @@ function FilmStats() {
 
 // ---------- v0.76: Arşiv › Tiyatro istatistikleri ----------
 /** Tiyatro sayısı / harcaması grafiği: Aylık (yıl yıl) / Yıllık. */
-function TheatreCount({ all, u = 'oyun', w = ['tiyatro harcaması', 'tiyatroya gidiş'], idp = 'th', defUnit = 'month' }) {
+function TheatreCount({ all, u = 'oyun', w = ['tiyatro harcaması', 'tiyatroya gidiş'], idp = 'th', defUnit = 'month', whatL = ['Gidiş sayısı', 'Harcama'], head = null }) {
   const [unit, setUnit] = useState(defUnit);
   const [what, setWhat] = useState('count');
   const [off, setOff] = useState(0);
@@ -437,8 +437,8 @@ function TheatreCount({ all, u = 'oyun', w = ['tiyatro harcaması', 'tiyatroya g
   const data = fill(unit === 'year' ? yb : buckets('year', p), all, (a) => a.start, val);
   const fmt = what === 'spent' ? F.money : (v) => v + ' ' + u;
   const word = what === 'spent' ? w[0] : w[1];
-  return html`<div class="section-h">${unit === 'year' ? 'Yıllık' : 'Aylık'} ${word}</div>
-    <div class="chips" id=${idp + '-what'}>${[['count', 'Gidiş sayısı'], ['spent', 'Harcama']].map(([k, l]) => html`<button class=${'chip' + (what === k ? ' on' : '')} onClick=${() => setWhat(k)}>${l}</button>`)}</div>
+  return html`<div class="section-h">${unit === 'year' ? 'Yıllık' : 'Aylık'} ${word}</div>${head}
+    <div class="chips" id=${idp + '-what'} style=${head ? { marginTop: '6px' } : null}>${[['count', whatL[0]], ['spent', whatL[1]]].map(([k, l]) => html`<button class=${'chip' + (what === k ? ' on' : '')} onClick=${() => setWhat(k)}>${l}</button>`)}</div>
     <div class="chips" id=${idp + '-units'} style=${{ marginTop: '6px' }}>${[['month', 'Aylık'], ['year', 'Yıllık']].map(([k, l]) => html`<button class=${'chip' + (unit === k ? ' on' : '')} onClick=${() => { setUnit(k); setOff(0); }}>${l}</button>`)}</div>
     ${unit === 'month' && html`<div class="cal-h" style=${{ margin: '8px 0 0' }}>
       <button class="iconbtn" aria-label="Önceki yıl" disabled=${!(first < p.s)} onClick=${() => setOff(off - 1)}><${Icon} name="back" size=${16} /></button>
@@ -571,6 +571,63 @@ function ConcertStats() {
     ${sellers.length > 0 && html`<div class="section-h">Bileti nereden aldım</div><${HBars} rows=${sellers.slice(0, 8)} fmt=${(x) => x + ' kez'} />`}
     ${halls.length > 0 && html`<div class="section-h">En çok gittiğim salonlar</div><div id="co-halls"><${HBars} rows=${halls} fmt=${(x) => x + ' kez'} onPick=${(r) => Nav.push(PlaceSummary, { id: r.id })} /></div>`}
     ${hallR.length > 0 && html`<div class="section-h">Salon puanlarım</div><div id="co-hallrate"><${HBars} rows=${hallR} fmt=${(v) => F.num(v) + ' / 5 ⭐'} onPick=${(r) => Nav.push(PlaceSummary, { id: r.id })} /></div>`}
+  </div>`;
+}
+
+// ---------- v0.78: Arşiv › Spor müsabakası istatistikleri ----------
+const MT_EMO = { Futbol: '⚽', Basketbol: '🏀', Voleybol: '🏐', Tenis: '🎾', 'Formula 1': '🏎️', Diğer: '🏟️' };
+const mtNum = (x) => (x === '' || x == null || isNaN(Number(x)) ? null : Number(x));
+const mtTotal = (a) => { const v = a.values || {}, x = mtNum(v.score1), y = mtNum(v.score2); return x == null || y == null ? null : x + y; };
+const mtName = (a) => { const v = a.values || {}; return v.team1 && v.team2 ? v.team1 + ' - ' + v.team2 : (v.name || v.gp || v.org || 'Müsabaka'); };
+const mtScore = (a) => { const v = a.values || {}; return mtNum(v.score1) + '-' + mtNum(v.score2); };
+function MatchStats() {
+  useStore();
+  const [br, setBr] = useState('all');
+  const all = Store.list('activities').filter((a) => a.typeId === 'match' && !a.approx && a.start <= Date.now()).sort((a, b) => b.start - a.start);
+  if (!all.length) return null;
+  const yr = new Date().getFullYear(), y0 = new Date(yr, 0, 1).getTime();
+  const brOf = (a) => (a.values && a.values.branch) || 'Diğer';
+  const branches = evCount(all, (v) => v.branch || 'Diğer').map((r) => ({ ...r, icon: MT_EMO[r.name] || '🏟️' }));
+  const brChips = ['Futbol', 'Basketbol', ...branches.map((r) => r.name).filter((n) => n !== 'Futbol' && n !== 'Basketbol')];
+  const shown = br === 'all' ? all : all.filter((a) => brOf(a) === br);
+  const stad = all.filter((a) => (a.values || {}).where !== 'Evde / TV');
+  const yAll = all.filter((a) => a.start >= y0);
+  const stadiums = evCount(stad, (v, a) => a.placeId || null).filter((r) => Store.get('places', r.name)).slice(0, 10).map((r) => ({ id: r.name, name: Store.get('places', r.name).name, value: r.value }));
+  const orgs = evCount(all, (v) => v.org).slice(0, 10);
+  const teams = evCount(all, (v) => [v.team1, v.team2]).slice(0, 10);
+  const top = (b) => all.filter((a) => brOf(a) === b && mtTotal(a) != null).reduce((m, a) => (!m || mtTotal(a) > mtTotal(m) ? a : m), null);
+  const fb = top('Futbol'), bb = top('Basketbol'), vb = top('Voleybol');
+  const paid = stad.filter((a) => actSpent(a) > 0), spent = paid.reduce((t, a) => t + actSpent(a), 0);
+  const one = (k, a, sub, id) => html`<button class="tile tap" id=${id} style=${{ textAlign: 'left', font: 'inherit', color: 'inherit', border: 'none' }} onClick=${a && (() => Nav.push(ActivityDetail, { id: a.id }))} disabled=${!a}><div class="k">${k}</div><div class="v" style=${{ fontSize: '15px' }}>${a ? html`<div style=${{ overflow: 'hidden', textOverflow: 'ellipsis' }}>${mtName(a)}</div><small class="muted">${sub}</small>` : '–'}</div></button>`;
+  const big = (k, r, sub, id, onPick) => html`<button class="tile tap" id=${id} style=${{ textAlign: 'left', font: 'inherit', color: 'inherit', border: 'none' }} onClick=${r && onPick ? () => onPick(r) : undefined} disabled=${!r}><div class="k">${k}</div><div class="v" style=${{ fontSize: '15px' }}>${r ? html`<div style=${{ overflow: 'hidden', textOverflow: 'ellipsis' }}>${r.icon ? r.icon + ' ' : ''}${r.name}</div><small class="muted">${sub}</small>` : '–'}</div></button>`;
+  const chips = html`<div class="chips" id="mt-br">${[['all', 'Tümü'], ...brChips.map((b) => [b, (MT_EMO[b] || '') + ' ' + b])].map(([k, l]) => html`<button class=${'chip' + (br === k ? ' on' : '')} onClick=${() => setBr(k)}>${l}</button>`)}</div>`;
+  return html`<div id="mt-stats">
+    <div class="section-h">Müsabakalarım</div>
+    <div class="tiles">
+      <${Tile} k="Toplam" v=${all.length + ' maç'} />
+      <${Tile} k=${String(yr)} v=${yAll.length + ' maç'} />
+      <${Tile} k="Stadyumda" v=${stad.length + ' maç'} />
+    </div>
+    <div class="tiles two" style=${{ marginTop: '8px' }}>
+      ${big('En çok izlediğim branş', branches[0], branches[0] && branches[0].value + ' maç', 'mt-topbr')}
+      ${big('En çok gittiğim stadyum', stadiums[0], stadiums[0] && stadiums[0].value + ' kez', 'mt-topst', (r) => Nav.push(PlaceSummary, { id: r.id }))}
+    </div>
+    <div class="tiles two" style=${{ marginTop: '8px' }}>
+      ${big('En çok gittiğim organizasyon', orgs[0], orgs[0] && orgs[0].value + ' maç', 'mt-toporg')}
+      ${big('En çok izlediğim takım', teams[0], teams[0] && teams[0].value + ' maç', 'mt-topteam')}
+    </div>
+    <${TheatreCount} all=${shown} u="maç" w=${['bilet harcaması', 'müsabaka']} idp="mt" defUnit="year" whatL=${['Maç sayısı', 'Harcama']} head=${chips} />
+    ${(fb || bb || vb) && html`<div class="section-h">Rekor maçlar</div>
+    <div class="tiles two">
+      ${one('⚽ En gollü maç', fb, fb && mtScore(fb) + ' · ' + mtTotal(fb) + ' gol · ' + F.shortDate(fb.start), 'mt-goals')}
+      ${one('🏀 En yüksek sayılı maç', bb, bb && mtScore(bb) + ' · ' + mtTotal(bb) + ' sayı · ' + F.shortDate(bb.start), 'mt-points')}
+    </div>
+    ${vb && html`<div class="tiles two" style=${{ marginTop: '8px' }}>${one('🏐 En çok setli maç', vb, mtScore(vb) + ' · ' + F.shortDate(vb.start), 'mt-sets')}</div>`}`}
+    <div class="section-h">Branşlar</div><div id="mt-branch"><${HBars} rows=${branches} fmt=${(x) => x + ' maç'} onPick=${(r) => setBr(r.name)} /></div>
+    ${stadiums.length > 0 && html`<div class="section-h">En çok gittiğim stadyum / salonlar</div><div id="mt-stadiums"><${HBars} rows=${stadiums} fmt=${(x) => x + ' kez'} onPick=${(r) => Nav.push(PlaceSummary, { id: r.id })} /></div>`}
+    ${orgs.length > 0 && html`<div class="section-h">Organizasyonlar</div><div id="mt-orgs"><${HBars} rows=${orgs} fmt=${(x) => x + ' maç'} /></div>`}
+    ${teams.length > 0 && html`<div class="section-h">En çok izlediğim takımlar</div><div id="mt-teams"><${HBars} rows=${teams} fmt=${(x) => x + ' maç'} /></div>`}
+    ${spent > 0 && html`<div class="section-h">🎟️ Bilet</div><div class="tiles"><${Tile} k="Toplam harcama" v=${F.money(spent)} cls="expense" /><${Tile} k="Ücretli maç" v=${paid.length} /><${Tile} k="Ort. bilet" v=${F.money(spent / paid.length)} /></div>`}
   </div>`;
 }
 
