@@ -499,7 +499,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.79';
+const APP_VERSION = 'v0.80';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -4208,7 +4208,7 @@ function StatsScreen({ section = null, asTab = false }) {
     <div class="group archlist">${list.map(([k, e, n, tid]) => html`<${ArchRow} k=${k} e=${e} n=${n} tid=${tid} onPick=${setSec} />`)}</div>`;
   else if (cur === 'saglik') content = html`
     <div class="group archlist" style=${{ marginTop: '12px' }}>${ARCH_HEALTH.map(([k, e, n]) => html`<${ArchRow} k=${k} e=${e} n=${n} onPick=${setSec} />`)}</div>
-    <div class="section-h">Hastane ziyaretleri</div><${EventStats} typeId="hospital" />`;
+    <${HospitalStats} /><div class="section-h">Hastane ziyaretleri</div><${EventStats} typeId="hospital" />`;
   else if (S[cur]) { const C = S[cur]; content = html`<${C} />`; }
   else content = html`${periodBar}<${Body} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />
     ${cur === 'acts' && html`<div class="section-h" style=${{ marginTop: '22px' }}>Arşive eklenen / biten</div><${ItemStats} unit=${unit} p=${p} prev=${prev} firstYear=${firstYear} />`}`;
@@ -5962,7 +5962,7 @@ function SeriesExtra({ all: dated, y0, y1, ms, me, yr }) {
 
 // ---------- Sağlık ölçümleri ----------
 /** Zamana göre çizgi grafik: noktaya dokununca tarih ve değer. bands: [alt, üst] normal aralığı (soluk şerit). */
-function LineChart({ points, fmt, title, color = 'var(--accent)', band }) {
+function LineChart({ points, fmt, title, color = 'var(--accent)', band, dotColor }) {
   const [sel, setSel] = useState(null);
   const W = 340, H = 170, L = 30, R = 8, T = 12, B = 20;
   const vs = points.map((p) => p.v);
@@ -5990,7 +5990,7 @@ function LineChart({ points, fmt, title, color = 'var(--accent)', band }) {
       ${ticks.map((v) => html`<g><line x1=${L} x2=${W - R} y1=${y(v)} y2=${y(v)} class="grid-soft" /><text x=${L - 4} y=${y(v) + 3.5} class="tick" text-anchor="end">${F.num(Math.round(v * 10) / 10)}</text></g>`)}
       <line x1=${L} x2=${W - R} y1=${H - B} y2=${H - B} class="axis" />
       ${points.length > 1 && html`<path d=${d} fill="none" stroke=${color} stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" />`}
-      ${points.map((p, i) => html`<g><circle cx=${x(p.t)} cy=${y(p.v)} r=${sel === i ? 5 : points.length > 40 ? 2 : 3.2} fill=${color} />
+      ${points.map((p, i) => html`<g><circle cx=${x(p.t)} cy=${y(p.v)} r=${sel === i ? 5 : points.length > 40 ? 2 : 3.2} fill=${(dotColor && dotColor(p)) || color} />
         <circle cx=${x(p.t)} cy=${y(p.v)} r="13" fill="transparent" onClick=${() => setSel(sel === i ? null : i)} onMouseEnter=${() => setSel(i)} /></g>`)}
       ${yrs ? yrs.map((yy) => { const xx = x(new Date(yy, 0, 1).getTime()); return html`<g><line x1=${xx} x2=${xx} y1=${T} y2=${H - B} class="grid-soft" /><text x=${xx} y=${H - 5} class="tick" text-anchor="middle">${yy}</text></g>`; }) : html`
       <text x=${L} y=${H - 5} class="tick">${dShort(t0)}</text>
@@ -6057,10 +6057,35 @@ function HealthStats() {
 const labDiff = (a, b) => { if (a == null || b == null) return ''; const d = Math.round((b - a) * 100) / 100; return d === 0 ? '=' : (d > 0 ? '▲ +' : '▼ −') + F.num(Math.abs(d)); };
 /** v0.49.3: tahlilin tarihi (Tahlil tarihi girildiyse o, yoksa ziyaret günü). */
 const labTime = (a) => a.values.labDate || a.start;
+// v0.80 (Ahmet): aynı addaki değerin geçmişle kıyası: özet tablo (son/önceki/değişim/eğilim/durum), referans çubuğu, eğilim cümlesi.
+const LAB_GROUPS = [['Kan sayımı', 'Hemoglobin (HGB)'], ['Şeker', 'Glukoz (açlık kan şekeri)'], ['Kolesterol', 'Kolesterol (total)'], ['Karaciğer, kas, pankreas', 'ALT'], ['Böbrek', 'Kreatinin'],
+  ['Elektrolitler', 'Sodyum'], ['Demir, vitaminler', 'Demir'], ['Tiroit', 'TSH'], ['Diğer', 'CRP']];
+const LAB_ALIAS = { Folat: 'folik asit folat', 'B12 vitamini': 'kobalamin', 'D vitamini (25-OH)': 'd vitamini', 'Glukoz (açlık kan şekeri)': 'şeker', 'Trigliserit': 'trigliserid', 'Sedimantasyon': 'sedim' };
+const labGroupOf = (() => { const m = {}; let g = 'Diğer'; for (const [n] of LAB_TESTS) { const x = LAB_GROUPS.find((y) => y[1] === n); if (x) g = x[0]; m[n] = g; } return (n) => m[n] || 'Diğer'; })();
+const labOrder = (n) => { const i = LAB_TESTS.findIndex((x) => x[0] === n); return i < 0 ? 999 : i; };
+/** Son (en çok 3) sonucun doğrusal eğilimi: 1 artıyor, -1 azalıyor, 0 sabit; ölçek referans aralığı (yoksa ortalama). */
+function labTrend(vs, lo, hi) {
+  if (vs.length < 2) return null;
+  const q = vs.slice(-3), n = q.length, mx = (n - 1) / 2, my = q.reduce((t, v) => t + v, 0) / n;
+  let num = 0, den = 0; q.forEach((v, i) => { num += (i - mx) * (v - my); den += (i - mx) ** 2; });
+  const ch = (num / den) * (n - 1), sc = lo != null && hi != null && hi > lo ? hi - lo : Math.abs(my) || 1;
+  return Math.abs(ch / sc) < 0.05 ? 0 : ch > 0 ? 1 : -1;
+}
+const LAB_TR = { 1: ['↗', 'Artıyor'], '-1': ['↘', 'Azalıyor'], 0: ['→', 'Sabit'] };
+const labPct = (a, b) => (a ? (b - a) / Math.abs(a) * 100 : null);
+const pctTxt = (x) => (x == null || !isFinite(x) ? '' : (x > 0 ? '+%' : x < 0 ? '−%' : '%') + F.num(Math.round(Math.abs(x))));
+/** Son sonucun referans aralığındaki yeri (yeşil şerit = aralık). */
+function LabBar({ v, lo, hi }) {
+  if (v == null || lo == null || hi == null || !(hi > lo)) return null;
+  const w = hi - lo, a = lo - w * 0.5, b = hi + w * 0.5, X = (t) => 2 + (Math.min(b, Math.max(a, t)) - a) / (b - a) * 60, out = v < lo || v > hi;
+  return html`<svg class="labbar" width="64" height="10" viewBox="0 0 64 10" aria-hidden="true"><rect x="2" y="3.5" width="60" height="3" rx="1.5" class="lb-bg" /><rect x=${X(lo)} y="3" width=${X(hi) - X(lo)} height="4" rx="2" class="lb-ok" /><circle cx=${X(v)} cy="5" r="3.6" class=${out ? 'lb-out' : 'lb-in'} /></svg>`;
+}
+
 function LabStats() {
   useStore();
   const tests = Store.list('activities').filter((a) => a.start <= Date.now() && !a.approx && a.values && Array.isArray(a.values.labs) && a.values.labs.some((r) => r && r.n)).sort((a, b) => labTime(a) - labTime(b));
   const [ia, setA] = useState(null), [ib, setB] = useState(null), [sel, setSel] = useState(null);
+  const [q, setQ] = useState(''), [grp, setGrp] = useState(''), [rng, setRng] = useState('all');
   if (!tests.length) return html`<${Empty} title="Henüz tahlil yok">+ › Hastane ziyareti › Neler yapıldı: Tahlil. Sonuçları o kayda girersin.<//>`;
   const names = [];
   for (const a of tests) for (const r of a.values.labs) if (r && r.n && !names.includes(r.n)) names.push(r.n);
@@ -6073,11 +6098,47 @@ function LabStats() {
   const A = tests[ia ?? Math.max(0, tests.length - 2)], B = tests[ib ?? tests.length - 1];
   const cmpNames = names.filter((n) => val(A, n) != null || val(B, n) != null);
   const cur = names.includes(sel) ? sel : names[0];
-  const pts = tests.filter((a) => val(a, cur) != null).map((a) => ({ t: labTime(a), v: val(a, cur), id: a.id }));
+  const ptsAll = tests.filter((a) => val(a, cur) != null).map((a) => ({ t: labTime(a), v: val(a, cur), id: a.id }));
   const u = lastOf(cur, 'u'), fmt = (v) => F.num(v) + (u ? ' ' + u : '');
   const lo = lastOf(cur, 'lo'), hi = lastOf(cur, 'hi'), band = lo != null && hi != null ? [lo, hi] : null;
+  // v0.80: grafik dönemi (Tümü / Son 5 yıl / Son 1 yıl), yalnız sonuçlar 1 yıldan uzun aralıktaysa seçilir.
+  const longSpan = ptsAll.length > 1 && ptsAll[ptsAll.length - 1].t - ptsAll[0].t > 365 * 864e5;
+  const rFrom = !longSpan || rng === 'all' ? 0 : addMonths(new Date(), rng === '5y' ? -60 : -12).getTime();
+  const pts = ptsAll.filter((p) => p.t >= rFrom).length ? ptsAll.filter((p) => p.t >= rFrom) : ptsAll;
+  const outOf = (v, l, h) => (h != null && v > h ? 1 : l != null && v < l ? -1 : 0);
+  // v0.80: özet tablo satırları
+  const sumRows = names.map((n) => {
+    const vs = tests.map((a) => val(a, n)).filter((v) => v != null), l = lastOf(n, 'lo'), h = lastOf(n, 'hi');
+    const last = vs.length ? vs[vs.length - 1] : null, prev = vs.length > 1 ? vs[vs.length - 2] : null;
+    return { n, vs, last, prev, l, h, g: labGroupOf(n), st: last == null ? 0 : outOf(last, l, h), tr: labTrend(vs, l, h) };
+  }).sort((x, y) => labOrder(x.n) - labOrder(y.n));
+  const ql = q.trim().toLocaleLowerCase('tr');
+  const shown = sumRows.filter((r) => (!ql || (r.n + ' ' + (LAB_ALIAS[r.n] || '')).toLocaleLowerCase('tr').includes(ql)) && (!grp || (grp === 'out' ? r.st : r.g === grp)));
+  const groups = [...new Set(sumRows.map((r) => r.g))], nOut = sumRows.filter((r) => r.st).length;
+  const pick = (n) => { setSel(n); setTimeout(() => { const e = document.getElementById('lab-chart'); if (e && e.scrollIntoView) e.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50); };
+  const stTxt = (st) => (st > 0 ? 'Yüksek' : st < 0 ? 'Düşük' : '');
+  // v0.80: seçili değerin özeti ve eğilim cümlesi
+  const cv = ptsAll.map((p) => p.v), cTr = labTrend(cv, lo, hi), cLast = cv[cv.length - 1], cSt = cLast == null ? 0 : outOf(cLast, lo, hi);
+  const nOutCur = cv.filter((v) => outOf(v, lo, hi)).length;
+  const trendLine = cv.length > 1 && [
+    'Eğilim (son ' + Math.min(3, cv.length) + ' sonuç): ' + LAB_TR[cTr][0] + ' ' + LAB_TR[cTr][1].toLocaleLowerCase('tr') + '.',
+    'İlk sonuçtan (' + F.shortDate(ptsAll[0].t) + ') bu yana ' + labDiff(cv[0], cLast).replace(/^[▲▼] /, '') + (pctTxt(labPct(cv[0], cLast)) ? ' (' + pctTxt(labPct(cv[0], cLast)) + ')' : '') + '.',
+    cSt && cTr ? (cSt === -cTr ? 'Referans aralığına yaklaşıyor.' : 'Referans aralığından uzaklaşıyor.') : '',
+  ].filter(Boolean).join(' ');
   return html`
     <div class="tiles" style=${{ marginTop: '12px' }}><${Tile} k="Tahlil" v=${tests.length} /><${Tile} k="Değer" v=${names.length} /><${Tile} k="Son tahlil" v=${F.shortDate(labTime(tests[tests.length - 1]))} /></div>
+    <div class="section-h"><span>Değerlerin özeti</span><span class="right muted">${shown.length}</span></div>
+    <div class="group"><div class="field"><label for="lab-q">Ara</label><div class="ctl"><input class="in" id="lab-q" value=${q} placeholder="ör. folik asit, D vitamini" autocomplete="off" onInput=${(e) => setQ(e.target.value)} /></div></div></div>
+    <div class="chips" id="lab-groups" style=${{ marginTop: '8px' }}><button class=${'chip' + (!grp ? ' on' : '')} onClick=${() => setGrp('')}>Hepsi</button>
+      ${nOut > 0 && html`<button class=${'chip' + (grp === 'out' ? ' on' : '')} onClick=${() => setGrp(grp === 'out' ? '' : 'out')}>Referans dışı · ${nOut}</button>`}
+      ${groups.length > 1 && groups.map((g) => html`<button class=${'chip' + (grp === g ? ' on' : '')} onClick=${() => setGrp(grp === g ? '' : g)}>${g}</button>`)}</div>
+    <div class="group"><table class="ltab labsum" id="lab-sum"><thead><tr><th>Değer</th><th>Son</th><th>Değişim</th><th>Eğilim</th></tr></thead>
+      <tbody>${shown.map((r, i) => html`${!grp && !ql && (i === 0 || shown[i - 1].g !== r.g) && groups.length > 1 ? html`<tr class="lab-grp"><td colspan="4">${r.g}</td></tr>` : null}
+        <tr class=${'tap' + (cur === r.n ? ' on' : '')} onClick=${() => pick(r.n)}><td>${r.n}<br/><${LabBar} v=${r.last} lo=${r.l} hi=${r.h} /> <small class="muted">${[stTxt(r.st), r.vs.length > 1 ? r.vs.length + ' sonuç' : null].filter(Boolean).join(' · ')}</small></td>
+          <td class="num">${r.last == null ? '–' : html`<span class=${r.st ? 'lab-out' : ''}>${F.num(r.last)}${r.st > 0 ? ' ↑' : r.st < 0 ? ' ↓' : ''}</span>`}${r.prev != null && html`<br/><small class="muted">önce ${F.num(r.prev)}</small>`}</td>
+          <td class="num">${r.prev != null ? html`${labDiff(r.prev, r.last)}<br/><small class="muted">${pctTxt(labPct(r.prev, r.last))}</small>` : '–'}</td>
+          <td class="num">${r.tr == null ? '–' : html`<span title=${LAB_TR[r.tr][1]}>${LAB_TR[r.tr][0]}</span>`}</td></tr>`)}</tbody></table></div>
+    <p class="note">Satıra dokununca o değerin grafiği ve geçmişi açılır. Çubukta yeşil kısım referans aralığı, nokta son sonuç.</p>
     ${tests.length > 1 && html`<div class="section-h">İki tahlili karşılaştır</div>
       <div class="group"><div class="field"><label for="lab-a">Önceki</label><div class="ctl"><select class="in" id="lab-a" value=${String(tests.indexOf(A))} onChange=${(e) => setA(Number(e.target.value))}>${tests.map((a, i) => html`<option value=${String(i)}>${lbl(a)}</option>`)}</select></div></div>
         <div class="field"><label for="lab-b">Sonraki</label><div class="ctl"><select class="in" id="lab-b" value=${String(tests.indexOf(B))} onChange=${(e) => setB(Number(e.target.value))}>${tests.map((a, i) => html`<option value=${String(i)}>${lbl(a)}</option>`)}</select></div></div></div>
@@ -6085,14 +6146,53 @@ function LabStats() {
         <tbody>${cmpNames.map((n) => html`<tr><td>${n}<br/><small class="muted">${[lastOf(n, 'u'), refTxt(n) && 'ref. ' + refTxt(n)].filter(Boolean).join(' · ')}</small></td><td class="num">${cell(A, n)}</td><td class="num">${cell(B, n)}</td><td class="num">${labDiff(val(A, n), val(B, n))}</td></tr>`)}</tbody></table></div>`}
     <div class="section-h">Değerler</div>
     <div class="chips" id="lab-names" style=${{ flexWrap: 'wrap' }}>${names.map((n) => html`<button class=${'chip' + (cur === n ? ' on' : '')} onClick=${() => setSel(n)}>${n}</button>`)}</div>
-    ${pts.length ? html`<${LineChart} points=${pts} fmt=${fmt} title=${cur + ' · son sonuç'} color="#e11d48" band=${band} />
+    <div id="lab-chart"></div>
+    ${ptsAll.length > 0 && html`<div class="tiles" id="lab-cur-tiles" style=${{ marginTop: '10px' }}><${Tile} k="Son sonuç" v=${html`<span class=${cSt ? 'lab-out' : ''}>${F.num(cLast)}${cSt > 0 ? ' ↑' : cSt < 0 ? ' ↓' : ''}</span>`} />
+      <${Tile} k="En düşük / yüksek" v=${F.num(Math.min(...cv)) + ' / ' + F.num(Math.max(...cv))} /><${Tile} k=${band ? 'Referans dışı' : 'Sonuç'} v=${band ? nOutCur + ' / ' + cv.length : cv.length} /></div>`}
+    ${trendLine && html`<p class="note" id="lab-trend">${trendLine}</p>`}
+    ${longSpan && html`<div class="chips" id="lab-range" style=${{ marginTop: '8px' }}>${[['all', 'Tümü'], ['5y', 'Son 5 yıl'], ['1y', 'Son 1 yıl']].map(([k, t]) => html`<button class=${'chip' + (rng === k ? ' on' : '')} onClick=${() => setRng(k)}>${t}</button>`)}</div>`}
+    ${pts.length ? html`<${LineChart} points=${pts} fmt=${fmt} title=${cur + ' · son sonuç'} color="#e11d48" band=${band} dotColor=${(p) => (outOf(p.v, lo, hi) ? '#dc2626' : band ? '#16a34a' : null)} />
       ${refTxt(cur) && html`<p class="note">Referans aralığı (senin girdiğin): ${refTxt(cur)}${u ? ' ' + u : ''}${band ? '. Soluk şerit bu aralık.' : ''}</p>`}
       <div class="group"><table class="ltab" id="lab-hist"><thead><tr><th>Tarih</th><th>Sonuç</th><th>Önceki tahlile göre</th></tr></thead>
-        <tbody>${[...pts].reverse().map((p, i, arr) => html`<tr><td>${F.shortDate(p.t)}</td><td class="num">${cell(tests.find((a) => a.id === p.id), cur)}${u ? ' ' + u : ''}</td><td class="num">${arr[i + 1] ? labDiff(arr[i + 1].v, p.v) : '–'}</td></tr>`)}</tbody></table></div>`
+        <tbody>${[...ptsAll].reverse().map((p, i, arr) => html`<tr><td>${F.shortDate(p.t)}</td><td class="num">${cell(tests.find((a) => a.id === p.id), cur)}${u ? ' ' + u : ''}</td><td class="num">${arr[i + 1] ? html`${labDiff(arr[i + 1].v, p.v)}${pctTxt(labPct(arr[i + 1].v, p.v)) && html`<br/><small class="muted">${pctTxt(labPct(arr[i + 1].v, p.v))}</small>`}` : '–'}</td></tr>`)}</tbody></table></div>`
       : html`<div class="group"><div class="row muted">${cur} için henüz sonuç girilmedi.</div></div>`}
     <div class="section-h"><span>Tahliller</span><span class="right muted">${tests.length}</span></div>
     <div class="group">${[...tests].reverse().map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>
   `;
+}
+
+// ---------- v0.80 (Ahmet): hastane başvuru istatistikleri: aylık/yıllık başvuru, yazılan ilaç, tahlil; en çok kurum/branş/hekim ----------
+function HospitalStats() {
+  useStore();
+  const [what, setWhat] = useState('visit');
+  const all = Store.list('activities').filter((a) => a.typeId === 'hospital' && !a.approx && a.start <= Date.now()).sort((a, b) => b.start - a.start);
+  if (!all.length) return null;
+  const yr = new Date().getFullYear(), y0 = new Date(yr, 0, 1).getTime();
+  const drugsOf = (a) => (Array.isArray(a.values && a.values.drugs) ? a.values.drugs.filter(Boolean) : []);
+  const labsOf = (a) => Array.isArray(a.values && a.values.labs) && a.values.labs.some((r) => r && r.n);
+  const inst = (a) => { const v = a.values || {}; if (v.inst && String(v.inst).trim()) return String(v.inst).trim(); const p = a.placeId && Store.get('places', a.placeId); return p && p.id !== homeId() ? p.name : null; };
+  const drugEv = all.flatMap((a) => drugsOf(a).map(() => ({ start: a.start })));
+  const labEv = all.filter(labsOf).map((a) => ({ start: labTime(a) }));
+  const ago = (t) => { const d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 86400e3); return d <= 0 ? 'bugün' : d + ' gün önce'; };
+  const topOf = (f) => evCount(all, f)[0];
+  const tops = [['En çok gidilen kurum', topOf((v, a) => inst(a))], ['En çok gidilen branş', topOf((v) => v.branch)], ['En çok gidilen hekim', topOf((v) => v.doctor)], ['En sık tanı', topOf((v) => v.diag)]].filter((x) => x[1]);
+  const done = evCount(all, (v) => (Array.isArray(v.done) ? v.done : v.done ? [v.done] : []));
+  const drugN = evCount(all, (v) => (Array.isArray(v.drugs) ? v.drugs.map((x) => String(x).trim()) : [])).slice(0, 8);
+  const ys = [...new Set(all.map((a) => new Date(a.start).getFullYear()))].sort((a, b) => b - a);
+  const yRow = (y) => { const l = all.filter((a) => new Date(a.start).getFullYear() === y); return [y, l.length, l.reduce((t, a) => t + drugsOf(a).length, 0), l.filter(labsOf).length, l.reduce((t, a) => t + actSpent(a), 0)]; };
+  const W = { visit: [all, 'başvuru', ['hastane harcaması', 'hastaneye başvuru'], ['Başvuru sayısı', 'Harcama']], drug: [drugEv, 'ilaç', ['', 'yazılan ilaç'], ['İlaç sayısı', null]], lab: [labEv, 'tahlil', ['', 'tahlil'], ['Tahlil sayısı', null]] }[what];
+  const head = html`<div class="chips" id="hs-kind">${[['visit', 'Başvuru'], ['drug', 'Yazılan ilaç'], ['lab', 'Tahlil']].map(([k, l]) => html`<button class=${'chip' + (what === k ? ' on' : '')} onClick=${() => setWhat(k)}>${l}</button>`)}</div>`;
+  return html`<div id="hs-stats">
+    <div class="section-h">Başvurular</div>
+    <div class="tiles"><${Tile} k="Toplam başvuru" v=${all.length} /><${Tile} k=${String(yr)} v=${all.filter((a) => a.start >= y0).length + ' başvuru'} /><${Tile} k="Son başvuru" v=${ago(all[0].start)} /></div>
+    <div class="tiles" style=${{ marginTop: '8px' }}><${Tile} k="Yazılan ilaç" v=${drugEv.length} /><${Tile} k=${yr + ' ilaç'} v=${drugEv.filter((x) => x.start >= y0).length} /><${Tile} k="Tahlil" v=${labEv.length} /></div>
+    ${tops.length > 0 && html`<div class="group" id="hs-tops" style=${{ marginTop: '10px' }}>${tops.map(([k, r]) => html`<div class="row"><div class="main"><div class="sub">${k}</div><div class="title">${r.name}</div></div><span class="muted">${r.value} kez</span></div>`)}</div>`}
+    <${TheatreCount} key=${what} all=${W[0]} u=${W[1]} w=${W[2]} whatL=${W[3]} idp="hs" defUnit="year" head=${head} />
+    ${ys.length > 0 && html`<div class="section-h">Yıl yıl</div><div class="group"><table class="ltab" id="hs-years"><thead><tr><th>Yıl</th><th>Başvuru</th><th>İlaç</th><th>Tahlil</th><th>Harcama</th></tr></thead>
+      <tbody>${ys.map(yRow).map(([y, n, d, l, m]) => html`<tr><td>${y}</td><td class="num">${n}</td><td class="num">${d}</td><td class="num">${l}</td><td class="num">${m ? F.money(m) : '–'}</td></tr>`)}</tbody></table></div>`}
+    ${done.length > 0 && html`<div class="section-h">Ne yapıldı</div><${HBars} rows=${done.slice(0, 9)} fmt=${(x) => x + ' kez'} />`}
+    ${drugN.length > 0 && html`<div class="section-h">En sık yazılan ilaçlar</div><${HBars} rows=${drugN} fmt=${(x) => x + ' kez'} />`}
+  </div>`;
 }
 
 // ---------- Görüntüleme (v0.49.5), Tedavi / işlem (v0.49.6) ----------

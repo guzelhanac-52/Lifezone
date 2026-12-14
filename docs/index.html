@@ -1364,16 +1364,27 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .chart .bar.food { fill: #f59e0b; } }
 #meal-ticks .tk .m { letter-spacing: 0; font-size: 12px; }
 
+/* v0.80 tahlil özeti */
+.labsum td { vertical-align: top; }
+.labsum tr.tap { cursor: pointer; }
+.labsum tr.on td { background: rgba(225,29,72,.07); }
+.labsum tr.lab-grp td { font-size: 12px; font-weight: 700; color: var(--muted, #888); padding-top: 12px; background: transparent; }
+.labbar { vertical-align: middle; margin-top: 3px; }
+.labbar .lb-bg { fill: rgba(127,127,127,.22); }
+.labbar .lb-ok { fill: #16a34a; opacity: .55; }
+.labbar .lb-in { fill: #16a34a; stroke: #fff; stroke-width: 1; }
+.labbar .lb-out { fill: #dc2626; stroke: #fff; stroke-width: 1; }
+
 </style>
 </head>
 <body>
 <div id="app" lang="tr"><div class="boot">Lifezone</div></div>
-<script>window.LZ_CONFIG = {"dataRepo":"guzelhanac-52/lifezone-data","version":"202612140702"};</script>
-<script src="vendor/preact-htm.umd.js?v=202612140702"></script>
-<script src="vendor/leaflet.js?v=202612140702"></script>
-<script src="vendor/leaflet.markercluster.js?v=202612140702"></script>
-<script src="geo.js?v=202612140702"></script>
-<script src="app.js?v=202612140702"></script>
+<script>window.LZ_CONFIG = {"dataRepo":"guzelhanac-52/lifezone-data","version":"202612141438"};</script>
+<script src="vendor/preact-htm.umd.js?v=202612141438"></script>
+<script src="vendor/leaflet.js?v=202612141438"></script>
+<script src="vendor/leaflet.markercluster.js?v=202612141438"></script>
+<script src="geo.js?v=202612141438"></script>
+<script src="app.js?v=202612141438"></script>
 <script>
 // Sayfa sabit: iOS'ta iki parmakla yakınlaştırma kapalı (harita kendi yakınlaştırmasını kullanır).
 ['gesturestart', 'gesturechange'].forEach(function (e) { document.addEventListener(e, function (ev) { if (!(ev.target.closest && ev.target.closest('.leaflet-container'))) ev.preventDefault(); }, { passive: false }); });
