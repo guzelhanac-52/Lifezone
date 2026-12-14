@@ -388,9 +388,12 @@ const SHOPPING = { id: 'shopping', name: 'Alışveriş', emoji: '🛍️', color
 const EDU_PLATFORMS = ['Udemy', 'Coursera', 'YouTube', 'Zoom', 'Microsoft Teams', 'Google Meet', 'BTK Akademi', 'Türkiye Yüzyılı Maarif', 'USES', 'Uzaktan Eğitim Kapısı'];
 const EDU_FACE = 'Yüz Yüze';
 const EDU_ORGS = ['Sağlık Bakanlığı'];
+// v0.81 (Ahmet): Eğitim türü; eski kayıtlar Kurs. Okul/dershane dönemleri Arşiv › Eğitim › Eğitim hayatım'da (src/school.js).
+const EDU_KINDS = ['Kurs', 'Dil kursu', 'Dershane', 'Seminer / konferans', 'Hizmet içi eğitim', 'Sertifika programı'];
+const EDU_KIND_F = () => fld('kind', 'Eğitim Türü', 'choice', { options: EDU_KINDS });
 const EDUCATION = { name: 'Eğitim', emoji: '🎓', color: '#2563eb', durationInput: true, defaultDur: 60, quick: [30, 45, 60, 90, 120, 180, 240], placeLabel: 'Eğitim yeri', usesCost: true, usesPlace: true, category: 'Eğitim',
-  atHome: true, placeBy: 'mode', homeUnless: ['mode', EDU_FACE], defaultVals: { mode: EDU_FACE }, // v0.50.1: online'da da mekân (varsayılan Ev)
-  fields: [fld('name', 'Eğitim Adı', 'text'), fld('inst', 'Eğitimi Veren Kurum', 'text', { suggest: EDU_ORGS }), fld('mode', 'Eğitim Şekli', 'choice', { options: [EDU_FACE, 'Online'], seg: true }),
+  atHome: true, placeBy: 'mode', homeUnless: ['mode', EDU_FACE], defaultVals: { mode: EDU_FACE, kind: 'Kurs' }, // v0.50.1: online'da da mekân (varsayılan Ev)
+  fields: [EDU_KIND_F(), fld('name', 'Eğitim Adı', 'text'), fld('inst', 'Eğitimi Veren Kurum', 'text', { suggest: EDU_ORGS }), fld('mode', 'Eğitim Şekli', 'choice', { options: [EDU_FACE, 'Online'], seg: true }),
     fld('platform', 'Platform', 'text', { suggest: EDU_PLATFORMS, showIf: ['mode', 'Online'] }), fld('cert', 'Sertifika', 'choice', { options: ['Sertifikalı', 'Sertifikasız'], seg: true }),
     fld('eduStart', 'Eğitim genel başlangıç tarihi', 'date'), fld('eduEnd', 'Eğitim genel bitiş tarihi', 'date')] };
 const bmiOf = (kg, cm) => (kg > 0 && cm > 0 ? Math.round((kg / ((cm / 100) ** 2)) * 10) / 10 : null);
@@ -499,8 +502,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.80';
-const SEED_VERSION = 82;
+const APP_VERSION = 'v0.81';
+const SEED_VERSION = 83;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -516,7 +519,7 @@ const EMOJIS = ['⭐', '😴', '🛏️', '📚', '📖', '⚽', '🏀', '🎾',
 // ---------- Veri deposu ----------
 // Bulutta (claude db) her koleksiyon kişinin gizli alanında: data/users/<id>/lifezone/<koleksiyon>/<belge>.
 // Bulut yoksa (önizleme vb.) tarayıcı belleğine yazar.
-const COLLECTIONS = ['types', 'activities', 'places', 'money', 'habits', 'days', 'items', 'meta', 'cats', 'accounts', 'cycles'];
+const COLLECTIONS = ['types', 'activities', 'places', 'money', 'habits', 'days', 'items', 'meta', 'cats', 'accounts', 'cycles', 'schools'];
 const LOCAL_KEY = 'lifezone.local.v1';
 const Store = {
   mode: 'loading', // loading | cloud | local
@@ -1314,6 +1317,12 @@ const Store = {
       // v0.55.1 (Ahmet): alışverişte 'Ne aldım' sorulmaz (eski kayıtta doluysa görünür kalır).
       const sh = this.get('types', 'shopping');
       if (sh) this.save('types', { ...sh, fields: (sh.fields || []).map((f) => (f.id === 'what' ? { ...f, oldOnly: true } : f)) });
+    }
+    if (v < 83 && v > 0) {
+      // v0.81 (Ahmet): Eğitim'e 'Eğitim Türü' (Kurs, Dil kursu, Dershane…); eski kayıtlar Kurs.
+      const et = this.get('types', 'education');
+      if (et) this.save('types', { ...et, defaultVals: { ...(et.defaultVals || {}), kind: 'Kurs' }, fields: (et.fields || []).some((f) => f.id === 'kind') ? et.fields : [EDU_KIND_F(), ...(et.fields || [])] });
+      for (const a of this.list('activities')) if (a.typeId === 'education' && !(a.values && a.values.kind)) this.save('activities', { ...a, values: { ...(a.values || {}), kind: 'Kurs' } });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },

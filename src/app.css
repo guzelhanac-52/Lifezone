@@ -681,3 +681,7 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
 .labbar .lb-ok { fill: #16a34a; opacity: .55; }
 .labbar .lb-in { fill: #16a34a; stroke: #fff; stroke-width: 1; }
 .labbar .lb-out { fill: #dc2626; stroke: #fff; stroke-width: 1; }
+/* v0.81 Arşiv › Eğitim › Eğitim hayatım */
+.sch-row .sch-yr { flex: 0 0 74px; font-size: 13px; font-weight: 700; color: var(--muted, #64748b); }
+.edu-course .tag { white-space: nowrap; font-size: 11px; }
+.sch-row .title, .sch-row .sub, .edu-course .title, .edu-course .sub { white-space: normal; overflow: visible; text-overflow: clip; }
