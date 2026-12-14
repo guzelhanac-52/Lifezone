@@ -499,7 +499,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.78.1';
+const APP_VERSION = 'v0.79';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -1564,7 +1564,19 @@ const Q = {
       if (v) return `${t.name}: ${v}`;
       const fi = (t.fields || []).find((x) => x.kind === 'item' && a.values && a.values[x.id]);
       const it = fi && Store.get('items', a.values[fi.id]);
-      if (t.measure) { const parts = (t.fields || []).filter((x) => !(t.sticky || []).includes(x.id)).map((x) => fieldDisplay(x, a.values && a.values[x.id])).filter(Boolean); if (parts.length) return parts.slice(0, 3).join(' · '); }
+      if (t.measure) {
+        // v0.79 (Ahmet): 'Sağlık ölçümü' yerine ne ölçüldüyse o: 'Boy ölçümü', 'Kilo ölçümü', 'Kilo ve tansiyon ölçümü'; değerler iki noktadan sonra.
+        // Boy her kayda son ölçümden kendiliğinden gelir; başka değer yoksa boy ölçümü sayılır.
+        const v = a.values || {}, has = (k) => v[k] !== null && v[k] !== undefined && v[k] !== '';
+        const parts = (t.fields || []).filter((x) => !(t.sticky || []).includes(x.id)).map((x) => fieldDisplay(x, v[x.id])).filter(Boolean);
+        const kinds = [['weight', 'kilo'], ['temp', 'ateş'], ['spo2', 'SpO₂'], ['pulse', 'nabız']].filter(([k]) => has(k)).map((x) => x[1]);
+        if (has('sys') || has('dia')) kinds.push('tansiyon');
+        if (!kinds.length && has('height')) { kinds.push('boy'); const hf = (t.fields || []).find((x) => x.id === 'height'); parts.push(fieldDisplay(hf, v.height)); }
+        if (kinds.length) {
+          const nm = (kinds.length > 1 ? kinds.slice(0, -1).join(', ') + ' ve ' + kinds[kinds.length - 1] : kinds[0]) + ' ölçümü';
+          return nm.charAt(0).toLocaleUpperCase('tr') + nm.slice(1) + (parts.length ? ': ' + parts.slice(0, 3).join(' · ') : '');
+        }
+      }
       if (it && t.episodes && typeof a.values.episode === 'number') return `${t.name}: ${it.title || 'Adsız'} ${epLabel(isFlat(it) ? 0 : a.values.season || 1, a.values.episode, a.values.count || 1, true)}`;
       if (it && it.title) return `${t.name}: ${it.title}`;
       return t.name;
@@ -5963,6 +5975,14 @@ function LineChart({ points, fmt, title, color = 'var(--accent)', band }) {
   const pick = sel !== null && points[sel], last = points[points.length - 1];
   const dShort = (t) => { const q = new Date(t); return `${q.getDate()} ${MONTHS_SHORT[q.getMonth()]}${q.getFullYear() !== new Date().getFullYear() ? " '" + String(q.getFullYear()).slice(2) : ''}`; };
   const ticks = [lo + pad, (lo + hi) / 2, hi - pad];
+  // v0.79 (Ahmet): 2 yıldan uzun aralıkta altta yıllar (en çok 6 etiket; adım 1, 2, 5, 10…).
+  let yrs = null;
+  if (span > 2 * 365.25 * 864e5) {
+    const y0 = new Date(t0).getFullYear() + 1, y1 = new Date(t1).getFullYear(), n = y1 - y0 + 1;
+    const step = [1, 2, 5, 10, 20, 25, 50].find((k) => Math.ceil(n / k) <= 6) || 100;
+    yrs = []; for (let yy = Math.ceil(y0 / step) * step; yy <= y1; yy += step) yrs.push(yy);
+    if (!yrs.length) yrs = null;
+  }
   return html`<div class="chart">
     <div class="chart-h"><span>${pick ? F.shortDate(pick.t) : title}</span><b class="num">${fmt((pick || last).v)}</b></div>
     <svg viewBox=${`0 0 ${W} ${H}`} role="img" aria-label=${title} onMouseLeave=${() => setSel(null)}>
@@ -5972,8 +5992,9 @@ function LineChart({ points, fmt, title, color = 'var(--accent)', band }) {
       ${points.length > 1 && html`<path d=${d} fill="none" stroke=${color} stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" />`}
       ${points.map((p, i) => html`<g><circle cx=${x(p.t)} cy=${y(p.v)} r=${sel === i ? 5 : points.length > 40 ? 2 : 3.2} fill=${color} />
         <circle cx=${x(p.t)} cy=${y(p.v)} r="13" fill="transparent" onClick=${() => setSel(sel === i ? null : i)} onMouseEnter=${() => setSel(i)} /></g>`)}
+      ${yrs ? yrs.map((yy) => { const xx = x(new Date(yy, 0, 1).getTime()); return html`<g><line x1=${xx} x2=${xx} y1=${T} y2=${H - B} class="grid-soft" /><text x=${xx} y=${H - 5} class="tick" text-anchor="middle">${yy}</text></g>`; }) : html`
       <text x=${L} y=${H - 5} class="tick">${dShort(t0)}</text>
-      ${points.length > 1 && html`<text x=${W - R} y=${H - 5} class="tick" text-anchor="end">${dShort(t1)}</text>`}
+      ${points.length > 1 && html`<text x=${W - R} y=${H - 5} class="tick" text-anchor="end">${dShort(t1)}</text>`}`}
     </svg>
   </div>`;
 }

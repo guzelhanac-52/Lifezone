@@ -1990,6 +1990,14 @@ function LineChart({ points, fmt, title, color = 'var(--accent)', band }) {
   const pick = sel !== null && points[sel], last = points[points.length - 1];
   const dShort = (t) => { const q = new Date(t); return `${q.getDate()} ${MONTHS_SHORT[q.getMonth()]}${q.getFullYear() !== new Date().getFullYear() ? " '" + String(q.getFullYear()).slice(2) : ''}`; };
   const ticks = [lo + pad, (lo + hi) / 2, hi - pad];
+  // v0.79 (Ahmet): 2 yıldan uzun aralıkta altta yıllar (en çok 6 etiket; adım 1, 2, 5, 10…).
+  let yrs = null;
+  if (span > 2 * 365.25 * 864e5) {
+    const y0 = new Date(t0).getFullYear() + 1, y1 = new Date(t1).getFullYear(), n = y1 - y0 + 1;
+    const step = [1, 2, 5, 10, 20, 25, 50].find((k) => Math.ceil(n / k) <= 6) || 100;
+    yrs = []; for (let yy = Math.ceil(y0 / step) * step; yy <= y1; yy += step) yrs.push(yy);
+    if (!yrs.length) yrs = null;
+  }
   return html`<div class="chart">
     <div class="chart-h"><span>${pick ? F.shortDate(pick.t) : title}</span><b class="num">${fmt((pick || last).v)}</b></div>
     <svg viewBox=${`0 0 ${W} ${H}`} role="img" aria-label=${title} onMouseLeave=${() => setSel(null)}>
@@ -1999,8 +2007,9 @@ function LineChart({ points, fmt, title, color = 'var(--accent)', band }) {
       ${points.length > 1 && html`<path d=${d} fill="none" stroke=${color} stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" />`}
       ${points.map((p, i) => html`<g><circle cx=${x(p.t)} cy=${y(p.v)} r=${sel === i ? 5 : points.length > 40 ? 2 : 3.2} fill=${color} />
         <circle cx=${x(p.t)} cy=${y(p.v)} r="13" fill="transparent" onClick=${() => setSel(sel === i ? null : i)} onMouseEnter=${() => setSel(i)} /></g>`)}
+      ${yrs ? yrs.map((yy) => { const xx = x(new Date(yy, 0, 1).getTime()); return html`<g><line x1=${xx} x2=${xx} y1=${T} y2=${H - B} class="grid-soft" /><text x=${xx} y=${H - 5} class="tick" text-anchor="middle">${yy}</text></g>`; }) : html`
       <text x=${L} y=${H - 5} class="tick">${dShort(t0)}</text>
-      ${points.length > 1 && html`<text x=${W - R} y=${H - 5} class="tick" text-anchor="end">${dShort(t1)}</text>`}
+      ${points.length > 1 && html`<text x=${W - R} y=${H - 5} class="tick" text-anchor="end">${dShort(t1)}</text>`}`}
     </svg>
   </div>`;
 }

@@ -499,7 +499,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.78.1';
+const APP_VERSION = 'v0.79';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -1564,7 +1564,19 @@ const Q = {
       if (v) return `${t.name}: ${v}`;
       const fi = (t.fields || []).find((x) => x.kind === 'item' && a.values && a.values[x.id]);
       const it = fi && Store.get('items', a.values[fi.id]);
-      if (t.measure) { const parts = (t.fields || []).filter((x) => !(t.sticky || []).includes(x.id)).map((x) => fieldDisplay(x, a.values && a.values[x.id])).filter(Boolean); if (parts.length) return parts.slice(0, 3).join(' · '); }
+      if (t.measure) {
+        // v0.79 (Ahmet): 'Sağlık ölçümü' yerine ne ölçüldüyse o: 'Boy ölçümü', 'Kilo ölçümü', 'Kilo ve tansiyon ölçümü'; değerler iki noktadan sonra.
+        // Boy her kayda son ölçümden kendiliğinden gelir; başka değer yoksa boy ölçümü sayılır.
+        const v = a.values || {}, has = (k) => v[k] !== null && v[k] !== undefined && v[k] !== '';
+        const parts = (t.fields || []).filter((x) => !(t.sticky || []).includes(x.id)).map((x) => fieldDisplay(x, v[x.id])).filter(Boolean);
+        const kinds = [['weight', 'kilo'], ['temp', 'ateş'], ['spo2', 'SpO₂'], ['pulse', 'nabız']].filter(([k]) => has(k)).map((x) => x[1]);
+        if (has('sys') || has('dia')) kinds.push('tansiyon');
+        if (!kinds.length && has('height')) { kinds.push('boy'); const hf = (t.fields || []).find((x) => x.id === 'height'); parts.push(fieldDisplay(hf, v.height)); }
+        if (kinds.length) {
+          const nm = (kinds.length > 1 ? kinds.slice(0, -1).join(', ') + ' ve ' + kinds[kinds.length - 1] : kinds[0]) + ' ölçümü';
+          return nm.charAt(0).toLocaleUpperCase('tr') + nm.slice(1) + (parts.length ? ': ' + parts.slice(0, 3).join(' · ') : '');
+        }
+      }
       if (it && t.episodes && typeof a.values.episode === 'number') return `${t.name}: ${it.title || 'Adsız'} ${epLabel(isFlat(it) ? 0 : a.values.season || 1, a.values.episode, a.values.count || 1, true)}`;
       if (it && it.title) return `${t.name}: ${it.title}`;
       return t.name;
