@@ -1,0 +1,48 @@
+const { chromium } = require('playwright'); const fs = require('fs');
+// v0.77 (Ahmet): Arşiv › Konser istatistikleri
+const archOpen = async (page, t) => { for (let i = 0; i < 3 && await page.isVisible('#arch-back'); i++) { await page.click('#arch-back'); await page.waitForTimeout(120); }
+  await page.click(`.archlist .row:has(.title:has-text("${t}"))`); };
+(async () => {
+  const W = __dirname + '/', S = (process.env.SHOTS || '/tmp/shots/');
+  const body = fs.readFileSync(W + 'dist/lifezone.html', 'utf8');
+  const b = await chromium.launch(); const errs = [];
+  const now = Date.now(), D = 86400e3, acts = [];
+  const P = [['Duman', 120, 900, 'p1', 5], ['duman ', 150, 1200, 'p1', 4], ['Sezen Aksu', 180, 2000, 'p2', 5], ['Duman', 100, 0, 'p2', 3], ['Mor ve Ötesi', 90, 600, 'p1', 4]];
+  P.forEach(([n, len, cost, pl, r], i) => { const t = now - (5 + i * 200) * D;
+    acts.push({ id: 'a' + i, typeId: 'concert', start: t, end: t + len * 60e3, placeId: pl, values: { artist: n, placeRate: r }, ...(cost ? { cost: { amount: cost, income: false, category: 'Eğlence' } } : {}), ticket: { seller: i % 2 ? 'Passo' : 'Biletix' } }); });
+  const pre = { items: [], activities: acts, meta: [{ id: 'prefs', homeId: 'ph' }], places: [{ id: 'p1', name: 'Harbiye Açıkhava', lat: 41.05, lon: 28.99 }, { id: 'p2', name: 'Volkswagen Arena', lat: 41.1, lon: 29.0 }, { id: 'ph', name: 'Evim', lat: 39.9, lon: 32.8 }] };
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  await ctx.addInitScript((d) => { if (!sessionStorage.getItem('x')) { localStorage.setItem('lifezone.local.v1', d); sessionStorage.setItem('x', 1); } localStorage.setItem('lifezone.tab', 'timeline'); }, JSON.stringify(pre));
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errs.push('PAGEERR ' + e.message));
+  await page.route('**/*', (route) => { const u = route.request().url();
+    const map = { 'standalone.umd.js': 'vendor/preact-htm.umd.js', 'leaflet/1.9.4/leaflet.js': 'vendor/leaflet.js', 'leaflet.markercluster.js': 'vendor/leaflet.markercluster.js' };
+    for (const [k, v] of Object.entries(map)) if (u.includes(k)) return route.fulfill({ body: fs.readFileSync(W + v), contentType: 'application/javascript' });
+    if (u.startsWith('http://app.test')) return route.fulfill({ body: `<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"></head><body>${body}</body></html>`, contentType: 'text/html' });
+    return route.abort(); });
+  await page.goto('http://app.test/'); await page.waitForTimeout(900);
+  await page.click('.tab:has-text("Arşiv")'); await archOpen(page, 'Konser'); await page.waitForTimeout(300);
+  const ok = (c, m) => console.log((c ? 'OK ' : 'FAIL ') + m);
+  const tx = (s) => page.evaluate((s) => { const e = document.querySelector(s); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, s);
+  const st = await tx('#co-stats');
+  ok(/Toplam konser\s*5/.test(st), 'toplam 5'); ok(/Farklı sanatçı\s*3/.test(st), 'farklı sanatçı 3 (büyük/küçük harf birleşti)');
+  ok(/Duman/.test(await tx('#co-last')) && /5 gün önce/.test(await tx('#co-last')), 'son konser: ' + await tx('#co-last'));
+  ok(/Mor ve Ötesi/.test(await tx('#co-first')), 'ilk konser');
+  ok(/Duman\s*3 konser/.test(await tx('#co-top')), 'en çok gidilen: ' + await tx('#co-top'));
+  ok(/^Duman\s*3 kez/.test(await tx('#co-artists')), 'sanatçılar: ' + (await tx('#co-artists')).slice(0, 40));
+  ok(/Duman\s*3.*gün önce.*Sezen Aksu\s*1/.test(await tx('#co-artlast')), 'son gidiş tablosu: ' + (await tx('#co-artlast')).slice(0, 80));
+  ok(/Sezen Aksu/.test(await tx('#co-priciest')) && /2\.000/.test(await tx('#co-priciest')), 'en pahalı');
+  ok(/Sezen Aksu.*3 sa/.test(await tx('#co-longest')), 'en uzun');
+  ok(/Harbiye Açıkhava\s*3 kez/.test(await tx('#co-halls')), 'salonlar'); ok(/Harbiye Açıkhava\s*4,3/.test(await tx('#co-hallrate')), 'salon puanı: ' + await tx('#co-hallrate'));
+  ok(/Biletix/.test(st) && /Passo/.test(st), 'bilet nereden');
+  const ar = await page.evaluate(() => document.querySelector('#co-count svg').getAttribute('aria-label')); ok(/Yıllara göre/.test(ar), 'varsayılan yıllık grafik: ' + ar);
+  await page.evaluate(() => { document.querySelectorAll('*').forEach((e) => { if (e.scrollTop) e.scrollTop = 0; }); }); await page.waitForTimeout(100); await page.screenshot({ path: S + 'co-v077-1.png' });
+  await page.locator('#co-artlast').scrollIntoViewIfNeeded(); await page.screenshot({ path: S + 'co-v077-2.png' });
+  await page.click('#co-what .chip:has-text("Harcama")'); await page.waitForTimeout(150);
+  const ar2 = await page.evaluate(() => document.querySelector('#co-count svg').getAttribute('aria-label')); ok(/4\.700/.test(ar2), 'yıllık harcama: ' + ar2);
+  await page.click('#co-units .chip:has-text("Aylık")'); await page.waitForTimeout(150); ok(await page.locator('#co-count svg').count() === 1, 'aylık grafik');
+  ok(await page.locator('.evstats.ev-concert').count() === 1, 'eski konser istatistiği duruyor');
+  ok(await page.locator('text=/Tüm .*verilerimi göster/').count() > 0, 'Tüm verilerimi göster düğmesi duruyor');
+  await page.click('#co-top'); await page.waitForTimeout(200); ok(await page.locator('.sheet:has-text("Duman")').count() > 0, 'sanatçıya dokununca kayıt');
+  console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();
+})();
