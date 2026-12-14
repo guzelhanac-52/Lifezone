@@ -499,7 +499,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.78';
+const APP_VERSION = 'v0.78.1';
 const SEED_VERSION = 82;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -4399,7 +4399,8 @@ function FilmStats() {
 /** Tiyatro sayısı / harcaması grafiği: Aylık (yıl yıl) / Yıllık. */
 function TheatreCount({ all, u = 'oyun', w = ['tiyatro harcaması', 'tiyatroya gidiş'], idp = 'th', defUnit = 'month', whatL = ['Gidiş sayısı', 'Harcama'], head = null }) {
   const [unit, setUnit] = useState(defUnit);
-  const [what, setWhat] = useState('count');
+  const [what0, setWhat] = useState('count');
+  const what = whatL[1] ? what0 : 'count';
   const [off, setOff] = useState(0);
   const p = period('year', off);
   const first = all.reduce((m, a) => Math.min(m, a.start), Infinity);
@@ -4411,7 +4412,7 @@ function TheatreCount({ all, u = 'oyun', w = ['tiyatro harcaması', 'tiyatroya g
   const fmt = what === 'spent' ? F.money : (v) => v + ' ' + u;
   const word = what === 'spent' ? w[0] : w[1];
   return html`<div class="section-h">${unit === 'year' ? 'Yıllık' : 'Aylık'} ${word}</div>${head}
-    <div class="chips" id=${idp + '-what'} style=${head ? { marginTop: '6px' } : null}>${[['count', whatL[0]], ['spent', whatL[1]]].map(([k, l]) => html`<button class=${'chip' + (what === k ? ' on' : '')} onClick=${() => setWhat(k)}>${l}</button>`)}</div>
+    <div class="chips" id=${idp + '-what'} style=${head ? { marginTop: '6px' } : null}>${[['count', whatL[0]], ['spent', whatL[1]]].filter((x) => x[1]).map(([k, l]) => html`<button class=${'chip' + (what === k ? ' on' : '')} onClick=${() => setWhat(k)}>${l}</button>`)}</div>
     <div class="chips" id=${idp + '-units'} style=${{ marginTop: '6px' }}>${[['month', 'Aylık'], ['year', 'Yıllık']].map(([k, l]) => html`<button class=${'chip' + (unit === k ? ' on' : '')} onClick=${() => { setUnit(k); setOff(0); }}>${l}</button>`)}</div>
     ${unit === 'month' && html`<div class="cal-h" style=${{ margin: '8px 0 0' }}>
       <button class="iconbtn" aria-label="Önceki yıl" disabled=${!(first < p.s)} onClick=${() => setOff(off - 1)}><${Icon} name="back" size=${16} /></button>
@@ -4556,14 +4557,21 @@ const mtScore = (a) => { const v = a.values || {}; return mtNum(v.score1) + '-' 
 function MatchStats() {
   useStore();
   const [br, setBr] = useState('all');
-  const all = Store.list('activities').filter((a) => a.typeId === 'match' && !a.approx && a.start <= Date.now()).sort((a, b) => b.start - a.start);
-  if (!all.length) return null;
+  const [wh, setWh] = useState('stad');
+  const every = Store.list('activities').filter((a) => a.typeId === 'match' && !a.approx && a.start <= Date.now()).sort((a, b) => b.start - a.start);
+  if (!every.length) return null;
+  // v0.78.1 (Ahmet): stadyumda izlenenle TV'de izlenen AYRI; istatistikler seçilene göre.
+  const isTv = (a) => (a.values || {}).where === 'Evde / TV';
+  const nStad = every.filter((a) => !isTv(a)).length, nTv = every.length - nStad;
+  const all = every.filter((a) => (wh === 'tv' ? isTv(a) : !isTv(a)));
+  const tvMode = wh === 'tv';
   const yr = new Date().getFullYear(), y0 = new Date(yr, 0, 1).getTime();
   const brOf = (a) => (a.values && a.values.branch) || 'Diğer';
   const branches = evCount(all, (v) => v.branch || 'Diğer').map((r) => ({ ...r, icon: MT_EMO[r.name] || '🏟️' }));
   const brChips = ['Futbol', 'Basketbol', ...branches.map((r) => r.name).filter((n) => n !== 'Futbol' && n !== 'Basketbol')];
   const shown = br === 'all' ? all : all.filter((a) => brOf(a) === br);
-  const stad = all.filter((a) => (a.values || {}).where !== 'Evde / TV');
+  const stad = tvMode ? [] : all;
+  const channels = tvMode ? evCount(all, (v) => v.channel).slice(0, 10) : [];
   const yAll = all.filter((a) => a.start >= y0);
   const stadiums = evCount(stad, (v, a) => a.placeId || null).filter((r) => Store.get('places', r.name)).slice(0, 10).map((r) => ({ id: r.name, name: Store.get('places', r.name).name, value: r.value }));
   const orgs = evCount(all, (v) => v.org).slice(0, 10);
@@ -4574,22 +4582,26 @@ function MatchStats() {
   const one = (k, a, sub, id) => html`<button class="tile tap" id=${id} style=${{ textAlign: 'left', font: 'inherit', color: 'inherit', border: 'none' }} onClick=${a && (() => Nav.push(ActivityDetail, { id: a.id }))} disabled=${!a}><div class="k">${k}</div><div class="v" style=${{ fontSize: '15px' }}>${a ? html`<div style=${{ overflow: 'hidden', textOverflow: 'ellipsis' }}>${mtName(a)}</div><small class="muted">${sub}</small>` : '–'}</div></button>`;
   const big = (k, r, sub, id, onPick) => html`<button class="tile tap" id=${id} style=${{ textAlign: 'left', font: 'inherit', color: 'inherit', border: 'none' }} onClick=${r && onPick ? () => onPick(r) : undefined} disabled=${!r}><div class="k">${k}</div><div class="v" style=${{ fontSize: '15px' }}>${r ? html`<div style=${{ overflow: 'hidden', textOverflow: 'ellipsis' }}>${r.icon ? r.icon + ' ' : ''}${r.name}</div><small class="muted">${sub}</small>` : '–'}</div></button>`;
   const chips = html`<div class="chips" id="mt-br">${[['all', 'Tümü'], ...brChips.map((b) => [b, (MT_EMO[b] || '') + ' ' + b])].map(([k, l]) => html`<button class=${'chip' + (br === k ? ' on' : '')} onClick=${() => setBr(k)}>${l}</button>`)}</div>`;
+  const sw = html`<div class="chips" id="mt-where">${[['stad', '🏟️ Stadyumda (' + nStad + ')'], ['tv', '📺 TV\'de (' + nTv + ')']].map(([k, l]) => html`<button class=${'chip' + (wh === k ? ' on' : '')} onClick=${() => { setWh(k); setBr('all'); }}>${l}</button>`)}</div>`;
+  if (!all.length) return html`<div id="mt-stats">${sw}<p class="muted" style=${{ margin: '12px 4px' }}>${tvMode ? 'TV\'de izlediğin maç kaydı yok.' : 'Stadyumda izlediğin maç kaydı yok.'}</p></div>`;
+  const stadN = new Set(stad.map((a) => a.placeId).filter(Boolean)).size;
   return html`<div id="mt-stats">
-    <div class="section-h">Müsabakalarım</div>
+    ${sw}
+    <div class="section-h">${tvMode ? 'TV\'de izlediklerim' : 'Stadyumda izlediklerim'}</div>
     <div class="tiles">
       <${Tile} k="Toplam" v=${all.length + ' maç'} />
       <${Tile} k=${String(yr)} v=${yAll.length + ' maç'} />
-      <${Tile} k="Stadyumda" v=${stad.length + ' maç'} />
+      ${tvMode ? html`<${Tile} k="Farklı kanal" v=${channels.length} />` : html`<${Tile} k="Farklı stadyum" v=${stadN} />`}
     </div>
     <div class="tiles two" style=${{ marginTop: '8px' }}>
       ${big('En çok izlediğim branş', branches[0], branches[0] && branches[0].value + ' maç', 'mt-topbr')}
-      ${big('En çok gittiğim stadyum', stadiums[0], stadiums[0] && stadiums[0].value + ' kez', 'mt-topst', (r) => Nav.push(PlaceSummary, { id: r.id }))}
+      ${tvMode ? big('En çok izlediğim kanal', channels[0], channels[0] && channels[0].value + ' maç', 'mt-topch') : big('En çok gittiğim stadyum', stadiums[0], stadiums[0] && stadiums[0].value + ' kez', 'mt-topst', (r) => Nav.push(PlaceSummary, { id: r.id }))}
     </div>
     <div class="tiles two" style=${{ marginTop: '8px' }}>
-      ${big('En çok gittiğim organizasyon', orgs[0], orgs[0] && orgs[0].value + ' maç', 'mt-toporg')}
+      ${big(tvMode ? 'En çok izlediğim organizasyon' : 'En çok gittiğim organizasyon', orgs[0], orgs[0] && orgs[0].value + ' maç', 'mt-toporg')}
       ${big('En çok izlediğim takım', teams[0], teams[0] && teams[0].value + ' maç', 'mt-topteam')}
     </div>
-    <${TheatreCount} all=${shown} u="maç" w=${['bilet harcaması', 'müsabaka']} idp="mt" defUnit="year" whatL=${['Maç sayısı', 'Harcama']} head=${chips} />
+    <${TheatreCount} all=${shown} u="maç" w=${['bilet harcaması', tvMode ? 'TV\'de maç' : 'stadyumda maç']} idp="mt" defUnit="year" whatL=${tvMode ? ['Maç sayısı'] : ['Maç sayısı', 'Harcama']} head=${chips} />
     ${(fb || bb || vb) && html`<div class="section-h">Rekor maçlar</div>
     <div class="tiles two">
       ${one('⚽ En gollü maç', fb, fb && mtScore(fb) + ' · ' + mtTotal(fb) + ' gol · ' + F.shortDate(fb.start), 'mt-goals')}
@@ -4598,6 +4610,7 @@ function MatchStats() {
     ${vb && html`<div class="tiles two" style=${{ marginTop: '8px' }}>${one('🏐 En çok setli maç', vb, mtScore(vb) + ' · ' + F.shortDate(vb.start), 'mt-sets')}</div>`}`}
     <div class="section-h">Branşlar</div><div id="mt-branch"><${HBars} rows=${branches} fmt=${(x) => x + ' maç'} onPick=${(r) => setBr(r.name)} /></div>
     ${stadiums.length > 0 && html`<div class="section-h">En çok gittiğim stadyum / salonlar</div><div id="mt-stadiums"><${HBars} rows=${stadiums} fmt=${(x) => x + ' kez'} onPick=${(r) => Nav.push(PlaceSummary, { id: r.id })} /></div>`}
+    ${channels.length > 0 && html`<div class="section-h">Kanallar</div><div id="mt-channels"><${HBars} rows=${channels} fmt=${(x) => x + ' maç'} /></div>`}
     ${orgs.length > 0 && html`<div class="section-h">Organizasyonlar</div><div id="mt-orgs"><${HBars} rows=${orgs} fmt=${(x) => x + ' maç'} /></div>`}
     ${teams.length > 0 && html`<div class="section-h">En çok izlediğim takımlar</div><div id="mt-teams"><${HBars} rows=${teams} fmt=${(x) => x + ' maç'} /></div>`}
     ${spent > 0 && html`<div class="section-h">🎟️ Bilet</div><div class="tiles"><${Tile} k="Toplam harcama" v=${F.money(spent)} cls="expense" /><${Tile} k="Ücretli maç" v=${paid.length} /><${Tile} k="Ort. bilet" v=${F.money(spent / paid.length)} /></div>`}
