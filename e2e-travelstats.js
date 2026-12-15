@@ -26,6 +26,9 @@ const { chromium } = require('playwright'); const fs = require('fs');
     { id: 'v1', typeId: 'visit', start: T(5, 8), end: T(5, 9), placeId: 'ev', values: {} },
     { id: 'v2', typeId: 'visit', start: T(5, 13), end: T(5, 14), placeId: 'eskk', values: {} },
     { id: 'v3', typeId: 'visit', start: T(3, 13), end: T(3, 14), placeId: 'kafe', values: {} },
+    // v0.83.2: gece kalınan iller: Ankara (uyku), İzmir (gece yarısını geçen kayıt); Eskişehir yalnız mola
+    { id: 's1', typeId: 'sleep', start: T(6, 23), end: T(5, 7), placeId: 'ev', values: {} },
+    { id: 'v4', typeId: 'visit', start: T(3, 20), end: T(2, 9), placeId: 'kafe', values: {} },
   ];
   // v3 İzmir'e gidiş arasında uçuş yok → otomatik (Eskişehir → İzmir)
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
@@ -44,17 +47,25 @@ const { chromium } = require('playwright'); const fs = require('fs');
   const on = await page.$$eval('#vmap-prov path.on', (x) => x.map((e) => e.dataset.n).sort());
   console.log('iller:', on.join(', '));
   F(await page.locator('#vmap-prov path').count() === 81, '81 il sınırı çizildi');
-  F(['Ankara', 'Eskişehir', 'Ordu', 'İstanbul', 'İzmir'].every((n) => on.includes(n)) && !on.includes('Van'), 'gidilen iller boyalı (Ordu yalnız seyahat kaydından)');
-  F(/81 ilden 5 ile gittim/.test(await page.textContent('#vmap-count')), 'il sayısı');
+  F(on.join(',') === 'Ankara,İzmir', 'yalnız gece kalınan iller boyalı (Eskişehir molası, İstanbul aktarma, Ordu sayılmaz)');
+  F(/81 ilden 2 ilde konakladım/.test(await page.textContent('#vmap-count')), 'il sayısı');
+  F(await page.locator('#vmap-mode .chip:has-text("Yolculuklar")').count() === 0, 'Yolculuklar haritası kalktı');
   await page.dispatchEvent('#vmap-prov path[data-n="İzmir"]', 'click'); await page.waitForTimeout(150);
-  const inf = await page.textContent('#vmap-info'); console.log('info:', inf); F(/İzmir/.test(inf) && /yolculuk/.test(inf), 'ile dokununca bilgi');
-  await page.locator('.vmap-box').screenshot({ path: S + 'v0.83-iller.png' });
+  const inf = await page.textContent('#vmap-info'); console.log('info:', inf); F(/İzmir/.test(inf) && /Konakladım \(gece/.test(inf), 'ile dokununca bilgi ve neden sayıldığı');
+  await page.locator('.vmap-box').screenshot({ path: S + 'v0.83.2-iller.png' });
+  await page.dispatchEvent('#vmap-prov path[data-n="Eskişehir"]', 'click'); await page.waitForTimeout(150);
+  F(/Gece kalmadın/.test(await page.textContent('#vmap-state')), 'Eskişehir: gece kalmadın');
+  await page.click('#vmap-on'); await page.waitForTimeout(150);
+  F(/81 ilden 3 ilde/.test(await page.textContent('#vmap-count')) && /elle/.test(await page.textContent('#vmap-state')), 'elle Konakladım, say');
+  await page.click('#vmap-off'); await page.waitForTimeout(150);
+  await page.dispatchEvent('#vmap-prov path[data-n="İzmir"]', 'click'); await page.waitForTimeout(150);
+  await page.click('#vmap-off'); await page.waitForTimeout(150);
+  F(/81 ilden 1 ilde/.test(await page.textContent('#vmap-count')), 'elle Sayma');
+  await page.click('#vmap-on'); await page.waitForTimeout(150);
+  F(/81 ilden 2 ilde/.test(await page.textContent('#vmap-count')), 'geri alındı');
   await page.click('#vmap-mode .chip:has-text("Ülkeler")'); await page.waitForTimeout(200);
   F(await page.locator('#vmap-world path.on[data-c="DE"]').count() === 1 && await page.locator('#vmap-world path.on[data-c="TR"]').count() === 1, 'ülkeler boyalı (TR, DE)');
   await page.locator('.vmap-box').screenshot({ path: S + 'v0.83-ulkeler.png' });
-  await page.click('#vmap-mode .chip:has-text("Yolculuklar")'); await page.waitForTimeout(200);
-  F(await page.locator('#vmap-trips .trip-line').count() === 7, 'yolculuk çizgileri: ' + await page.locator('#vmap-trips .trip-line').count());
-  await page.locator('.vmap-box').screenshot({ path: S + 'v0.83-yolculuklar.png' });
   const tiles = (await page.textContent('#trv-tiles')).replace(/\s+/g, ' '); console.log('tiles', tiles);
   F(/Yolculuk\s?7/.test(tiles) && /Toplam km/.test(tiles), 'kutular (5 kayıt + 2 otomatik)');
   F(/2 araba yolculuğu Akış'tan otomatik/.test(await page.textContent('#trv-auto-note')), 'otomatik araba notu');
@@ -80,7 +91,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   // Akış haritası Şehirler sekmesi: il boyama
   await page.click('.tab:has-text("Akış")'); await page.waitForTimeout(300);
   await page.click('button:has-text("Harita")'); await page.waitForTimeout(900);
-  const nprov = await page.locator('path.lz-prov').count(); F(nprov === 4, 'Şehirler sekmesinde gidilen iller boyalı (mekânı olan 4 il): ' + nprov);
+  const nprov = await page.locator('path.lz-prov').count(); F(nprov === 2, 'Şehirler sekmesinde yalnız gece kalınan iller boyalı: ' + nprov);
   await page.screenshot({ path: S + 'v0.83-sehirler-sekmesi.png' });
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();
 })();

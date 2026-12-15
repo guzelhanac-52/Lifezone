@@ -650,10 +650,8 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
 .vmap .prov { fill: var(--line, #e5e7eb); stroke: #fff; stroke-width: 0.8; cursor: pointer; }
 .vmap .prov.ctry { stroke-width: 0.6; }
 .vmap .prov.on { fill: #16a34a; }
-.vmap .prov.on.lite { fill: #bbf7d0; }
+.vmap .prov.pass { fill: #e7efe9; }
 .vmap .prov.sel { fill: #0f766e; stroke: #0f172a; stroke-width: 1.5; }
-.vmap .trip-line { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; opacity: .85; cursor: pointer; }
-.vmap .trip-dot { fill: #fff; stroke: #0f172a; stroke-width: 1.2; }
 .vmap-info { margin-top: 6px; font-size: 14px; }
 .lz-prov { fill: #16a34a; stroke: #15803d; }
 

@@ -1773,48 +1773,65 @@ function worldView(codes, pts) {
   const k = Math.cos(Math.max(-60, Math.min(60, cy)) * Math.PI / 180), S = 700 / ((v.x1 - v.x0) * k);
   return { w: 700, h: (v.y0 - v.y1) * S, pr: (lo, la) => [(lo - v.x0) * k * S, (v.y0 - la) * S], v };
 }
+/** v0.83.2 (Ahmet): haritada yalnız GECE KALDIĞIM iller (yoldan geçilen, yemek molası verilen iller sayılmaz).
+ * Otomatik: o ilde uyku kaydı, gece yarısını geçen bir kayıt ya da bir günün son mekânı ile ertesi günün ilk mekânı aynı ilde (arada yolculuk yok).
+ * Elle: ile dokunup 'Konakladım' / 'Konaklamadım' (meta/provs: on, off), otomatiği ezer. */
+function stayProvinces() {
+  const m = Store.get('meta', 'provs') || {}, on = new Set(m.on || []), off = new Set(m.off || []);
+  const auto = new Map(), now = Date.now(), P = (id) => Store.get('places', id);
+  const provOf = (a) => { const pid = actPlaceId(a), p = pid && P(placeRootId(pid) || pid); if (!hasLoc(p)) return null; const c = placeCityOf(p); return c && c.country === 'TR' ? c.city : null; };
+  const add = (n, t, why) => { if (!n) return; const x = auto.get(n); if (!x || t > x.last) auto.set(n, { last: t, why }); };
+  const moves = Store.list('activities').filter((a) => !a.approx && !Q.planned(a) && (a.typeId === 'travel' || moveOf(a))).map((a) => a.start);
+  const stops = Q.feedActivities().filter((a) => a.start <= now && !Q.planned(a) && !moveOf(a) && a.typeId !== 'travel').sort((x, y) => x.start - y.start);
+  let prev = null;
+  for (const a of stops) {
+    const n = provOf(a); if (!n) continue;
+    if (a.typeId === 'sleep') add(n, a.start, 'uyku');
+    else if (a.end && dayKey(a.end) !== dayKey(a.start)) add(n, a.start, 'gece');
+    if (prev && prev.n === n && dayKey(prev.a.start) !== dayKey(a.start) && !moves.some((t) => t >= prev.a.start && t <= a.start)) add(n, prev.a.start, 'gece');
+    prev = { a, n };
+  }
+  const final = new Set([...auto.keys(), ...on].filter((n) => !off.has(n)));
+  return { auto, on, off, final };
+}
+function setProvStay(n, val) {
+  const m = Store.get('meta', 'provs') || { id: 'provs' }, on = new Set(m.on || []), off = new Set(m.off || []);
+  on.delete(n); off.delete(n); if (val === true) on.add(n); else if (val === false) off.add(n);
+  Store.save('meta', { ...m, id: 'provs', on: [...on], off: [...off] });
+}
 function VisitedMap({ trips }) {
   useStore();
   const [mode, setMode] = useState('prov');
   const [sel, setSel] = useState(null);
   const idx = visitedIndex();
+  const stay = stayProvinces();
   const trCities = new Map([...idx.cities.values()].filter((g) => g.country === 'TR').map((g) => [g.name, g]));
-  for (const t of trips) for (const e of [t.from, t.to]) if (e && e.country === 'TR' && !trCities.has(e.city) && (window.LZ_PROV || []).some((p) => p[0] === e.city)) trCities.set(e.city, { name: e.city, places: [], visits: 0, last: t.start, viaTrip: true });
   const countries = new Map([...idx.countries.values()].filter((g) => g.key && g.key !== '??').map((g) => [g.key, g]));
   const tripsTo = (f) => trips.filter((t) => f(t.to) || f(t.from));
   const pv = provPaths();
   let svg, info = null;
   if (mode === 'prov') {
-    svg = html`<svg viewBox=${`0 0 ${pv.w.toFixed(0)} ${pv.h.toFixed(0)}`} class="vmap" id="vmap-prov">${pv.list.map((p) => html`<path d=${p.d} data-n=${p.n} class=${'prov' + (trCities.has(p.n) ? ' on' : '') + (sel === p.n ? ' sel' : '')} onClick=${() => setSel(sel === p.n ? null : p.n)}><title>${p.n}</title></path>`)}</svg>`;
-    if (sel) { const g = trCities.get(sel), n = tripsTo((e) => e && e.city === sel).length;
-      info = html`<div class="vmap-info" id="vmap-info"><b>${sel}</b> · ${g ? [g.places.length ? g.places.length + ' mekân' : null, g.visits ? g.visits + ' kayıt' : null, n ? n + ' yolculuk' : null, g.last ? 'son: ' + F.shortDate(g.last) : null].filter(Boolean).join(' · ') : 'henüz gidilmedi'}</div>`; }
+    svg = html`<svg viewBox=${`0 0 ${pv.w.toFixed(0)} ${pv.h.toFixed(0)}`} class="vmap" id="vmap-prov">${pv.list.map((p) => html`<path d=${p.d} data-n=${p.n} class=${'prov' + (stay.final.has(p.n) ? ' on' : trCities.has(p.n) ? ' pass' : '') + (sel === p.n ? ' sel' : '')} onClick=${() => setSel(sel === p.n ? null : p.n)}><title>${p.n}</title></path>`)}</svg>`;
+    if (sel) { const g = trCities.get(sel), n = tripsTo((e) => e && e.city === sel).length, au = stay.auto.get(sel), isOn = stay.final.has(sel);
+      const state = stay.on.has(sel) ? 'Konakladım (elle işaretledin)' : stay.off.has(sel) ? 'Sayılmıyor (elle işaretledin)' : au ? (au.why === 'uyku' ? 'Konakladım (orada uyku kaydı var)' : 'Konakladım (gece orada kaldın)') : g ? 'Gece kalmadın, sayılmıyor' : 'Henüz gidilmedi';
+      info = html`<div class="vmap-info" id="vmap-info"><b>${sel}</b>${g ? ' · ' + [g.places.length ? g.places.length + ' mekân' : null, g.visits ? g.visits + ' kayıt' : null, n ? n + ' yolculuk' : null, g.last ? 'son: ' + F.shortDate(g.last) : null].filter(Boolean).join(' · ') : ''}
+        <div class="small muted" id="vmap-state" style=${{ marginTop: '4px' }}>${state}</div>
+        <div style=${{ display: 'flex', gap: '8px', marginTop: '6px', flexWrap: 'wrap' }}>
+          ${isOn ? html`<button class="chip" id="vmap-off" onClick=${() => setProvStay(sel, au ? false : null)}>Sayma (konaklamadım)</button>`
+            : html`<button class="chip" id="vmap-on" onClick=${() => setProvStay(sel, au ? null : true)}>Konakladım, say</button>`}
+        </div></div>`; }
   } else {
     const codes = new Set(['TR', ...countries.keys()]);
-    const pts = mode === 'trips' ? trips.flatMap((t) => [t.from, t.to]).filter((e) => e && e.lat != null).map((e) => [e.lat, e.lon]) : [];
-    const inTR = mode === 'trips' && pts.every(([la, lo]) => la < TRV_TR.y0 && la > TRV_TR.y1 && lo > TRV_TR.x0 && lo < TRV_TR.x1);
-    if (mode === 'trips' && inTR) {
-      const lines = trips.filter((t) => t.from && t.to && t.from.lat != null && t.to.lat != null);
-      svg = html`<svg viewBox=${`0 0 ${pv.w.toFixed(0)} ${pv.h.toFixed(0)}`} class="vmap" id="vmap-trips">${pv.list.map((p) => html`<path d=${p.d} class=${'prov' + (trCities.has(p.n) ? ' on lite' : '')} />`)}
-        ${lines.map((t) => { const L = (t.line && t.line.length > 1 ? t.line : [[t.from.lat, t.from.lon], [t.to.lat, t.to.lon]]).map(([la, lo]) => pv.pr(lo, la));
-          return html`<polyline class="trip-line" points=${L.map((q) => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' ')} style=${{ stroke: veColor(t.by), strokeDasharray: t.by === 'Uçak' ? '6 5' : t.auto && !t.line ? '2 4' : null }} onClick=${() => tripOpen(t)} />`; })}
-        ${lines.flatMap((t) => [t.from, t.to]).map((e) => { const [x, y] = pv.pr(e.lon, e.lat); return html`<circle cx=${x.toFixed(1)} cy=${y.toFixed(1)} r="3.5" class="trip-dot" />`; })}</svg>`;
-    } else {
-      const wv = worldView(mode === 'trips' ? new Set(['TR']) : codes, pts);
-      const W = (window.LZ_WORLD || []).filter((c) => c.g.some((poly) => poly[0].some(([lo, la]) => lo >= wv.v.x0 - 20 && lo <= wv.v.x1 + 20 && la <= wv.v.y0 + 15 && la >= wv.v.y1 - 15)));
-      const lines = mode === 'trips' ? trips.filter((t) => t.from && t.to && t.from.lat != null && t.to.lat != null) : [];
-      svg = html`<svg viewBox=${`0 0 ${wv.w} ${wv.h.toFixed(0)}`} class="vmap" id=${mode === 'trips' ? 'vmap-trips' : 'vmap-world'}>${W.map((c) => html`<path d=${svgPath(c.g, wv.pr)} data-c=${c.c} class=${'prov ctry' + (countries.has(c.c) ? ' on' : '') + (mode === 'trips' && countries.has(c.c) ? ' lite' : '') + (sel === c.c ? ' sel' : '')} onClick=${() => mode !== 'trips' && setSel(sel === c.c ? null : c.c)}><title>${countryName(c.c)}</title></path>`)}
-        ${lines.map((t) => { const L = (t.line && t.line.length > 1 ? t.line : [[t.from.lat, t.from.lon], [t.to.lat, t.to.lon]]).map(([la, lo]) => wv.pr(lo, la));
-          return html`<polyline class="trip-line" points=${L.map((q) => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' ')} style=${{ stroke: veColor(t.by), strokeDasharray: t.by === 'Uçak' ? '6 5' : null }} onClick=${() => tripOpen(t)} />`; })}</svg>`;
-      if (sel && mode === 'world') { const g = countries.get(sel);
-        info = html`<div class="vmap-info" id="vmap-info"><b>${flagOf(sel)} ${countryName(sel)}</b> · ${g ? [g.cities + ' şehir', g.places.length + ' mekân', 'son: ' + F.shortDate(g.last)].join(' · ') : 'henüz gidilmedi'}</div>`; }
-    }
+    const wv = worldView(codes, []);
+    const W = (window.LZ_WORLD || []).filter((c) => c.g.some((poly) => poly[0].some(([lo, la]) => lo >= wv.v.x0 - 20 && lo <= wv.v.x1 + 20 && la <= wv.v.y0 + 15 && la >= wv.v.y1 - 15)));
+    svg = html`<svg viewBox=${`0 0 ${wv.w} ${wv.h.toFixed(0)}`} class="vmap" id="vmap-world">${W.map((c) => html`<path d=${svgPath(c.g, wv.pr)} data-c=${c.c} class=${'prov ctry' + (countries.has(c.c) ? ' on' : '') + (sel === c.c ? ' sel' : '')} onClick=${() => setSel(sel === c.c ? null : c.c)}><title>${countryName(c.c)}</title></path>`)}</svg>`;
+    if (sel) { const g = countries.get(sel);
+      info = html`<div class="vmap-info" id="vmap-info"><b>${flagOf(sel)} ${countryName(sel)}</b> · ${g ? [g.cities + ' şehir', g.places.length + ' mekân', 'son: ' + F.shortDate(g.last)].join(' · ') : 'henüz gidilmedi'}</div>`; }
   }
-  const usedVe = [...new Set(trips.filter((t) => t.from && t.to && t.from.lat != null && t.to.lat != null).map((t) => t.by))];
   return html`<div class="section-h">Gittiğim yerler</div>
-    <div class="chips" id="vmap-mode">${[['prov', 'İller'], ['world', 'Ülkeler'], ['trips', 'Yolculuklar']].map(([k, l]) => html`<button class=${'chip' + (mode === k ? ' on' : '')} onClick=${() => { setMode(k); setSel(null); }}>${l}</button>`)}</div>
+    <div class="chips" id="vmap-mode">${[['prov', 'İller'], ['world', 'Ülkeler']].map(([k, l]) => html`<button class=${'chip' + (mode === k ? ' on' : '')} onClick=${() => { setMode(k); setSel(null); }}>${l}</button>`)}</div>
     <div class="chart vmap-box">${svg}
-      <div class="small muted" id="vmap-count" style=${{ marginTop: '6px' }}>${mode === 'prov' ? `81 ilden ${trCities.size} ile gittim` : mode === 'world' ? `${countries.size} ülke` + (countries.size ? ': ' + [...countries.values()].map((g) => flagOf(g.key) + ' ' + g.name).join(', ') : '')
-        : html`${usedVe.map((b) => html`<span style=${{ marginRight: '10px', whiteSpace: 'nowrap' }}><i style=${{ display: 'inline-block', width: '14px', height: '3px', background: veColor(b), verticalAlign: 'middle', marginRight: '4px' }}></i>${b}</span>`)}`}</div>
+      <div class="small muted" id="vmap-count" style=${{ marginTop: '6px' }}>${mode === 'prov' ? `81 ilden ${stay.final.size} ilde konakladım` : `${countries.size} ülke` + (countries.size ? ': ' + [...countries.values()].map((g) => flagOf(g.key) + ' ' + g.name).join(', ') : '')}</div>
       ${info}</div>`;
 }
 

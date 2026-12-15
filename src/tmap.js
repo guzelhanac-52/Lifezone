@@ -285,7 +285,7 @@ function MapTab({ onCalendar }) {
     }
     // v0.83 (Ahmet): Şehirler sekmesinde gidilen iller il sınırlarıyla boyanır.
     if (tab === 'cities' && !sel && window.LZ_PROV) {
-      const on = new Set([...idx.cities.values()].filter((c) => c.country === 'TR').map((c) => c.name));
+      const on = stayProvinces().final; // v0.83.2: yalnız gece kalınan iller
       const feats = window.LZ_PROV.filter((p) => on.has(p[0])).map(([n, , geo]) => ({ type: 'Feature', properties: { k: 'TR|' + n }, geometry: { type: 'MultiPolygon', coordinates: geo } }));
       if (feats.length) L.geoJSON({ type: 'FeatureCollection', features: feats }, {
         style: () => ({ className: 'lz-prov', weight: 1, fillOpacity: 0.3 }),
