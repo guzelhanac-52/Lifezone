@@ -454,6 +454,12 @@ const HEAD_IF = ['brush', 'kind', 'Elektrikli'];
 // v0.41 (Ahmet): kitap türü ve yayınevi hazır listeleri (elle yazılanlar da öneride çıkar).
 const BOOK_GENRES = ['Hukuk', 'Roman', 'Biyografi', 'Kişisel Gelişim', 'Sağlık', 'Hobi', 'Gezi', 'Bulmaca', 'Din', 'Yemek', 'Tarih', 'Sanat', 'Felsefe'];
 const EXAM_ORGS = ['ÖSYM']; // v0.48.1 (Ahmet): hazır sınavı düzenleyen kurum
+// v0.82 (Ahmet): sonuç sonradan girilebilir ('Bekleniyor' seçiliyken sonuç alanları gizli), doğru/yanlış/boş (net = D − Y/4), geçti/kaldı.
+const EXAM_PENDING = 'Bekleniyor';
+const EXAM_RES_FIELDS = [fld('resState', 'Sonuç durumu', 'choice', { ...opts('Açıklandı', EXAM_PENDING), seg: true }),
+  fld('score', 'Sonuç puanı', 'number', { hideIf: ['resState', EXAM_PENDING] }), fld('rank', 'Sonuç sıralama', 'number', { hideIf: ['resState', EXAM_PENDING] }),
+  fld('correct', 'Doğru', 'number', { hideIf: ['resState', EXAM_PENDING] }), fld('wrong', 'Yanlış', 'number', { hideIf: ['resState', EXAM_PENDING] }), fld('blank', 'Boş', 'number', { hideIf: ['resState', EXAM_PENDING] }),
+  fld('pass', 'Geçti / kaldı', 'choice', { ...opts('Geçti', 'Kaldı'), seg: true, hideIf: ['resState', EXAM_PENDING] })];
 const BOOK_PUBLISHERS = ['Türkiye İş Bankası Yayınları', 'Yapı Kredi Yayınları', 'Seçkin Kitabevi', 'Adalet Kitabevi', 'Ekin Kitabevi', 'Ötüken Neşriyat', 'Kronik Kitap', 'Can Yayınları', 'Timaş Yayıncılık'];
 const BRUSH_BRANDS = ['Oral-B', 'Colgate', 'Signal', 'Ipana', 'Parodontax'];
 const BRUSH_FIELDS = () => [fld('brush', 'Fırça', 'item', { itemTypes: ['i_toothbrush'] }), fld('head', 'Başlık', 'item', { itemTypes: ['i_brushhead'], itemIf: HEAD_IF })];
@@ -481,7 +487,7 @@ const DEFAULT_TYPES = [
   act({ id: 'measure', ...MEASURE }),
   act({ id: 'hospital', ...HOSPITAL }),
   act({ id: 'education', ...EDUCATION }),
-  act({ id: 'exam', name: 'Sınav', emoji: '✏️', color: '#ca8a04', durationInput: true, defaultDur: 60, quick: [45, 60, 90, 120, 150, 180], placeLabel: 'Sınav yeri', usesCost: true, usesPlace: true, category: 'Eğitim', fields: [fld('name', 'Ad', 'text'), fld('inst', 'Sınavı Düzenleyen Kurum', 'text', { suggest: EXAM_ORGS }), fld('reqInst', 'Sınav Talep Eden Kurum', 'text', { suggest: [] }), fld('score', 'Sonuç puanı', 'number'), fld('rank', 'Sonuç sıralama', 'number')] }),
+  act({ id: 'exam', name: 'Sınav', emoji: '✏️', color: '#ca8a04', durationInput: true, defaultDur: 60, quick: [45, 60, 90, 120, 150, 180], placeLabel: 'Sınav yeri', usesCost: true, usesPlace: true, category: 'Eğitim', fields: [fld('name', 'Ad', 'text'), fld('inst', 'Sınavı Düzenleyen Kurum', 'text', { suggest: EXAM_ORGS }), fld('reqInst', 'Sınav Talep Eden Kurum', 'text', { suggest: [] }), ...EXAM_RES_FIELDS] }),
   act(SHOPPING),
   act({ id: 'food', ...FOOD }),
   act({ id: 'coffee', archived: true, name: 'Kahve', emoji: '☕', color: '#92400e', usesDuration: false, usesCost: true, usesPlace: true, category: 'Kafe', fields: [fld('drink', 'İçecek', 'text')] }),
@@ -502,8 +508,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.81';
-const SEED_VERSION = 83;
+const APP_VERSION = 'v0.82';
+const SEED_VERSION = 84;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1323,6 +1329,13 @@ const Store = {
       const et = this.get('types', 'education');
       if (et) this.save('types', { ...et, defaultVals: { ...(et.defaultVals || {}), kind: 'Kurs' }, fields: (et.fields || []).some((f) => f.id === 'kind') ? et.fields : [EDU_KIND_F(), ...(et.fields || [])] });
       for (const a of this.list('activities')) if (a.typeId === 'education' && !(a.values && a.values.kind)) this.save('activities', { ...a, values: { ...(a.values || {}), kind: 'Kurs' } });
+    }
+    if (v < 84 && v > 0) {
+      // v0.82 (Ahmet): Sınav'a Sonuç durumu, Doğru/Yanlış/Boş, Geçti/kaldı (puan/sıralama yerinde kalır, elle eklenen alanlar korunur).
+      const ex = this.get('types', 'exam');
+      if (ex) { const ids = EXAM_RES_FIELDS.map((f) => f.id), fl = (ex.fields || []).filter((f) => !ids.includes(f.id) || f.id === 'score' || f.id === 'rank');
+        const i = fl.findIndex((f) => f.id === 'score' || f.id === 'rank'); const rest = fl.filter((f) => f.id !== 'score' && f.id !== 'rank');
+        const at = i < 0 ? rest.length : Math.min(i, rest.length); rest.splice(at, 0, ...EXAM_RES_FIELDS); this.save('types', { ...ex, fields: rest }); }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },

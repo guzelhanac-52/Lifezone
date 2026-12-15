@@ -210,7 +210,7 @@ function StatsScreen({ section = null, asTab = false }) {
     food: () => html`<${EventStats} typeId="food" />`, breakfast: () => html`<${MealStats} meal="Kahvaltı" />`, lunch: () => html`<${MealStats} meal="Öğle yemeği" />`,
     dinner: () => html`<${MealStats} meal="Akşam yemeği" />`, snack: () => html`<${MealStats} meal="Ara öğün" />`, film: () => html`<${FilmStats} /><${ItemShelf} types=${['i_film']} title="Bütün filmlerim" quiet=${true} /><div class="section-h">İzlemeler</div><${EventStats} typeId="film" />`, theatre: () => html`<${TheatreStats} /><div class="section-h">Gidişler</div><${EventStats} typeId="theatre" />`,
     concert: () => html`<${ConcertStats} /><div class="section-h">Gidişler</div><${EventStats} typeId="concert" />`, match: () => html`<${MatchStats} /><div class="section-h">Müsabakalar</div><${EventStats} typeId="match" />`, education: () => html`<${SchoolHistory} /><${EduStats} /><div class="section-h">Dersler</div><${EventStats} typeId="education" />`,
-    exam: () => html`<${EventStats} typeId="exam" />`,
+    exam: () => html`<${ExamStats} /><div class="section-h">Sınavlar</div><${EventStats} typeId="exam" />`,
     magazine: () => html`<${ItemShelf} types=${['i_magazine']} />`, newspaper: () => html`<${ItemShelf} types=${['i_newspaper']} />`, games: () => html`<${ItemShelf} types=${['i_ps5', 'i_pc']} />`, shopping: () => html`<${EventStats} typeId="shopping" />`, visit: () => html`<${EventStats} typeId="visit" />`,
   };
   let content;
@@ -303,6 +303,60 @@ function EventStats({ typeId }) {
     ${cities.length > 0 && html`<div class="section-h">Şehirler</div><${HBars} rows=${cities} fmt=${(x) => x + ' kez'} />`}
     ${years.map((g) => html`<div class="section-h"><span>${g.k}</span><span class="right muted">${g.list.length} ${C.unit}</span></div>
       <div class="group">${g.list.slice(0, 100).map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>`)}
+  </div>`;
+}
+
+// ---------- v0.82 (Ahmet): Arşiv › Sınav (yalnız genel sınavlar: KPSS, ALES, YDS, ehliyet…) ----------
+const exNum = (x) => (x === '' || x == null || isNaN(Number(x)) ? null : Number(x));
+/** Net: elle girilmediyse Doğru − Yanlış/4 (Doğru girilmişse). */
+const exNet = (v) => { const d = exNum(v.correct), y = exNum(v.wrong); return d == null ? null : Math.round((d - (y || 0) / 4) * 100) / 100; };
+const exName = (a) => ((a.values && a.values.name) || '').trim() || 'Adsız sınav';
+const exPending = (a) => (a.values || {}).resState === EXAM_PENDING;
+function ExamCard({ g }) {
+  const scored = g.list.filter((a) => exNum((a.values || {}).score) != null).slice().sort((a, b) => a.start - b.start);
+  const best = scored.reduce((b, a) => (!b || exNum(a.values.score) > exNum(b.values.score) ? a : b), null);
+  const hasNet = g.list.some((a) => exNet(a.values || {}) != null), hasRank = g.list.some((a) => exNum((a.values || {}).rank) != null), hasPass = g.list.some((a) => (a.values || {}).pass);
+  return html`<div class="group exam-card" style=${{ padding: '10px 12px', marginBottom: '10px' }}>
+    <div style=${{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '8px' }}><b style=${{ fontSize: '16px' }}>✏️ ${g.name}</b><span class="muted">${g.list.length} kez girdim</span></div>
+    ${best && html`<div class="muted" style=${{ marginTop: '2px' }}>En iyi puan: <b>${F.num(exNum(best.values.score))}</b> (${new Date(best.start).getFullYear()})</div>`}
+    <div class="tablewrap" style=${{ marginTop: '6px' }}><table class="tbl"><thead><tr><th>Tarih</th><th>Puan</th>${hasRank && html`<th>Sıra</th>`}${hasNet && html`<th>Net</th>`}${hasPass && html`<th>Durum</th>`}</tr></thead>
+      <tbody>${g.list.map((a) => { const v = a.values || {}, n = exNet(v); return html`<tr class="tap" onClick=${() => Nav.push(ActivityDetail, { id: a.id })}><td>${F.shortDate(a.start)}</td>
+        <td class="num">${exPending(a) ? html`<span class="muted">Bekleniyor</span>` : exNum(v.score) != null ? F.num(exNum(v.score)) : '–'}</td>
+        ${hasRank && html`<td class="num">${exNum(v.rank) != null ? F.num(exNum(v.rank)) : '–'}</td>`}${hasNet && html`<td class="num">${n != null ? F.num(n) : '–'}</td>`}
+        ${hasPass && html`<td>${v.pass === 'Geçti' ? '✅' : v.pass === 'Kaldı' ? '❌' : '–'}</td>`}</tr>`; })}</tbody></table></div>
+    ${scored.length > 1 && html`<div class="exam-line" style=${{ marginTop: '8px' }}><div class="muted" style=${{ fontSize: '13px' }}>Puanımın değişimi</div><${LineChart} points=${scored.map((a) => ({ t: a.start, v: exNum(a.values.score) }))} fmt=${(x) => F.num(Math.round(x * 100) / 100)} title=${g.name + ' puanı'} /></div>`}
+  </div>`;
+}
+function ExamStats() {
+  useStore();
+  const every = Store.list('activities').filter((a) => a.typeId === 'exam' && !a.approx).sort((a, b) => b.start - a.start);
+  const all = every.filter((a) => a.start <= Date.now());
+  if (!every.length) return null;
+  const yr = new Date().getFullYear(), y0 = new Date(yr, 0, 1).getTime();
+  const gm = {}; for (const a of all) { const k = exName(a).toLocaleLowerCase(TR); (gm[k] = gm[k] || { name: exName(a), list: [] }).list.push(a); }
+  const groups = Object.values(gm).sort((x, y) => y.list[0].start - x.list[0].start);
+  const spent = all.reduce((t, a) => t + actSpent(a), 0);
+  const pending = every.filter(exPending);
+  const passed = all.filter((a) => (a.values || {}).pass === 'Geçti').length, failed = all.filter((a) => (a.values || {}).pass === 'Kaldı').length;
+  const ago = (t) => { const d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 86400e3); return d <= 0 ? 'bugün' : d + ' gün önce'; };
+  const last = all[0];
+  return html`<div id="ex-stats">
+    <div class="section-h">Sınavlarım</div>
+    <div class="tiles">
+      <${Tile} k="Toplam sınav" v=${all.length} />
+      <${Tile} k=${String(yr)} v=${all.filter((a) => a.start >= y0).length + ' sınav'} />
+      <${Tile} k="Farklı sınav" v=${groups.length} />
+    </div>
+    <div class="tiles two" style=${{ marginTop: '8px' }}>
+      ${last ? html`<button class="tile tap" id="ex-last" style=${{ textAlign: 'left', font: 'inherit', color: 'inherit', border: 'none' }} onClick=${() => Nav.push(ActivityDetail, { id: last.id })}><div class="k">Son sınavım</div><div class="v" style=${{ fontSize: '15px' }}><div style=${{ overflow: 'hidden', textOverflow: 'ellipsis' }}>${exName(last)}</div><small class="muted">${F.shortDate(last.start)} · ${ago(last.start)}</small></div></button>` : html`<${Tile} k="Son sınavım" v="–" />`}
+      <${Tile} k="Sınav ücreti" v=${spent ? F.money(spent) : '–'} cls=${spent ? 'expense' : ''} />
+    </div>
+    ${pending.length > 0 && html`<div class="section-h">⏳ Sonuç bekleniyor</div><div class="group" id="ex-pending">${pending.map((a) => html`<button class="row tap" onClick=${() => Nav.push(ActivityEditor, { typeId: 'exam', id: a.id })}>
+      <span class="badge sm" style=${{ '--c': '#ca8a04' }}>✏️</span><div class="main"><div class="title">${exName(a)}</div><div class="sub">${F.shortDate(a.start)} · sonucu girmek için dokun</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button>`)}</div>`}
+    ${passed + failed > 0 && html`<div class="section-h">Geçti / kaldı</div><div class="tiles" id="ex-pass">
+      <${Tile} k="Geçtim" v=${passed} /><${Tile} k="Kaldım" v=${failed} /><${Tile} k="Başarı oranı" v=${'%' + Math.round((passed / (passed + failed)) * 100)} /></div>`}
+    ${groups.length > 0 && html`<div class="section-h">Sınav kartlarım</div><div id="ex-cards">${groups.map((g) => html`<${ExamCard} g=${g} />`)}</div>`}
+    ${all.length > 0 && html`<${TheatreCount} all=${all} u="sınav" w=${['sınav ücreti', 'sınav']} idp="ex" defUnit="year" whatL=${['Sınav sayısı', spent ? 'Ücret' : null]} />`}
   </div>`;
 }
 
