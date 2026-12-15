@@ -1677,35 +1677,266 @@ function MealStats({ meal }) {
   </div>`;
 }
 
-/** v0.47 (Ahmet): Arşiv › Seyahat: şehirlerarası yolculuklar (Seyahat kaydı). Şehir içi Ulaşım burada yok. */
-function TravelStats() {
+/** v0.47 (Ahmet): Arşiv › Seyahat: şehirlerarası yolculuklar (Seyahat kaydı). Şehir içi Ulaşım burada yok.
+ * v0.83 (Ahmet, 'hepsi olabilir'): gittiğim iller/ülkeler haritası (il sınırlı, src/trprov.js), kutular, araç türü km/ücret, Aylık/Yıllık grafik (araç süzgeçli),
+ * şehirler (ilk/son, dokununca yolculuklar), en sık güzergâh, rekorlar, firmalar (ort. bilet), istasyonlar, uçuşlar, bilet nereden, gün/ay, yolculuk haritası.
+ * Özel araç + ekranına GERİ GELMEDİ (Ahmet): arabayla şehirlerarası gidişler Akış'taki art arda iki mekândan (farklı il) otomatik sayılır; Ulaşım kaydı il değiştiriyorsa o da sayılır. */
+const TRAVEL_VE = { 'Uçak': ['✈️', '#0369a1'], 'Otobüs': ['🚌', '#ea580c'], 'Hızlı Tren': ['🚄', '#be123c'], 'Tren': ['🚆', '#0f766e'], 'Deniz Otobüsü': ['🛥️', '#0284c7'], 'Vapur': ['⛴️', '#0284c7'], 'Arabalı Vapur': ['🚢', '#0e7490'], 'Gemi / Feribot': ['⛴️', '#0284c7'], [OWN_CAR]: ['🚗', '#2563eb'] };
+const veIcon = (by) => (TRAVEL_VE[by] || ['🧳'])[0], veColor = (by) => (TRAVEL_VE[by] || [0, '#475569'])[1];
+const TRIP_AUTO_MAX = 1500; // km: daha uzak iki mekân arası arabayla sayılmaz (kayıtsız uçuş olabilir)
+/** Bir mekânın ili ve ülkesi. */
+function placeCityOf(p) {
+  if (!p) return null;
+  const country = hasLoc(p) ? placeCountry(p) : p.country || 'TR';
+  const city = (p.city || '').trim() || (country === 'TR' && hasLoc(p) ? nearestCity(p.lat, p.lon) : '');
+  return { name: p.name, city: city || p.name, country, lat: hasLoc(p) ? p.lat : null, lon: hasLoc(p) ? p.lon : null, place: p };
+}
+function textEnd(t) {
+  const c = cityByName(t); if (!t && !c) return null;
+  return c ? { name: String(t).trim(), city: c[0], country: 'TR', lat: c[2], lon: c[3] } : { name: String(t).trim(), city: String(t).trim(), country: null, lat: null, lon: null };
+}
+/** Bütün şehirlerarası yolculuklar: Seyahat kayıtları + il değiştiren Ulaşım kayıtları + otomatik araba (art arda iki mekân farklı ilde). */
+function travelTrips() {
+  const now = Date.now(), P = (id) => Store.get('places', id);
+  const trips = [];
+  const ok = (a) => !Q.planned(a) && (a.approx || a.start <= now);
+  for (const a of Store.list('activities')) {
+    if (!ok(a)) continue;
+    const v = a.values || {};
+    if (a.typeId === 'travel') {
+      const h = TRIP_HUBS[v.by];
+      const f = (h && P(v[h[0]]) && placeCityOf(P(v[h[0]]))) || textEnd(v.from), t = (h && P(v[h[1]]) && placeCityOf(P(v[h[1]]))) || textEnd(v.to);
+      const tk = tripKm(v, a.route);
+      const km = typeof v.km === 'number' ? v.km : tk ? tk.km : 0;
+      trips.push({ id: a.id, a, start: a.start, approx: a.approx, by: v.by || 'Diğer', from: f, to: t, km, road: typeof v.km === 'number' || !!(tk && tk.road), cost: actSpent(a) || 0,
+        co: (v.airline || v.busCo || v.rail || v.seaCo || v.company || '').trim(), seller: ((a.ticket && a.ticket.seller) || '').trim(), dur: Q.duration(a),
+        line: a.route && a.route.line ? decodeLine(a.route.line) : null, hubs: h ? [P(v[h[0]]), P(v[h[1]])] : [] });
+      continue;
+    }
+    const t = Store.get('types', a.typeId);
+    if (t && t.transport && !a.approx) {
+      const f = placeCityOf(P(v.from)), to = placeCityOf(P(v.to));
+      if (!f || !to || f.city === to.city) continue;
+      const km = a.route && a.route.km ? a.route.km : f.lat != null && to.lat != null ? distKm(f, to) : 0;
+      trips.push({ id: a.id, a, start: a.start, by: v.by === 'Araba' || !v.by ? OWN_CAR : v.by, from: f, to, km: Math.round(km), road: !!(a.route && a.route.km), cost: actSpent(a) || 0,
+        co: '', seller: '', dur: Q.duration(a), line: a.route && a.route.line ? decodeLine(a.route.line) : null, hubs: [], viaTransport: true });
+    }
+  }
+  // Otomatik araba: mekânlı kayıtlar sırayla; arada seyahat/ulaşım kaydı yoksa ve il değiştiyse.
+  const moves = Store.list('activities').filter((a) => ok(a) && !a.approx && (a.typeId === 'travel' || moveOf(a))).map((a) => a.start).sort((x, y) => x - y);
+  const stops = Q.feedActivities().filter((a) => actPlaceId(a) && a.start <= now && !Q.planned(a) && !moveOf(a) && a.typeId !== 'travel').sort((x, y) => x.start - y.start);
+  let prev = null;
+  for (const a of stops) {
+    const pid = actPlaceId(a), p = P(placeRootId(pid) || pid); if (!hasLoc(p)) continue;
+    const cur = { a, p, c: placeCityOf(p) };
+    if (prev && prev.p.id !== p.id && prev.c.city !== cur.c.city) {
+      const s = (prev.a.end && prev.a.end > prev.a.start ? prev.a.end : prev.a.start), e = a.start;
+      const moved = moves.some((m) => m >= prev.a.start && m <= e);
+      const d = distKm(prev.p, p);
+      if (!moved && d <= TRIP_AUTO_MAX) {
+        const r = autoRoute(prev.p, p);
+        trips.push({ id: 'auto-' + prev.a.id + '-' + a.id, auto: true, start: s, end: e, by: OWN_CAR, from: prev.c, to: cur.c, km: Math.round(r ? r.km : d * 1.25), road: !!r, cost: 0, co: '', seller: '',
+          dur: e > s ? (e - s) / 60000 : null, line: r ? r.line : null, hubs: [], prevStop: { end: s, place: prev.p }, nextStop: { start: e, place: p } });
+      }
+    }
+    prev = cur;
+  }
+  return trips.sort((x, y) => (x.approx ? 1 : 0) - (y.approx ? 1 : 0) || y.start - x.start);
+}
+const tripOpen = (t) => (t.auto ? openAutoTrip(t.prevStop, t.nextStop) : Nav.push(ActivityDetail, { id: t.id }));
+const tripTitle = (t) => ((t.from && t.from.name) || '?') + ' → ' + ((t.to && t.to.name) || '?');
+
+// ---- Gittiğim iller / ülkeler haritası (SVG, il ve ülke sınırlarıyla) ----
+const TRV_TR = { x0: 25.5, x1: 45, y0: 42.3, y1: 35.7, k: Math.cos(39 * Math.PI / 180) };
+function svgPath(mp, pr) {
+  let s = '';
+  for (const poly of mp) for (const ring of poly) { ring.forEach(([lo, la], i) => { const [x, y] = pr(lo, la); s += (i ? 'L' : 'M') + x.toFixed(1) + ',' + y.toFixed(1); }); s += 'Z'; }
+  return s;
+}
+let _provPaths = null;
+function provPaths() {
+  if (_provPaths) return _provPaths;
+  const S = 40, pr = (lo, la) => [(lo - TRV_TR.x0) * TRV_TR.k * S, (TRV_TR.y0 - la) * S];
+  _provPaths = { w: (TRV_TR.x1 - TRV_TR.x0) * TRV_TR.k * S, h: (TRV_TR.y0 - TRV_TR.y1) * S, pr, list: (window.LZ_PROV || []).map(([n, plate, g]) => ({ n, plate, d: svgPath(g, pr) })) };
+  return _provPaths;
+}
+function worldView(codes, pts) {
+  let x0 = 180, x1 = -180, y0 = -90, y1 = 90;
+  const grow = (lo, la) => { x0 = Math.min(x0, lo); x1 = Math.max(x1, lo); y0 = Math.max(y0, la); y1 = Math.min(y1, la); };
+  for (const c of window.LZ_WORLD || []) if (codes.has(c.c)) for (const poly of c.g) for (const [lo, la] of poly[0]) if (Math.abs(lo) < 179) grow(lo, la);
+  for (const [la, lo] of pts) grow(lo, la);
+  if (x0 > x1) { x0 = 26; x1 = 45; y0 = 42; y1 = 36; }
+  let w = x1 - x0, h = y0 - y1; const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  w = Math.max(w * 1.15 + 6, 40); h = Math.max(h * 1.15 + 4, 22);
+  if (w / h < 1.6) w = h * 1.6; else if (w / h > 2.4) h = w / 2.4;
+  const v = { x0: Math.max(-180, cx - w / 2), x1: Math.min(180, cx + w / 2), y0: Math.min(84, cy + h / 2), y1: Math.max(-60, cy - h / 2) };
+  const k = Math.cos(Math.max(-60, Math.min(60, cy)) * Math.PI / 180), S = 700 / ((v.x1 - v.x0) * k);
+  return { w: 700, h: (v.y0 - v.y1) * S, pr: (lo, la) => [(lo - v.x0) * k * S, (v.y0 - la) * S], v };
+}
+function VisitedMap({ trips }) {
   useStore();
-  const all = Store.list('activities').filter((a) => a.typeId === 'travel' && (a.approx || a.start <= Date.now())).sort((a, b) => (a.approx ? 1 : 0) - (b.approx ? 1 : 0) || b.start - a.start);
-  if (!all.length) return html`<div class="group" style=${{ marginTop: '12px' }}><button class="row tap" id="travel-add" onClick=${() => Nav.push(ActivityEditor, { typeId: 'travel' })}><${Badge} emoji="✈️" color="#0284c7" size="sm" /><div class="main"><div class="title">Seyahat ekle</div><div class="sub">Şehirlerarası yolculukların burada listelenir</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`;
+  const [mode, setMode] = useState('prov');
+  const [sel, setSel] = useState(null);
+  const idx = visitedIndex();
+  const trCities = new Map([...idx.cities.values()].filter((g) => g.country === 'TR').map((g) => [g.name, g]));
+  for (const t of trips) for (const e of [t.from, t.to]) if (e && e.country === 'TR' && !trCities.has(e.city) && (window.LZ_PROV || []).some((p) => p[0] === e.city)) trCities.set(e.city, { name: e.city, places: [], visits: 0, last: t.start, viaTrip: true });
+  const countries = new Map([...idx.countries.values()].filter((g) => g.key && g.key !== '??').map((g) => [g.key, g]));
+  const tripsTo = (f) => trips.filter((t) => f(t.to) || f(t.from));
+  const pv = provPaths();
+  let svg, info = null;
+  if (mode === 'prov') {
+    svg = html`<svg viewBox=${`0 0 ${pv.w.toFixed(0)} ${pv.h.toFixed(0)}`} class="vmap" id="vmap-prov">${pv.list.map((p) => html`<path d=${p.d} data-n=${p.n} class=${'prov' + (trCities.has(p.n) ? ' on' : '') + (sel === p.n ? ' sel' : '')} onClick=${() => setSel(sel === p.n ? null : p.n)}><title>${p.n}</title></path>`)}</svg>`;
+    if (sel) { const g = trCities.get(sel), n = tripsTo((e) => e && e.city === sel).length;
+      info = html`<div class="vmap-info" id="vmap-info"><b>${sel}</b> · ${g ? [g.places.length ? g.places.length + ' mekân' : null, g.visits ? g.visits + ' kayıt' : null, n ? n + ' yolculuk' : null, g.last ? 'son: ' + F.shortDate(g.last) : null].filter(Boolean).join(' · ') : 'henüz gidilmedi'}</div>`; }
+  } else {
+    const codes = new Set(['TR', ...countries.keys()]);
+    const pts = mode === 'trips' ? trips.flatMap((t) => [t.from, t.to]).filter((e) => e && e.lat != null).map((e) => [e.lat, e.lon]) : [];
+    const inTR = mode === 'trips' && pts.every(([la, lo]) => la < TRV_TR.y0 && la > TRV_TR.y1 && lo > TRV_TR.x0 && lo < TRV_TR.x1);
+    if (mode === 'trips' && inTR) {
+      const lines = trips.filter((t) => t.from && t.to && t.from.lat != null && t.to.lat != null);
+      svg = html`<svg viewBox=${`0 0 ${pv.w.toFixed(0)} ${pv.h.toFixed(0)}`} class="vmap" id="vmap-trips">${pv.list.map((p) => html`<path d=${p.d} class=${'prov' + (trCities.has(p.n) ? ' on lite' : '')} />`)}
+        ${lines.map((t) => { const L = (t.line && t.line.length > 1 ? t.line : [[t.from.lat, t.from.lon], [t.to.lat, t.to.lon]]).map(([la, lo]) => pv.pr(lo, la));
+          return html`<polyline class="trip-line" points=${L.map((q) => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' ')} style=${{ stroke: veColor(t.by), strokeDasharray: t.by === 'Uçak' ? '6 5' : t.auto && !t.line ? '2 4' : null }} onClick=${() => tripOpen(t)} />`; })}
+        ${lines.flatMap((t) => [t.from, t.to]).map((e) => { const [x, y] = pv.pr(e.lon, e.lat); return html`<circle cx=${x.toFixed(1)} cy=${y.toFixed(1)} r="3.5" class="trip-dot" />`; })}</svg>`;
+    } else {
+      const wv = worldView(mode === 'trips' ? new Set(['TR']) : codes, pts);
+      const W = (window.LZ_WORLD || []).filter((c) => c.g.some((poly) => poly[0].some(([lo, la]) => lo >= wv.v.x0 - 20 && lo <= wv.v.x1 + 20 && la <= wv.v.y0 + 15 && la >= wv.v.y1 - 15)));
+      const lines = mode === 'trips' ? trips.filter((t) => t.from && t.to && t.from.lat != null && t.to.lat != null) : [];
+      svg = html`<svg viewBox=${`0 0 ${wv.w} ${wv.h.toFixed(0)}`} class="vmap" id=${mode === 'trips' ? 'vmap-trips' : 'vmap-world'}>${W.map((c) => html`<path d=${svgPath(c.g, wv.pr)} data-c=${c.c} class=${'prov ctry' + (countries.has(c.c) ? ' on' : '') + (mode === 'trips' && countries.has(c.c) ? ' lite' : '') + (sel === c.c ? ' sel' : '')} onClick=${() => mode !== 'trips' && setSel(sel === c.c ? null : c.c)}><title>${countryName(c.c)}</title></path>`)}
+        ${lines.map((t) => { const L = (t.line && t.line.length > 1 ? t.line : [[t.from.lat, t.from.lon], [t.to.lat, t.to.lon]]).map(([la, lo]) => wv.pr(lo, la));
+          return html`<polyline class="trip-line" points=${L.map((q) => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' ')} style=${{ stroke: veColor(t.by), strokeDasharray: t.by === 'Uçak' ? '6 5' : null }} onClick=${() => tripOpen(t)} />`; })}</svg>`;
+      if (sel && mode === 'world') { const g = countries.get(sel);
+        info = html`<div class="vmap-info" id="vmap-info"><b>${flagOf(sel)} ${countryName(sel)}</b> · ${g ? [g.cities + ' şehir', g.places.length + ' mekân', 'son: ' + F.shortDate(g.last)].join(' · ') : 'henüz gidilmedi'}</div>`; }
+    }
+  }
+  const usedVe = [...new Set(trips.filter((t) => t.from && t.to && t.from.lat != null && t.to.lat != null).map((t) => t.by))];
+  return html`<div class="section-h">Gittiğim yerler</div>
+    <div class="chips" id="vmap-mode">${[['prov', 'İller'], ['world', 'Ülkeler'], ['trips', 'Yolculuklar']].map(([k, l]) => html`<button class=${'chip' + (mode === k ? ' on' : '')} onClick=${() => { setMode(k); setSel(null); }}>${l}</button>`)}</div>
+    <div class="chart vmap-box">${svg}
+      <div class="small muted" id="vmap-count" style=${{ marginTop: '6px' }}>${mode === 'prov' ? `81 ilden ${trCities.size} ile gittim` : mode === 'world' ? `${countries.size} ülke` + (countries.size ? ': ' + [...countries.values()].map((g) => flagOf(g.key) + ' ' + g.name).join(', ') : '')
+        : html`${usedVe.map((b) => html`<span style=${{ marginRight: '10px', whiteSpace: 'nowrap' }}><i style=${{ display: 'inline-block', width: '14px', height: '3px', background: veColor(b), verticalAlign: 'middle', marginRight: '4px' }}></i>${b}</span>`)}`}</div>
+      ${info}</div>`;
+}
+
+/** Yolculuk sayısı / km / harcama grafiği: Aylık (yıl yıl) / Yıllık, araç türü süzgeci. */
+function TravelTrend({ trips }) {
+  const [unit, setUnit] = useState('month'), [what, setWhat] = useState('count'), [by, setBy] = useState(''), [off, setOff] = useState(0);
+  const list = trips.filter((t) => !t.approx && (!by || t.by === by));
+  const kinds = [...new Set(trips.map((t) => t.by))];
+  const p = period('year', off), nowY = new Date().getFullYear();
+  const first = trips.filter((t) => !t.approx).reduce((m, t) => Math.min(m, t.start), Infinity);
+  const y0 = Math.min(nowY - 4, isFinite(first) ? new Date(first).getFullYear() : nowY);
+  const yb = []; for (let y = y0; y <= nowY; y++) yb.push({ s: new Date(y, 0, 1).getTime(), e: new Date(y + 1, 0, 1).getTime(), label: String(y), long: String(y) });
+  const val = what === 'km' ? (t) => t.km || 0 : what === 'spent' ? (t) => t.cost || 0 : () => 1;
+  const data = fill(unit === 'year' ? yb : buckets('year', p), list, (t) => t.start, val);
+  const fmt = what === 'km' ? (v) => F.num(Math.round(v)) + ' km' : what === 'spent' ? F.money : (v) => v + ' yolculuk';
+  const word = what === 'km' ? 'km' : what === 'spent' ? 'seyahat harcaması' : 'yolculuk';
+  return html`<div class="section-h">${unit === 'year' ? 'Yıllık' : 'Aylık'} ${word}</div>
+    <div class="chips" id="trv-what">${[['count', 'Yolculuk'], ['km', 'Km'], ['spent', 'Harcama']].map(([k, l]) => html`<button class=${'chip' + (what === k ? ' on' : '')} onClick=${() => setWhat(k)}>${l}</button>`)}</div>
+    ${kinds.length > 1 && html`<div class="chips" id="trv-by" style=${{ marginTop: '6px' }}>${[['', 'Tümü'], ...kinds.map((k) => [k, veIcon(k) + ' ' + k])].map(([k, l]) => html`<button class=${'chip' + (by === k ? ' on' : '')} onClick=${() => setBy(k)}>${l}</button>`)}</div>`}
+    <div class="chips" id="trv-units" style=${{ marginTop: '6px' }}>${[['month', 'Aylık'], ['year', 'Yıllık']].map(([k, l]) => html`<button class=${'chip' + (unit === k ? ' on' : '')} onClick=${() => { setUnit(k); setOff(0); }}>${l}</button>`)}</div>
+    ${unit === 'month' && html`<div class="cal-h" style=${{ margin: '8px 0 0' }}>
+      <button class="iconbtn" aria-label="Önceki yıl" disabled=${!(first < p.s)} onClick=${() => setOff(off - 1)}><${Icon} name="back" size=${16} /></button>
+      <h2 style=${{ fontSize: '16px' }}>${p.label}</h2>
+      <button class="iconbtn" aria-label="Sonraki yıl" disabled=${off >= 0} onClick=${() => setOff(off + 1)}><${Icon} name="right" size=${16} /></button></div>`}
+    <div id="trv-chart"><${BarChart} data=${data} fmt=${fmt} label=${unit === 'year' ? 'Yıllara göre ' + word : p.label + ' · aylık ' + word} /></div>`;
+}
+
+function TripRow({ t }) {
+  const sub = [t.approx ? approxLabel(t.approx) : F.shortDate(t.start), veIcon(t.by) + ' ' + t.by + (t.auto ? ' (otomatik)' : ''), t.co, t.km ? (t.road ? F.num(t.km) + ' km' : '≈' + F.num(t.km) + ' km' + (t.auto ? '' : ' kuş uçuşu')) : ''].filter(Boolean).join(' · ');
+  return html`<button class="row tap" onClick=${() => tripOpen(t)}><${Badge} emoji=${t.auto ? '🚗' : '✈️'} color=${t.auto ? '#2563eb' : '#0284c7'} />
+    <div class="main"><div class="title">${tripTitle(t)}</div><div class="sub">${sub}</div></div>
+    ${t.cost > 0 && html`<div class="end expense">−${F.money(t.cost)}</div>`}</button>`;
+}
+
+function TravelStats() {
+  useStore(); useAutoRoutes();
+  const recs = Store.list('activities').filter((a) => a.typeId === 'travel' && (a.approx || a.start <= Date.now())).sort((a, b) => (a.approx ? 1 : 0) - (b.approx ? 1 : 0) || b.start - a.start);
+  const trips = travelTrips();
+  const [openCity, setOpenCity] = useState(null);
+  if (!trips.length) return html`<${VisitedMap} trips=${[]} /><div class="group" style=${{ marginTop: '12px' }}><button class="row tap" id="travel-add" onClick=${() => Nav.push(ActivityEditor, { typeId: 'travel' })}><${Badge} emoji="✈️" color="#0284c7" size="sm" /><div class="main"><div class="title">Seyahat ekle</div><div class="sub">Şehirlerarası yolculukların burada listelenir</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`;
   const v = (a) => a.values || {};
   const tkOf = (a) => tripKm(v(a), a.route), bird = (a) => { const tk = tkOf(a); return tk ? tk.km : 0; };
-  const km = all.reduce((t, a) => t + bird(a), 0); // v0.47.4: kuş uçuşu toplam
-  const cost = all.reduce((t, a) => t + (a.cost && a.cost.amount && !a.cost.income ? a.cost.amount : 0), 0);
-  const count = (f) => { const m = {}; for (const a of all) { const k = (f(a) || '').trim(); if (k) m[k] = (m[k] || 0) + 1; } return Object.entries(m).sort((x, y) => y[1] - x[1]).map(([name, value]) => ({ name, value })); };
+  const km = trips.reduce((t, x) => t + (x.km || 0), 0);
+  const cost = trips.reduce((t, x) => t + (x.cost || 0), 0);
+  const yr = new Date().getFullYear(), y0 = new Date(yr, 0, 1).getTime();
+  const dated = trips.filter((t) => !t.approx), last = dated[0];
+  const ago = (t) => { const d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 86400e3); return d <= 0 ? 'bugün' : d + ' gün önce'; };
+  const cnt = (list, f) => { const m = {}; for (const t of list) { const k = (f(t) || '').trim(); if (k) (m[k] = m[k] || []).push(t); } return Object.entries(m).map(([name, l]) => ({ name, list: l, value: l.length })).sort((x, y) => y.value - x.value); };
+  // 2. araç türü: kaç kez, km, ücret
+  const byVeh = cnt(trips, (t) => t.by).map((r) => ({ ...r, name: veIcon(r.name) + ' ' + r.name, extra: [F.num(Math.round(r.list.reduce((s, t) => s + (t.km || 0), 0))) + ' km', r.list.some((t) => t.cost) ? F.money(r.list.reduce((s, t) => s + t.cost, 0)) : null].filter(Boolean).join(' · ') }));
+  // 4. gittiğim şehirler (varış ili; dönüşler kendi şehrine sayılmaz → iki uç da sayılır, ev ili hariç değil)
+  const cities = cnt(trips, (t) => t.to && t.to.city).map((r) => { const ds = r.list.filter((t) => !t.approx).map((t) => t.start); return { ...r, first: ds.length ? Math.min(...ds) : null, last: ds.length ? Math.max(...ds) : null }; });
+  // 5. güzergâh (gidiş-dönüş birlikte)
+  const routes = cnt(trips, (t) => t.from && t.to && t.from.city !== t.to.city ? [t.from.city, t.to.city].sort((a, b) => a.localeCompare(b, TR)).join(' ⇄ ') : '').slice(0, 8);
+  // 6. rekorlar
+  const pick = (l, f, dir) => l.reduce((b, t) => (f(t) > 0 && (!b || (dir > 0 ? f(t) > f(b) : f(t) < f(b))) ? t : b), null);
+  const longKm = pick(trips, (t) => t.km, 1), shortKm = pick(trips, (t) => t.km, -1), longDur = pick(trips.filter((t) => !t.auto), (t) => t.dur || 0, 1), priciest = pick(trips, (t) => t.cost, 1);
+  const RTile = ({ k, t, sub, id }) => html`<button class="tile tap" id=${id} style=${{ textAlign: 'left', font: 'inherit', color: 'inherit', border: 'none' }} onClick=${t && (() => tripOpen(t))} disabled=${!t}><div class="k">${k}</div><div class="v" style=${{ fontSize: '15px' }}>${t ? html`<div style=${{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>${(t.from ? t.from.city : '?') + ' → ' + (t.to ? t.to.city : '?')}</div><small class="muted">${sub(t)}</small>` : '–'}</div></button>`;
+  // 7. firmalar
+  const cos = cnt(trips, (t) => t.co).slice(0, 10).map((r) => { const paid = r.list.filter((t) => t.cost > 0); return { ...r, name: veIcon(r.list[0].by) + ' ' + r.name, extra: paid.length ? 'ort. ' + F.money(Math.round(paid.reduce((s, t) => s + t.cost, 0) / paid.length)) : '' }; });
+  // 8. havalimanı / otogar / gar / iskele
+  const hubM = {}; for (const t of trips) for (const p of t.hubs || []) if (p) { const k = p.id; hubM[k] = hubM[k] || { name: p.name, value: 0, by: t.by }; hubM[k].value++; }
+  const hubs = Object.values(hubM).sort((a, b) => b.value - a.value).slice(0, 10).map((r) => ({ ...r, name: veIcon(r.by) + ' ' + r.name }));
+  // 9. uçuşlar
+  const fl = trips.filter((t) => t.by === 'Uçak'), flMin = fl.reduce((s, t) => s + (t.dur || 0), 0), topAir = cnt(fl, (t) => t.co)[0];
+  // 10. bilet nereden
+  const sellers = cnt(trips, (t) => t.seller);
+  // 11. gün / ay
+  const dow = DAY_NAMES.map((n, i) => ({ name: n, value: dated.filter((t) => (new Date(t.start).getDay() + 6) % 7 === i).length }));
+  const mon = MONTHS.map((n, i) => ({ name: n, value: dated.filter((t) => new Date(t.start).getMonth() === i).length })).filter((r) => r.value);
+  const autos = trips.filter((t) => t.auto || t.viaTransport);
+  const years = []; for (const a of recs) { const k = a.approx ? 'Tarihi belirsiz' : String(new Date(a.start).getFullYear()); if (!years.length || years[years.length - 1].k !== k) years.push({ k, list: [] }); years[years.length - 1].list.push(a); }
   const ap = (id) => Store.get('places', id);
-  const ends = (a) => { const x = v(a), h = TRIP_HUBS[x.by], f = h && ap(x[h[0]]), t = h && ap(x[h[1]]); return [f ? f.name : x.from, t ? t.name : x.to, t ? t.city || t.name : x.to]; };
-  const byVeh = count((a) => v(a).by), byCity = count((a) => ends(a)[2]);
-  const years = []; for (const a of all) { const k = a.approx ? 'Tarihi belirsiz' : String(new Date(a.start).getFullYear()); if (!years.length || years[years.length - 1].k !== k) years.push({ k, list: [] }); years[years.length - 1].list.push(a); }
-  const VE = { 'Uçak': '✈️', 'Otobüs': '🚌', 'Hızlı Tren': '🚄', 'Tren': '🚆', 'Deniz Otobüsü': '🛥️', 'Vapur': '⛴️', 'Arabalı Vapur': '🚢', 'Gemi / Feribot': '⛴️', [OWN_CAR]: '🚗' };
+  const ends = (a) => { const x = v(a), h = TRIP_HUBS[x.by], f = h && ap(x[h[0]]), t = h && ap(x[h[1]]); return [f ? f.name : x.from, t ? t.name : x.to]; };
   return html`
-    <div class="tiles" style=${{ marginTop: '12px' }}>
-      <${Tile} k="Yolculuk" v=${all.length} />
-      <${Tile} k="Toplam km" v=${km ? F.num(km) + ' km' : '–'} />
+    <${VisitedMap} trips=${trips} />
+    <div class="tiles" style=${{ marginTop: '12px' }} id="trv-tiles">
+      <${Tile} k="Yolculuk" v=${trips.length} />
+      <${Tile} k="Toplam km" v=${km ? F.num(Math.round(km)) + ' km' : '–'} />
       <${Tile} k="Toplam ücret" v=${cost ? F.money(cost) : '–'} />
     </div>
-    ${byVeh.length > 0 && html`<div class="section-h">Araç türü</div><${HBars} rows=${byVeh.map((r) => ({ ...r, name: (VE[r.name] || '🧳') + ' ' + r.name }))} fmt=${(x) => x + ' kez'} />`}
-    ${byCity.length > 0 && html`<div class="section-h">En çok gittiğim şehirler</div><${HBars} rows=${byCity.slice(0, 8)} fmt=${(x) => x + ' kez'} />`}
+    <div class="tiles" style=${{ marginTop: '8px' }}>
+      <${Tile} k=${String(yr)} v=${dated.filter((t) => t.start >= y0).length + ' yolculuk'} />
+      <${Tile} k="Farklı şehir" v=${cities.length} />
+      <${Tile} k="Son seyahat" v=${last ? ago(last.start) : '–'} />
+    </div>
+    ${autos.length > 0 && html`<p class="note" id="trv-auto-note">🚗 ${autos.length} araba yolculuğu Akış'tan otomatik sayıldı (art arda iki mekân farklı ilde).</p>`}
+    ${byVeh.length > 0 && html`<div class="section-h">Araç türü</div><${HBars} rows=${byVeh} fmt=${(x) => x + ' kez'} />`}
+    <${TravelTrend} trips=${trips} />
+    ${cities.length > 0 && html`<div class="section-h">Gittiğim şehirler <span class="right muted">${cities.length} şehir</span></div>
+      <div class="group" id="trv-cities">${cities.map((c) => html`<button class="row tap" onClick=${() => setOpenCity(openCity === c.name ? null : c.name)}>
+        <div class="main"><div class="title">${c.name}</div><div class="sub">${c.first ? (c.first === c.last ? F.shortDate(c.first) : 'ilk ' + F.shortDate(c.first) + ' · son ' + F.shortDate(c.last)) : 'tarihi belirsiz'}</div></div>
+        <div class="end">${c.value} kez</div></button>
+        ${openCity === c.name && html`<div class="group" style=${{ margin: '0 0 0 12px' }}>${c.list.map((t) => html`<${TripRow} t=${t} />`)}</div>`}`)}</div>`}
+    ${routes.length > 0 && html`<div class="section-h">En sık güzergâh</div><${HBars} rows=${routes} fmt=${(x) => x + ' kez'} />`}
+    <div class="section-h">Rekorlar</div>
+    <div class="tiles two" id="trv-records">
+      <${RTile} k="En uzun yolculuk" t=${longKm} sub=${(t) => F.num(t.km) + ' km · ' + veIcon(t.by)} />
+      <${RTile} k="En kısa yolculuk" t=${shortKm} sub=${(t) => F.num(t.km) + ' km · ' + veIcon(t.by)} />
+    </div>
+    <div class="tiles two" style=${{ marginTop: '8px' }}>
+      <${RTile} k="En uzun süren" t=${longDur} sub=${(t) => F.dur(t.dur) + ' · ' + veIcon(t.by)} />
+      <${RTile} k="En pahalı bilet" t=${priciest} sub=${(t) => F.money(t.cost) + ' · ' + veIcon(t.by)} />
+    </div>
+    ${fl.length > 0 && html`<div class="section-h">✈️ Uçuşlarım</div><div class="tiles" id="trv-flights">
+      <${Tile} k="Uçuş" v=${fl.length} />
+      <${Tile} k="Havada" v=${flMin ? fmtHours(flMin) : '–'} />
+      <${Tile} k="En çok havayolu" v=${topAir ? topAir.name : '–'} />
+    </div>`}
+    ${cos.length > 0 && html`<div class="section-h">Firmalar</div><${HBars} rows=${cos} fmt=${(x) => x + ' kez'} />`}
+    ${hubs.length > 0 && html`<div class="section-h">Havalimanı, otogar, gar, iskele</div><${HBars} rows=${hubs} fmt=${(x) => x + ' kez'} />`}
+    ${sellers.length > 0 && html`<div class="section-h">Bileti nereden aldım</div><${HBars} rows=${sellers} fmt=${(x) => x + ' bilet'} />`}
+    ${dated.length > 1 && html`<div class="section-h">Haftanın hangi günü?</div><${HBars} rows=${dow} fmt=${(x) => x + ' yolculuk'} />
+      <div class="section-h">Hangi ayda?</div><${HBars} rows=${mon} fmt=${(x) => x + ' yolculuk'} />`}
     ${years.map((g) => html`<div class="section-h"><span>${g.k}</span><span class="right muted">${g.list.length} yolculuk</span></div>
       <div class="group travel-list">${g.list.map((a) => { const x = v(a), s = Q.signed(a);
-        const [fr, to] = ends(a), sub = [a.approx ? approxLabel(a.approx) : F.shortDate(a.start), x.by && ((VE[x.by] || '🧳') + ' ' + x.by), x.airline, x.busCo, x.rail, x.seaCo, x.company, typeof x.km === 'number' ? x.km + ' km' : bird(a) ? (tkOf(a).road ? F.num(bird(a)) + ' km' : '≈' + F.num(bird(a)) + ' km kuş uçuşu') : ''].filter(Boolean).join(' · ');
+        const [fr, to] = ends(a), sub = [a.approx ? approxLabel(a.approx) : F.shortDate(a.start), x.by && (veIcon(x.by) + ' ' + x.by), x.airline, x.busCo, x.rail, x.seaCo, x.company, typeof x.km === 'number' ? x.km + ' km' : bird(a) ? (tkOf(a).road ? F.num(bird(a)) + ' km' : '≈' + F.num(bird(a)) + ' km kuş uçuşu') : ''].filter(Boolean).join(' · ');
         return html`<button class="row tap" onClick=${() => Nav.push(ActivityDetail, { id: a.id })}><${Badge} emoji="✈️" color="#0284c7" />
           <div class="main"><div class="title">${(fr || '?') + ' → ' + (to || '?')}</div><div class="sub">${sub}</div></div>
-          ${s !== null && html`<div class=${'end ' + (s < 0 ? 'expense' : 'income')}>${(s < 0 ? '−' : '+') + F.money(Math.abs(s))}</div>`}</button>`; })}</div>`)}`;
+          ${s !== null && html`<div class=${'end ' + (s < 0 ? 'expense' : 'income')}>${(s < 0 ? '−' : '+') + F.money(Math.abs(s))}</div>`}</button>`; })}</div>`)}
+    ${autos.length > 0 && html`<div class="section-h"><span>🚗 Arabayla (Akış'tan)</span><span class="right muted">${autos.length} yolculuk</span></div>
+      <div class="group travel-auto">${autos.map((t) => html`<${TripRow} t=${t} />`)}</div>`}`;
 }
 
 /** v0.67.3 (Ahmet: 'saç tıraşında süre önemli değil'): süre grafiği yerine tıraş arası gün ve berber ücreti grafikleri (son 12 tıraş). */

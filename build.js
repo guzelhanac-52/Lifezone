@@ -18,6 +18,7 @@ ${css}
 <script>
 ${r('src/geo.js')}
 ${r('src/world.js')}
+${r('src/trprov.js')}
 </script>
 <script>
 ${app}

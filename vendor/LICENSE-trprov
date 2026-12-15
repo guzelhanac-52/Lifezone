@@ -1,0 +1,2 @@
+src/trprov.js: Türkiye il sınırları, geoBoundaries TUR ADM1 (https://www.geoboundaries.org), kaynak verisi © OpenStreetMap katkıcıları, Open Database License (ODbL) 1.0: https://www.openstreetmap.org/copyright
+buildprov.js ile sadeleştirildi.

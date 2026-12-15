@@ -283,6 +283,15 @@ function MapTab({ onCalendar }) {
       fitAll();
       return;
     }
+    // v0.83 (Ahmet): Şehirler sekmesinde gidilen iller il sınırlarıyla boyanır.
+    if (tab === 'cities' && !sel && window.LZ_PROV) {
+      const on = new Set([...idx.cities.values()].filter((c) => c.country === 'TR').map((c) => c.name));
+      const feats = window.LZ_PROV.filter((p) => on.has(p[0])).map(([n, , geo]) => ({ type: 'Feature', properties: { k: 'TR|' + n }, geometry: { type: 'MultiPolygon', coordinates: geo } }));
+      if (feats.length) L.geoJSON({ type: 'FeatureCollection', features: feats }, {
+        style: () => ({ className: 'lz-prov', weight: 1, fillOpacity: 0.3 }),
+        onEachFeature: (f, l) => l.on('click', () => setSel({ kind: 'city', key: f.properties.k })),
+      }).addTo(g);
+    }
     // Ziyaret edilen ülkeler boyanır.
     if (shade.length) {
       L.geoJSON({ type: 'FeatureCollection', features: shade.map((c) => ({ type: 'Feature', properties: { k: c.key }, geometry: { type: 'MultiPolygon', coordinates: c.geo } })) }, {
