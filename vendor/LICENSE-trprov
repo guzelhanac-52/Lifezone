@@ -1,2 +1,8 @@
 src/trprov.js: Türkiye il sınırları, geoBoundaries TUR ADM1 (https://www.geoboundaries.org), kaynak verisi © OpenStreetMap katkıcıları, Open Database License (ODbL) 1.0: https://www.openstreetmap.org/copyright
 buildprov.js ile sadeleştirildi.
+
+src/euregions.js (buildregions.js ile sadeleştirildi, kaynak geoBoundaries https://www.geoboundaries.org):
+- Fransa départements: © IGN, Etalab Open License 2.0
+- Almanya eyaletleri: © GeoBasis-DE / BKG, Datenlizenz Deutschland – Namensnennung 2.0
+- Belçika provinces: © OpenStreetMap katkıcıları, ODbL 1.0
+- Hollanda provincies: CC0 1.0

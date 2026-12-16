@@ -56,7 +56,7 @@ fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT + 'vendor', { recursive: true });
 fs.writeFileSync(OUT + 'index.html', html);
 fs.writeFileSync(OUT + 'app.js', app);
-fs.writeFileSync(OUT + 'geo.js', r('src/geo.js') + '\n' + r('src/world.js') + '\n' + r('src/trprov.js'));
+fs.writeFileSync(OUT + 'geo.js', r('src/geo.js') + '\n' + r('src/world.js') + '\n' + r('src/trprov.js') + '\n' + r('src/euregions.js'));
 for (const f of ['preact-htm.umd.js', 'leaflet.js', 'leaflet.markercluster.js']) fs.copyFileSync(W + 'vendor/' + f, OUT + 'vendor/' + f);
 for (const f of fs.readdirSync(W + 'vendor')) if (f.startsWith('LICENSE')) fs.copyFileSync(W + 'vendor/' + f, OUT + 'vendor/' + f);
 fs.cpSync(W + 'icons', OUT, { recursive: true });

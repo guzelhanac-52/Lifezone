@@ -185,7 +185,7 @@ const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri d
   const rows = await page.$$eval('.travel-list .row', (x) => x.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
   console.log('arşiv seyahat:', JSON.stringify(rows));
   F(rows.length === 12 && rows.some((r) => r.includes('Ankara → Ordu') && r.includes('Özel Araç') && r.includes('450 km')), 'arşiv listesi');
-  const tiles = await page.textContent('.tiles'); console.log('tiles', tiles.replace(/\s+/g, ' '));
+  const tiles = await page.textContent('#trv-tiles'); console.log('tiles', tiles.replace(/\s+/g, ' '));
   F(/Toplam km/.test(tiles), 'toplam km');
   F(rows.some((r) => r.includes('AŞTİ') && r.includes('452 km') && !/AŞTİ.*kuş/.test(r)), 'otobüs satırında yol km');
   F(rows.some((r) => r.includes('Ankara → İzmir') && /≈\d+ km kuş uçuşu/.test(r)), 'satırda kuş uçuşu km');

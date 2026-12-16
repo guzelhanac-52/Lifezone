@@ -508,7 +508,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.83.2';
+const APP_VERSION = 'v0.83.3';
 const SEED_VERSION = 84;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -5753,93 +5753,184 @@ function travelTrips() {
 const tripOpen = (t) => (t.auto ? openAutoTrip(t.prevStop, t.nextStop) : Nav.push(ActivityDetail, { id: t.id }));
 const tripTitle = (t) => ((t.from && t.from.name) || '?') + ' → ' + ((t.to && t.to.name) || '?');
 
-// ---- Gittiğim iller / ülkeler haritası (SVG, il ve ülke sınırlarıyla) ----
-const TRV_TR = { x0: 25.5, x1: 45, y0: 42.3, y1: 35.7, k: Math.cos(39 * Math.PI / 180) };
-function svgPath(mp, pr) {
-  let s = '';
-  for (const poly of mp) for (const ring of poly) { ring.forEach(([lo, la], i) => { const [x, y] = pr(lo, la); s += (i ? 'L' : 'M') + x.toFixed(1) + ',' + y.toFixed(1); }); s += 'Z'; }
-  return s;
-}
-let _provPaths = null;
-function provPaths() {
-  if (_provPaths) return _provPaths;
-  const S = 40, pr = (lo, la) => [(lo - TRV_TR.x0) * TRV_TR.k * S, (TRV_TR.y0 - la) * S];
-  _provPaths = { w: (TRV_TR.x1 - TRV_TR.x0) * TRV_TR.k * S, h: (TRV_TR.y0 - TRV_TR.y1) * S, pr, list: (window.LZ_PROV || []).map(([n, plate, g]) => ({ n, plate, d: svgPath(g, pr) })) };
-  return _provPaths;
-}
-function worldView(codes, pts) {
-  let x0 = 180, x1 = -180, y0 = -90, y1 = 90;
-  const grow = (lo, la) => { x0 = Math.min(x0, lo); x1 = Math.max(x1, lo); y0 = Math.max(y0, la); y1 = Math.min(y1, la); };
-  for (const c of window.LZ_WORLD || []) if (codes.has(c.c)) for (const poly of c.g) for (const [lo, la] of poly[0]) if (Math.abs(lo) < 179) grow(lo, la);
-  for (const [la, lo] of pts) grow(lo, la);
-  if (x0 > x1) { x0 = 26; x1 = 45; y0 = 42; y1 = 36; }
-  let w = x1 - x0, h = y0 - y1; const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-  w = Math.max(w * 1.15 + 6, 40); h = Math.max(h * 1.15 + 4, 22);
-  if (w / h < 1.6) w = h * 1.6; else if (w / h > 2.4) h = w / 2.4;
-  const v = { x0: Math.max(-180, cx - w / 2), x1: Math.min(180, cx + w / 2), y0: Math.min(84, cy + h / 2), y1: Math.max(-60, cy - h / 2) };
-  const k = Math.cos(Math.max(-60, Math.min(60, cy)) * Math.PI / 180), S = 700 / ((v.x1 - v.x0) * k);
-  return { w: 700, h: (v.y0 - v.y1) * S, pr: (lo, la) => [(lo - v.x0) * k * S, (v.y0 - la) * S], v };
-}
-/** v0.83.2 (Ahmet): haritada yalnız GECE KALDIĞIM iller (yoldan geçilen, yemek molası verilen iller sayılmaz).
+// ---- Gittiğim yerler haritası ----
+/* v0.83 (Ahmet): gittiğim iller / ülkeler. v0.83.2: yalnız GECE KALDIĞIM iller (yoldan geçilen, yemek molası verilen iller sayılmaz).
  * Otomatik: o ilde uyku kaydı, gece yarısını geçen bir kayıt ya da bir günün son mekânı ile ertesi günün ilk mekânı aynı ilde (arada yolculuk yok).
- * Elle: ile dokunup 'Konakladım' / 'Konaklamadım' (meta/provs: on, off), otomatiği ezer. */
-function stayProvinces() {
+ * Elle: bölgeye dokunup 'Konakladım, say' / 'Sayma' (meta/provs: on, off), otomatiği ezer.
+ * v0.83.3 (Ahmet): Şehir ve dünya TEK haritada (Leaflet, kaydırılır/yakınlaşır): ülkeye dokununca yakınlaşır, il/eyalet sınırları açılır.
+ * İl sınırları bilinen ülkeler: Türkiye (il), Fransa (département), Almanya (eyalet), Belçika (province), Hollanda (provincie); src/trprov.js, src/euregions.js. */
+const REG_CC = ['TR', 'FR', 'DE', 'BE', 'NL'];
+const REG_WORD = { TR: ['il', 'il'], FR: ['département', 'département'], DE: ['eyalet', 'eyalet'], BE: ['province', 'province'], NL: ['provincie', 'provincie'] };
+const TR_REGIONS = { 'Marmara': 'Balıkesir,Bilecik,Bursa,Çanakkale,Edirne,İstanbul,Kırklareli,Kocaeli,Sakarya,Tekirdağ,Yalova', 'Ege': 'Afyonkarahisar,Aydın,Denizli,İzmir,Kütahya,Manisa,Muğla,Uşak',
+  'Akdeniz': 'Adana,Antalya,Burdur,Hatay,Isparta,Kahramanmaraş,Mersin,Osmaniye', 'İç Anadolu': 'Aksaray,Ankara,Çankırı,Eskişehir,Karaman,Kayseri,Kırıkkale,Kırşehir,Konya,Nevşehir,Niğde,Sivas,Yozgat',
+  'Karadeniz': 'Amasya,Artvin,Bartın,Bayburt,Bolu,Çorum,Düzce,Giresun,Gümüşhane,Karabük,Kastamonu,Ordu,Rize,Samsun,Sinop,Tokat,Trabzon,Zonguldak',
+  'Doğu Anadolu': 'Ağrı,Ardahan,Bingöl,Bitlis,Elazığ,Erzincan,Erzurum,Hakkari,Iğdır,Kars,Malatya,Muş,Tunceli,Van', 'Güneydoğu Anadolu': 'Adıyaman,Batman,Diyarbakır,Gaziantep,Kilis,Mardin,Siirt,Şanlıurfa,Şırnak' };
+/** Ülkenin bölgeleri: [[ad, MultiPolygon], …] ya da null. */
+function regionsOf(cc) {
+  if (cc === 'TR') return (window.LZ_PROV || []).map((x) => [x[0], x[2]]);
+  return (window.LZ_REG && window.LZ_REG[cc]) || null;
+}
+const rk = (cc, n) => (cc === 'TR' ? n : cc + '|' + n); // TR anahtarı yalnız ad (v0.83.2'deki elle işaretler korunur)
+const rkSplit = (k) => { const i = k.indexOf('|'); return i < 0 ? ['TR', k] : [k.slice(0, i), k.slice(i + 1)]; };
+const _rgBox = {};
+function regionAt(cc, lat, lon) {
+  const list = regionsOf(cc); if (!list) return null;
+  if (!_rgBox[cc]) _rgBox[cc] = list.map(([n, g]) => { let a = 180, b = -180, c = 90, d = -90; for (const p of g) for (const [x, y] of p[0]) { a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y); } return [n, g, a, b, c, d]; });
+  const inRing = (r) => { let o = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) o = !o; } return o; };
+  for (const [n, g, a, b, c, d] of _rgBox[cc]) if (lon >= a && lon <= b && lat >= c && lat <= d && g.some((p) => inRing(p[0]))) return n;
+  return null;
+}
+/** Mekânın bölge anahtarı (TR: il adı; FR/DE/BE/NL: 'CC|bölge'); bölgesi bilinmeyen ülkede null. */
+function regionKeyOf(p) {
+  if (!hasLoc(p)) return null;
+  const c = placeCityOf(p); if (!c) return null;
+  if (c.country === 'TR') return (window.LZ_PROV || []).some((x) => x[0] === c.city) ? c.city : regionAt('TR', p.lat, p.lon);
+  const n = REG_CC.includes(c.country) ? regionAt(c.country, p.lat, p.lon) : null;
+  return n ? rk(c.country, n) : null;
+}
+/** Konaklanan bölgeler: { auto: Map(anahtar → { first, last, why, nights:Set }), seen: Map(anahtar → son gidiş), on, off, final:Set } */
+function stayRegions() {
   const m = Store.get('meta', 'provs') || {}, on = new Set(m.on || []), off = new Set(m.off || []);
-  const auto = new Map(), now = Date.now(), P = (id) => Store.get('places', id);
-  const provOf = (a) => { const pid = actPlaceId(a), p = pid && P(placeRootId(pid) || pid); if (!hasLoc(p)) return null; const c = placeCityOf(p); return c && c.country === 'TR' ? c.city : null; };
-  const add = (n, t, why) => { if (!n) return; const x = auto.get(n); if (!x || t > x.last) auto.set(n, { last: t, why }); };
+  const auto = new Map(), seen = new Map(), now = Date.now(), P = (id) => Store.get('places', id), cache = {};
+  const keyOf = (a) => { const pid = actPlaceId(a); if (!pid) return null; const rid = placeRootId(pid) || pid; if (!(rid in cache)) cache[rid] = regionKeyOf(P(rid)); return cache[rid]; };
+  const add = (k, t, why, night) => { if (!k) return; let x = auto.get(k); if (!x) auto.set(k, x = { first: t, last: t, why, nights: new Set() }); x.first = Math.min(x.first, t); if (t >= x.last) { x.last = t; x.why = why; } x.nights.add(night); };
   const moves = Store.list('activities').filter((a) => !a.approx && !Q.planned(a) && (a.typeId === 'travel' || moveOf(a))).map((a) => a.start);
   const stops = Q.feedActivities().filter((a) => a.start <= now && !Q.planned(a) && !moveOf(a) && a.typeId !== 'travel').sort((x, y) => x.start - y.start);
   let prev = null;
   for (const a of stops) {
-    const n = provOf(a); if (!n) continue;
-    if (a.typeId === 'sleep') add(n, a.start, 'uyku');
-    else if (a.end && dayKey(a.end) !== dayKey(a.start)) add(n, a.start, 'gece');
-    if (prev && prev.n === n && dayKey(prev.a.start) !== dayKey(a.start) && !moves.some((t) => t >= prev.a.start && t <= a.start)) add(n, prev.a.start, 'gece');
-    prev = { a, n };
+    const k = keyOf(a); if (!k) continue;
+    seen.set(k, Math.max(seen.get(k) || 0, a.start));
+    if (a.typeId === 'sleep') add(k, a.start, 'uyku', dayKey(a.start - 12 * 3600e3));
+    else if (a.end && dayKey(a.end) !== dayKey(a.start)) add(k, a.start, 'gece', dayKey(a.start));
+    if (prev && prev.k === k && dayKey(prev.a.start) !== dayKey(a.start) && !moves.some((t) => t >= prev.a.start && t <= a.start)) add(k, prev.a.start, 'gece', dayKey(prev.a.start));
+    prev = { a, k };
   }
-  const final = new Set([...auto.keys(), ...on].filter((n) => !off.has(n)));
-  return { auto, on, off, final };
+  // Yolculuk uçları (havalimanı, otogar…) 'uğradım' sayılır.
+  for (const a of Q.mapActivities()) { const mv = !Q.planned(a) && a.start <= now && moveOf(a); if (mv) for (const id of [mv.from, mv.to]) if (id && P(id)) { const rid = placeRootId(id) || id; if (!(rid in cache)) cache[rid] = regionKeyOf(P(rid)); const k = cache[rid]; if (k) seen.set(k, Math.max(seen.get(k) || 0, a.start)); } }
+  // Tarihi belirsiz geçmiş ziyaretler yalnız 'gidildi' sayılır (gece bilgisi yok).
+  for (const a of Q.allActivities()) if (a.approx) { const k = keyOf(a); if (k && !seen.has(k)) seen.set(k, 0); }
+  const final = new Set([...auto.keys(), ...on].filter((k) => !off.has(k)));
+  return { auto, seen, on, off, final };
 }
-function setProvStay(n, val) {
+/** Şehirler sekmesi (tmap.js) için: Türkiye'de konaklanan iller. */
+function stayProvinces() { const s = stayRegions(); return { ...s, final: new Set([...s.final].filter((k) => !k.includes('|'))) }; }
+function setProvStay(k, val) {
   const m = Store.get('meta', 'provs') || { id: 'provs' }, on = new Set(m.on || []), off = new Set(m.off || []);
-  on.delete(n); off.delete(n); if (val === true) on.add(n); else if (val === false) off.add(n);
+  on.delete(k); off.delete(k); if (val === true) on.add(k); else if (val === false) off.add(k);
   Store.save('meta', { ...m, id: 'provs', on: [...on], off: [...off] });
 }
 function VisitedMap({ trips }) {
   useStore();
-  const [mode, setMode] = useState('prov');
-  const [sel, setSel] = useState(null);
+  const [sel, setSel] = useState(null); // { kind: 'country'|'region', cc, n }
   const idx = visitedIndex();
-  const stay = stayProvinces();
-  const trCities = new Map([...idx.cities.values()].filter((g) => g.country === 'TR').map((g) => [g.name, g]));
+  const stay = stayRegions();
   const countries = new Map([...idx.countries.values()].filter((g) => g.key && g.key !== '??').map((g) => [g.key, g]));
-  const tripsTo = (f) => trips.filter((t) => f(t.to) || f(t.from));
-  const pv = provPaths();
-  let svg, info = null;
-  if (mode === 'prov') {
-    svg = html`<svg viewBox=${`0 0 ${pv.w.toFixed(0)} ${pv.h.toFixed(0)}`} class="vmap" id="vmap-prov">${pv.list.map((p) => html`<path d=${p.d} data-n=${p.n} class=${'prov' + (stay.final.has(p.n) ? ' on' : trCities.has(p.n) ? ' pass' : '') + (sel === p.n ? ' sel' : '')} onClick=${() => setSel(sel === p.n ? null : p.n)}><title>${p.n}</title></path>`)}</svg>`;
-    if (sel) { const g = trCities.get(sel), n = tripsTo((e) => e && e.city === sel).length, au = stay.auto.get(sel), isOn = stay.final.has(sel);
-      const state = stay.on.has(sel) ? 'Konakladım (elle işaretledin)' : stay.off.has(sel) ? 'Sayılmıyor (elle işaretledin)' : au ? (au.why === 'uyku' ? 'Konakladım (orada uyku kaydı var)' : 'Konakladım (gece orada kaldın)') : g ? 'Gece kalmadın, sayılmıyor' : 'Henüz gidilmedi';
-      info = html`<div class="vmap-info" id="vmap-info"><b>${sel}</b>${g ? ' · ' + [g.places.length ? g.places.length + ' mekân' : null, g.visits ? g.visits + ' kayıt' : null, n ? n + ' yolculuk' : null, g.last ? 'son: ' + F.shortDate(g.last) : null].filter(Boolean).join(' · ') : ''}
-        <div class="small muted" id="vmap-state" style=${{ marginTop: '4px' }}>${state}</div>
-        <div style=${{ display: 'flex', gap: '8px', marginTop: '6px', flexWrap: 'wrap' }}>
-          ${isOn ? html`<button class="chip" id="vmap-off" onClick=${() => setProvStay(sel, au ? false : null)}>Sayma (konaklamadım)</button>`
-            : html`<button class="chip" id="vmap-on" onClick=${() => setProvStay(sel, au ? null : true)}>Konakladım, say</button>`}
-        </div></div>`; }
-  } else {
-    const codes = new Set(['TR', ...countries.keys()]);
-    const wv = worldView(codes, []);
-    const W = (window.LZ_WORLD || []).filter((c) => c.g.some((poly) => poly[0].some(([lo, la]) => lo >= wv.v.x0 - 20 && lo <= wv.v.x1 + 20 && la <= wv.v.y0 + 15 && la >= wv.v.y1 - 15)));
-    svg = html`<svg viewBox=${`0 0 ${wv.w} ${wv.h.toFixed(0)}`} class="vmap" id="vmap-world">${W.map((c) => html`<path d=${svgPath(c.g, wv.pr)} data-c=${c.c} class=${'prov ctry' + (countries.has(c.c) ? ' on' : '') + (sel === c.c ? ' sel' : '')} onClick=${() => setSel(sel === c.c ? null : c.c)}><title>${countryName(c.c)}</title></path>`)}</svg>`;
-    if (sel) { const g = countries.get(sel);
-      info = html`<div class="vmap-info" id="vmap-info"><b>${flagOf(sel)} ${countryName(sel)}</b> · ${g ? [g.cities + ' şehir', g.places.length + ' mekân', 'son: ' + F.shortDate(g.last)].join(' · ') : 'henüz gidilmedi'}</div>`; }
+  const ref = useRef(null), mapRef = useRef(null), layRef = useRef(null), zRef = useRef(null);
+  const [zoom, setZoom] = useState(0);
+  const sig = [...stay.final].sort().join(',') + '#' + [...stay.seen.keys()].sort().join(',') + '#' + [...countries.keys()].join(',') + '#' + JSON.stringify(sel);
+  useEffect(() => {
+    if (!ref.current || typeof L === 'undefined') return;
+    let map = mapRef.current;
+    if (!map) {
+      map = mapRef.current = L.map(ref.current, { attributionControl: false, zoomSnap: 0.25, minZoom: 1.5, maxZoom: 10, worldCopyJump: true });
+      map.on('zoomend', () => setZoom(map.getZoom()));
+      const pts = [...countries.keys()].map((c) => (window.LZ_WORLD || []).find((w) => w.c === c)).filter(Boolean);
+      const b = pts.length > 1 ? L.latLngBounds(pts.map((w) => w.p)) : null;
+      if (b) map.fitBounds(b.pad(0.4), { maxZoom: 5 }); else map.setView([39, 35], 5);
+      window.__vmap = map;
+      setTimeout(() => { if (mapRef.current) { mapRef.current.invalidateSize(); } }, 60);
+    }
+    if (layRef.current) layRef.current.remove();
+    const g = layRef.current = L.layerGroup().addTo(map), detail = map.getZoom() >= 4.5;
+    // Ülkeler
+    L.geoJSON({ type: 'FeatureCollection', features: (window.LZ_WORLD || []).map((c) => ({ type: 'Feature', properties: { c: c.c }, geometry: { type: 'MultiPolygon', coordinates: c.g } })) }, {
+      style: (f) => { const c = f.properties.c, has = regionsOf(c) && detail, v = countries.has(c);
+        return { className: 'vm-ctry c-' + c + (v ? ' on' : '') + (sel && sel.kind === 'country' && sel.cc === c ? ' sel' : ''), weight: has ? 1.6 : 0.8, color: '#94a3b8', fillColor: v ? '#16a34a' : '#e5e7eb', fillOpacity: has ? 0 : v ? 0.55 : 1 }; },
+      onEachFeature: (f, l) => l.on('click', () => { const c = f.properties.c, R = regionsOf(c);
+        if (R && detail) return; // yakında il/eyaletler üstte, dokunuş onlara gider
+        if (R) map.fitBounds(L.latLngBounds(R.flatMap(([, gg]) => gg.flatMap((p) => p[0].map(([x, y]) => [y, x])))).pad(0.05));
+        setSel({ kind: 'country', cc: c }); }),
+    }).addTo(g);
+    // İl / eyalet sınırları (yakınlaşınca)
+    if (detail) for (const cc of REG_CC) {
+      const R = regionsOf(cc); if (!R) continue;
+      L.geoJSON({ type: 'FeatureCollection', features: R.map(([n, gg], i) => ({ type: 'Feature', properties: { n, cc, i }, geometry: { type: 'MultiPolygon', coordinates: gg } })) }, {
+        style: (f) => { const k = rk(cc, f.properties.n), st = stay.final.has(k), sn = stay.seen.has(k);
+          return { className: 'vm-rg rg-' + cc + '-' + f.properties.i + (st ? ' on' : sn ? ' pass' : '') + (sel && sel.kind === 'region' && sel.cc === cc && sel.n === f.properties.n ? ' sel' : ''), weight: 0.8, color: '#ffffff', fillColor: st ? '#16a34a' : sn ? '#bbf7d0' : '#e5e7eb', fillOpacity: 1 }; },
+        onEachFeature: (f, l) => l.on('click', (e) => { L.DomEvent.stop(e); setSel({ kind: 'region', cc, n: f.properties.n }); }),
+      }).addTo(g);
+    }
+  }, [sig, zoom >= 4.5]);
+  useEffect(() => () => { if (mapRef.current) { mapRef.current.remove(); mapRef.current = null; } }, []);
+  let info = null;
+  if (sel && sel.kind === 'region') {
+    const k = rk(sel.cc, sel.n), au = stay.auto.get(k), isOn = stay.final.has(k), sn = stay.seen.has(k);
+    const g = sel.cc === 'TR' ? idx.cities.get('TR|' + sel.n) : null, n = sel.cc === 'TR' ? trips.filter((t) => (t.to && t.to.city === sel.n) || (t.from && t.from.city === sel.n)).length : 0;
+    const state = stay.on.has(k) ? 'Konakladım (elle işaretledin)' : stay.off.has(k) ? 'Sayılmıyor (elle işaretledin)' : au ? (au.why === 'uyku' ? 'Konakladım (orada uyku kaydı var)' : 'Konakladım (gece orada kaldın)') + ' · ' + au.nights.size + ' gece' : sn ? 'Gece kalmadın, sayılmıyor' : 'Henüz gidilmedi';
+    info = html`<div class="vmap-info" id="vmap-info"><b>${flagOf(sel.cc)} ${sel.n}</b>${g ? ' · ' + [g.places.length ? g.places.length + ' mekân' : null, g.visits ? g.visits + ' kayıt' : null, n ? n + ' yolculuk' : null, g.last ? 'son: ' + F.shortDate(g.last) : null].filter(Boolean).join(' · ') : ''}
+      <div class="small muted" id="vmap-state" style=${{ marginTop: '4px' }}>${state}</div>
+      <div style=${{ display: 'flex', gap: '8px', marginTop: '6px', flexWrap: 'wrap' }}>
+        ${isOn ? html`<button class="chip" id="vmap-off" onClick=${() => setProvStay(k, au ? false : null)}>Sayma (konaklamadım)</button>`
+          : html`<button class="chip" id="vmap-on" onClick=${() => setProvStay(k, au ? null : true)}>Konakladım, say</button>`}</div></div>`;
+  } else if (sel && sel.kind === 'country') {
+    const g = countries.get(sel.cc), R = regionsOf(sel.cc), st = [...stay.final].filter((k) => rkSplit(k)[0] === sel.cc).length;
+    info = html`<div class="vmap-info" id="vmap-info"><b>${flagOf(sel.cc)} ${countryName(sel.cc)}</b> · ${g ? [g.cities + ' şehir', g.places.length + ' mekân', g.last ? 'son: ' + F.shortDate(g.last) : null].filter(Boolean).join(' · ') : 'henüz gidilmedi'}
+      ${R && html`<div class="small muted" style=${{ marginTop: '4px' }}>${R.length} ${REG_WORD[sel.cc][0]}den ${st} tanesinde konakladım</div>`}</div>`;
   }
-  return html`<div class="section-h">Gittiğim yerler</div>
-    <div class="chips" id="vmap-mode">${[['prov', 'İller'], ['world', 'Ülkeler']].map(([k, l]) => html`<button class=${'chip' + (mode === k ? ' on' : '')} onClick=${() => { setMode(k); setSel(null); }}>${l}</button>`)}</div>
-    <div class="chart vmap-box">${svg}
-      <div class="small muted" id="vmap-count" style=${{ marginTop: '6px' }}>${mode === 'prov' ? `81 ilden ${stay.final.size} ilde konakladım` : `${countries.size} ülke` + (countries.size ? ': ' + [...countries.values()].map((g) => flagOf(g.key) + ' ' + g.name).join(', ') : '')}</div>
-      ${info}</div>`;
+  const trN = [...stay.final].filter((k) => !k.includes('|')).length;
+  return html`<div class="section-h">Gittiğim yerler <span class="right muted">${trN}/81 il · ${countries.size} ülke</span></div>
+    <div class="chart vmap-box" style=${{ padding: '0', overflow: 'hidden' }}>
+      <div ref=${ref} class="vmap-leaf" id="vmap"></div>
+      <div style=${{ padding: '8px 12px 10px' }}>
+        <div class="small muted" id="vmap-count">${sel ? '' : 'Ülkeye dokun, yakınlaşsın; il ve eyaletler açılır. Koyu yeşil: konakladım, açık yeşil: uğradım.'}</div>
+        ${info}
+        ${zoom >= 4.5 && html`<button class="linkbtn" id="vmap-world" style=${{ paddingLeft: 0 }} onClick=${() => { const m = mapRef.current; if (m) m.setView([45, 20], 2.5); setSel(null); }}>🌍 Dünyaya dön</button>`}
+      </div></div>`;
+}
+
+/** Gittiğim yerler istatistikleri (v0.83.3, Ahmet: 'çeşitli istatistikler koy'). */
+function PlaceStats() {
+  useStore();
+  const stay = stayRegions(), idx = visitedIndex();
+  const yr = new Date().getFullYear(), y0 = new Date(yr, 0, 1).getTime();
+  const tr = [...stay.final].filter((k) => !k.includes('|'));
+  const countries = [...idx.countries.values()].filter((g) => g.key && g.key !== '??');
+  const firstOf = (k) => (stay.auto.get(k) || {}).first || null;
+  const newThisYear = tr.filter((k) => firstOf(k) && firstOf(k) >= y0 && !stay.on.has(k));
+  const home = homeId() && Store.get('places', homeId()), homeKey = home ? regionKeyOf(home) : null;
+  const nights = [...stay.auto.entries()].filter(([k]) => stay.final.has(k) && k !== homeKey).map(([k, x]) => { const [cc, n] = rkSplit(k); return { name: (cc === 'TR' ? '' : flagOf(cc) + ' ') + n, value: x.nights.size }; }).sort((a, b) => b.value - a.value).slice(0, 10);
+  const byReg = Object.entries(TR_REGIONS).map(([r, l]) => { const all = l.split(','), got = all.filter((n) => stay.final.has(n)); return { name: r, value: got.length, extra: '/ ' + all.length, pct: got.length / all.length }; });
+  const eu = REG_CC.filter((c) => c !== 'TR').map((c) => ({ c, n: [...stay.final].filter((k) => rkSplit(k)[0] === c).length, all: (regionsOf(c) || []).length })).filter((x) => x.n || idx.countries.has(x.c));
+  // Yıl yıl ilk kez konakladığım iller
+  const firstY = {}; for (const k of stay.final) { const f = firstOf(k); if (!f) continue; const y = new Date(f).getFullYear(); (firstY[y] = firstY[y] || []).push(k); }
+  const yrs = Object.keys(firstY).sort((a, b) => b - a);
+  // Uç noktalar ve evden en uzak yer
+  const pl = idx.places.map((x) => x.p);
+  const ext = pl.length ? [['En kuzey', (a, b) => b.lat - a.lat], ['En güney', (a, b) => a.lat - b.lat], ['En doğu', (a, b) => b.lon - a.lon], ['En batı', (a, b) => a.lon - b.lon]].map(([k, f]) => [k, [...pl].sort(f)[0]]) : [];
+  const far = home && hasLoc(home) ? pl.reduce((b, p) => (!b || distKm(home, p) > distKm(home, b) ? p : b), null) : null;
+  const PTile = ({ k, p, sub }) => html`<button class="tile tap" style=${{ textAlign: 'left', font: 'inherit', color: 'inherit', border: 'none' }} onClick=${p && (() => Nav.push(PlaceSummary, { id: p.id }))} disabled=${!p}><div class="k">${k}</div><div class="v" style=${{ fontSize: '15px' }}>${p ? html`<div style=${{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>${p.name}</div><small class="muted">${sub(p)}</small>` : '–'}</div></button>`;
+  const cityOf = (p) => { const c = placeCityOf(p); return c ? (c.country === 'TR' ? c.city : flagOf(c.country) + ' ' + (c.city || countryName(c.country))) : ''; };
+  return html`<div id="place-stats">
+    <div class="tiles" style=${{ marginTop: '10px' }}>
+      <${Tile} k="Konakladığım il" v=${tr.length + ' / 81'} />
+      <${Tile} k="Türkiye'nin" v=${'%' + Math.round((tr.length / 81) * 100)} />
+      <${Tile} k="Ülke" v=${countries.length} />
+    </div>
+    <div class="tiles" style=${{ marginTop: '8px' }}>
+      <${Tile} k="Bu yıl yeni il" v=${newThisYear.length} />
+      <${Tile} k="Uğradığım il" v=${[...stay.seen.keys()].filter((k) => !k.includes('|') && !stay.final.has(k)).length} />
+      <${Tile} k="Yurt dışı bölge" v=${[...stay.final].filter((k) => k.includes('|')).length} />
+    </div>
+    <div class="section-h">Türkiye'nin bölgeleri</div><${HBars} rows=${byReg} fmt=${(x) => x + ' il'} />
+    ${eu.length > 0 && html`<div class="section-h">Diğer ülkelerde</div><div class="group">${eu.map((x) => html`<div class="row"><div class="main"><div class="title">${flagOf(x.c)} ${countryName(x.c)}</div></div><div class="end">${x.n} / ${x.all} ${REG_WORD[x.c][0]}</div></div>`)}</div>`}
+    ${nights.length > 0 && html`<div class="section-h">En çok gece kaldığım yerler <span class="right muted">ev hariç</span></div><${HBars} rows=${nights} fmt=${(x) => x + ' gece'} />`}
+    ${yrs.length > 0 && html`<div class="section-h">İlk kez konakladığım yerler</div><div class="group" id="first-stays">${yrs.map((y) => html`<div class="row"><div class="main"><div class="title">${y}</div><div class="sub">${firstY[y].map((k) => { const [cc, n] = rkSplit(k); return (cc === 'TR' ? '' : flagOf(cc) + ' ') + n; }).join(', ')}</div></div><div class="end">${firstY[y].length}</div></div>`)}</div>`}
+    ${countries.length > 0 && html`<div class="section-h">Ülkelerim</div><div class="group">${countries.sort((a, b) => b.visits - a.visits).map((g) => html`<div class="row"><div class="main"><div class="title">${flagOf(g.key)} ${g.name}</div><div class="sub">${g.cities} şehir · ${g.places.length} mekân${g.last ? ' · son ' + F.shortDate(g.last) : ''}</div></div><div class="end">${g.visits} kayıt</div></div>`)}</div>`}
+    ${ext.length > 0 && html`<div class="section-h">Uç noktalarım</div>
+      <div class="tiles two">${ext.slice(0, 2).map(([k, p]) => html`<${PTile} k=${k} p=${p} sub=${cityOf} />`)}</div>
+      <div class="tiles two" style=${{ marginTop: '8px' }}>${ext.slice(2).map(([k, p]) => html`<${PTile} k=${k} p=${p} sub=${cityOf} />`)}</div>
+      ${far && html`<div class="tiles two" style=${{ marginTop: '8px' }}><${PTile} k="Evden en uzak" p=${far} sub=${(p) => F.num(Math.round(distKm(home, p))) + ' km · ' + cityOf(p)} /></div>`}`}
+  </div>`;
 }
 
 /** Yolculuk sayısı / km / harcama grafiği: Aylık (yıl yıl) / Yıllık, araç türü süzgeci. */
@@ -5878,7 +5969,7 @@ function TravelStats() {
   const recs = Store.list('activities').filter((a) => a.typeId === 'travel' && (a.approx || a.start <= Date.now())).sort((a, b) => (a.approx ? 1 : 0) - (b.approx ? 1 : 0) || b.start - a.start);
   const trips = travelTrips();
   const [openCity, setOpenCity] = useState(null);
-  if (!trips.length) return html`<${VisitedMap} trips=${[]} /><div class="group" style=${{ marginTop: '12px' }}><button class="row tap" id="travel-add" onClick=${() => Nav.push(ActivityEditor, { typeId: 'travel' })}><${Badge} emoji="✈️" color="#0284c7" size="sm" /><div class="main"><div class="title">Seyahat ekle</div><div class="sub">Şehirlerarası yolculukların burada listelenir</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`;
+  if (!trips.length) return html`<${VisitedMap} trips=${[]} /><${PlaceStats} /><div class="group" style=${{ marginTop: '12px' }}><button class="row tap" id="travel-add" onClick=${() => Nav.push(ActivityEditor, { typeId: 'travel' })}><${Badge} emoji="✈️" color="#0284c7" size="sm" /><div class="main"><div class="title">Seyahat ekle</div><div class="sub">Şehirlerarası yolculukların burada listelenir</div></div><span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`;
   const v = (a) => a.values || {};
   const tkOf = (a) => tripKm(v(a), a.route), bird = (a) => { const tk = tkOf(a); return tk ? tk.km : 0; };
   const km = trips.reduce((t, x) => t + (x.km || 0), 0);
@@ -5914,8 +6005,9 @@ function TravelStats() {
   const ap = (id) => Store.get('places', id);
   const ends = (a) => { const x = v(a), h = TRIP_HUBS[x.by], f = h && ap(x[h[0]]), t = h && ap(x[h[1]]); return [f ? f.name : x.from, t ? t.name : x.to]; };
   return html`
-    <${VisitedMap} trips=${trips} />
-    <div class="tiles" style=${{ marginTop: '12px' }} id="trv-tiles">
+    <${VisitedMap} trips=${trips} /><${PlaceStats} />
+    <div class="section-h">Yolculuklarım</div>
+    <div class="tiles" id="trv-tiles">
       <${Tile} k="Yolculuk" v=${trips.length} />
       <${Tile} k="Toplam km" v=${km ? F.num(Math.round(km)) + ' km' : '–'} />
       <${Tile} k="Toplam ücret" v=${cost ? F.money(cost) : '–'} />

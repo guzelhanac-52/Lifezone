@@ -14,6 +14,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
     { id: 'ber', name: 'Berlin Brandenburg (BER)', lat: 52.366, lon: 13.503, kind: 'Havalimanı', city: 'Berlin', country: 'DE', exact: true },
     { id: 'kafe', name: 'Kordon Kafe', city: 'İzmir', lat: 38.43, lon: 27.14, exact: true },
     { id: 'eskk', name: 'Eskişehir Kafe', city: 'Eskişehir', lat: 39.77, lon: 30.52, exact: true },
+    { id: 'par', name: 'Hôtel Paris', city: 'Paris', country: 'FR', lat: 48.86, lon: 2.35, exact: true },
   ];
   const tr = (id, days, by, f, t, extra = {}) => ({ id, typeId: 'travel', start: T(days, 9), end: T(days, 10.25), values: { by, ...f, ...t, ...(extra.v || {}) }, cost: extra.cost ? { amount: extra.cost, income: false, category: 'Seyahat' } : null, ticket: extra.seller ? { seller: extra.seller, seat: '', code: '' } : null });
   const activities = [
@@ -29,6 +30,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
     // v0.83.2: gece kalınan iller: Ankara (uyku), İzmir (gece yarısını geçen kayıt); Eskişehir yalnız mola
     { id: 's1', typeId: 'sleep', start: T(6, 23), end: T(5, 7), placeId: 'ev', values: {} },
     { id: 'v4', typeId: 'visit', start: T(3, 20), end: T(2, 9), placeId: 'kafe', values: {} },
+    { id: 'v5', typeId: 'visit', start: T(100, 20), end: T(99, 9), placeId: 'par', values: {} },
   ];
   // v3 İzmir'e gidiş arasında uçuş yok → otomatik (Eskişehir → İzmir)
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
@@ -44,28 +46,38 @@ const { chromium } = require('playwright'); const fs = require('fs');
   const F = (c, m) => { if (!c) errs.push('FAIL ' + m); else console.log('OK  ', m); };
   await page.click('.tab:has-text("Arşiv")'); await page.waitForTimeout(300);
   await page.click('.archlist .row:has(.title:has-text("Şehirlerarası seyahat"))'); await page.waitForTimeout(500);
-  const on = await page.$$eval('#vmap-prov path.on', (x) => x.map((e) => e.dataset.n).sort());
-  console.log('iller:', on.join(', '));
-  F(await page.locator('#vmap-prov path').count() === 81, '81 il sınırı çizildi');
-  F(on.join(',') === 'Ankara,İzmir', 'yalnız gece kalınan iller boyalı (Eskişehir molası, İstanbul aktarma, Ordu sayılmaz)');
-  F(/81 ilden 2 ilde konakladım/.test(await page.textContent('#vmap-count')), 'il sayısı');
-  F(await page.locator('#vmap-mode .chip:has-text("Yolculuklar")').count() === 0, 'Yolculuklar haritası kalktı');
-  await page.dispatchEvent('#vmap-prov path[data-n="İzmir"]', 'click'); await page.waitForTimeout(150);
-  const inf = await page.textContent('#vmap-info'); console.log('info:', inf); F(/İzmir/.test(inf) && /Konakladım \(gece/.test(inf), 'ile dokununca bilgi ve neden sayıldığı');
-  await page.locator('.vmap-box').screenshot({ path: S + 'v0.83.2-iller.png' });
-  await page.dispatchEvent('#vmap-prov path[data-n="Eskişehir"]', 'click'); await page.waitForTimeout(150);
+  await page.waitForTimeout(400);
+  F(await page.locator('#vmap path.vm-ctry').count() > 100, 'dünya haritası (ülkeler)');
+  F(await page.locator('#vmap path.vm-ctry.on').count() >= 3, 'gidilen ülkeler boyalı (TR, DE, FR)');
+  F(await page.locator('#vmap path.vm-rg').count() === 0, 'uzakta il sınırları yok');
+  await page.locator('.vmap-box').screenshot({ path: S + 'v0.83.3-dunya.png' });
+  await page.dispatchEvent('#vmap path.c-TR', 'click'); await page.waitForTimeout(900);
+  F(await page.locator('#vmap path.vm-rg').count() === 81 + 96 + 16 + 11 + 12, 'ülkeye dokununca yakınlaştı, il/eyalet sınırları açıldı: ' + await page.locator('#vmap path.vm-rg').count());
+  const ix = (cc, n) => page.evaluate(([cc, n]) => regionsOf(cc).findIndex((x) => x[0] === n), [cc, n]);
+  const rg = async (cc, n) => '#vmap path.rg-' + cc + '-' + (await ix(cc, n));
+  const onN = await page.locator('#vmap path.vm-rg.on').count(); F(onN === 3, 'konaklanan bölgeler: Ankara, İzmir, Paris: ' + onN);
+  F(await page.locator(await rg('TR', 'Eskişehir') + '.pass').count() === 1 && await page.locator(await rg('TR', 'İstanbul') + '.pass').count() === 1, 'uğranan iller açık yeşil');
+  F(await page.locator(await rg('FR', 'Paris') + '.on').count() === 1 && await page.locator(await rg('DE', 'Brandenburg') + '.pass').count() === 1, 'Fransa départements / Almanya eyaletleri');
+  await page.dispatchEvent(await rg('TR', 'İzmir'), 'click'); await page.waitForTimeout(200);
+  const inf = await page.textContent('#vmap-info'); console.log('info:', inf); F(/İzmir/.test(inf) && /Konakladım \(gece/.test(inf) && /1 gece/.test(inf), 'ile dokununca bilgi, neden ve gece sayısı');
+  await page.locator('.vmap-box').screenshot({ path: S + 'v0.83.3-turkiye.png' });
+  await page.dispatchEvent(await rg('TR', 'Eskişehir'), 'click'); await page.waitForTimeout(200);
   F(/Gece kalmadın/.test(await page.textContent('#vmap-state')), 'Eskişehir: gece kalmadın');
-  await page.click('#vmap-on'); await page.waitForTimeout(150);
-  F(/81 ilden 3 ilde/.test(await page.textContent('#vmap-count')) && /elle/.test(await page.textContent('#vmap-state')), 'elle Konakladım, say');
-  await page.click('#vmap-off'); await page.waitForTimeout(150);
-  await page.dispatchEvent('#vmap-prov path[data-n="İzmir"]', 'click'); await page.waitForTimeout(150);
-  await page.click('#vmap-off'); await page.waitForTimeout(150);
-  F(/81 ilden 1 ilde/.test(await page.textContent('#vmap-count')), 'elle Sayma');
-  await page.click('#vmap-on'); await page.waitForTimeout(150);
-  F(/81 ilden 2 ilde/.test(await page.textContent('#vmap-count')), 'geri alındı');
-  await page.click('#vmap-mode .chip:has-text("Ülkeler")'); await page.waitForTimeout(200);
-  F(await page.locator('#vmap-world path.on[data-c="DE"]').count() === 1 && await page.locator('#vmap-world path.on[data-c="TR"]').count() === 1, 'ülkeler boyalı (TR, DE)');
-  await page.locator('.vmap-box').screenshot({ path: S + 'v0.83-ulkeler.png' });
+  await page.click('#vmap-on'); await page.waitForTimeout(200);
+  F(/elle/.test(await page.textContent('#vmap-state')) && await page.locator('#vmap path.vm-rg.on').count() === 4, 'elle Konakladım, say');
+  await page.click('#vmap-off'); await page.waitForTimeout(200);
+  await page.dispatchEvent(await rg('TR', 'İzmir'), 'click'); await page.waitForTimeout(200);
+  await page.click('#vmap-off'); await page.waitForTimeout(200);
+  F(await page.locator('#vmap path.vm-rg.on').count() === 2, 'elle Sayma');
+  await page.click('#vmap-on'); await page.waitForTimeout(200);
+  F(await page.locator('#vmap path.vm-rg.on').count() === 3, 'geri alındı');
+  await page.evaluate(() => window.__vmap.setView([48.5, 3], 5.5, { animate: false })); await page.waitForTimeout(400);
+  await page.locator('.vmap-box').screenshot({ path: S + 'v0.83.3-fransa.png' });
+  await page.click('#vmap-world'); await page.waitForTimeout(500);
+  F(await page.locator('#vmap path.vm-rg').count() === 0, 'Dünyaya dön');
+  const ps = (await page.textContent('#place-stats')).replace(/\s+/g, ' '); console.log('stats:', ps.slice(0, 400));
+  F(/Konakladığım il\s?2 \/ 81/.test(ps) && /Türkiye'nin bölgeleri/.test(ps) && /Ege/.test(ps) && /Uç noktalarım/.test(ps) && /İlk kez konakladığım/.test(ps) && /Ülkelerim/.test(ps), 'yer istatistikleri');
+  F(/Fransa/.test(ps) && /1 \/ 96 département/.test(ps), 'diğer ülkelerde bölge sayısı');
   const tiles = (await page.textContent('#trv-tiles')).replace(/\s+/g, ' '); console.log('tiles', tiles);
   F(/Yolculuk\s?7/.test(tiles) && /Toplam km/.test(tiles), 'kutular (5 kayıt + 2 otomatik)');
   F(/2 araba yolculuğu Akış'tan otomatik/.test(await page.textContent('#trv-auto-note')), 'otomatik araba notu');
