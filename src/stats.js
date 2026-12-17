@@ -212,7 +212,7 @@ function StatsScreen({ section = null, asTab = false }) {
     dinner: () => html`<${MealStats} meal="Akşam yemeği" />`, snack: () => html`<${MealStats} meal="Ara öğün" />`, film: () => html`<${FilmStats} /><${ItemShelf} types=${['i_film']} title="Bütün filmlerim" quiet=${true} /><div class="section-h">İzlemeler</div><${EventStats} typeId="film" />`, theatre: () => html`<${TheatreStats} /><div class="section-h">Gidişler</div><${EventStats} typeId="theatre" />`,
     concert: () => html`<${ConcertStats} /><div class="section-h">Gidişler</div><${EventStats} typeId="concert" />`, match: () => html`<${MatchStats} /><div class="section-h">Müsabakalar</div><${EventStats} typeId="match" />`, education: () => html`<${SchoolHistory} /><${EduStats} /><div class="section-h">Dersler</div><${EventStats} typeId="education" />`,
     exam: () => html`<${ExamStats} /><div class="section-h">Sınavlar</div><${EventStats} typeId="exam" />`,
-    magazine: () => html`<${ItemShelf} types=${['i_magazine']} />`, newspaper: () => html`<${ItemShelf} types=${['i_newspaper']} />`, games: () => html`<${ItemShelf} types=${['i_ps5', 'i_pc']} />`, shopping: () => html`<${ShoppingStats} /><div class="section-h">Alışverişler</div><${EventStats} typeId="shopping" />`, visit: () => html`<${VisitStats} /><div class="section-h">Elle eklediğim ziyaretler</div><${EventStats} typeId="visit" />`,
+    magazine: () => html`<${ItemBuyStats} types=${['i_magazine']} kind="magazine" /><${ItemShelf} types=${['i_magazine']} title="Dergilerim" />`, newspaper: () => html`<${ItemBuyStats} types=${['i_newspaper']} kind="newspaper" /><${ItemShelf} types=${['i_newspaper']} title="Gazetelerim" />`, games: () => html`<${ItemBuyStats} types=${['i_ps5', 'i_pc']} kind="games" /><${ItemShelf} types=${['i_ps5', 'i_pc']} title="Oyunlarım" />`, shopping: () => html`<${ShoppingStats} /><div class="section-h">Alışverişler</div><${EventStats} typeId="shopping" />`, visit: () => html`<${VisitStats} /><div class="section-h">Elle eklediğim ziyaretler</div><${EventStats} typeId="visit" />`,
   };
   let content;
   if (!cur) content = html`
@@ -397,6 +397,101 @@ function ShoppingStats() {
     <div class="section-h">Hangi gün alışveriş yapıyorum</div><div id="sh-days"><${HBars} rows=${wd} fmt=${(x) => x + ' kez'} /></div>
     ${hr.length > 0 && html`<div class="section-h">Günün hangi saatinde</div><div id="sh-hours"><${HBars} rows=${hr} fmt=${(x) => x + ' kez'} /></div>`}
     ${rate.length > 0 && html`<div class="section-h">Mağaza puanlarım</div><div id="sh-rate"><${HBars} rows=${rate} fmt=${(v) => F.num(v) + ' / 5 ⭐'} onPick=${(r) => Nav.push(PlaceSummary, { id: r.id })} /></div>`}
+  </div>`;
+}
+
+// ---------- v0.86 (Ahmet): Arşiv › Dergi / Gazete / Oyunlar istatistikleri ----------
+// Fiyat: eşyanın kendi ücreti ya da alışveriş kaydındaki ürün satırının ücreti. Tarih: satın alma / edinme tarihi.
+function ibPrice(it) {
+  if (it.buy && it.buy.amount > 0) return it.buy.amount;
+  const sh = it.buy && it.buy.shopId && Store.get('activities', it.buy.shopId);
+  const l = sh && shLines(sh).find((x) => x.itemId === it.id);
+  return l && l.price > 0 ? l.price / (l.count > 0 ? l.count : 1) : 0;
+}
+const ibDate = (it) => (it.buy && it.buy.date) || it.gotAt || it.finishedAt || it.createdAt || 0;
+function ibFrom(it) {
+  const sh = it.buy && it.buy.shopId && Store.get('activities', it.buy.shopId);
+  if (sh) return shStore(sh);
+  return (it.buy && (it.buy.seller || '').trim()) || '';
+}
+const ibName = (it) => (it.title || '').trim() || 'Adsız';
+function ibRank(list, keyOf, extra) {
+  const m = {}; for (const it of list) { const n = keyOf(it); if (!n) continue; const k = String(n).toLocaleLowerCase(TR); const r = m[k] || (m[k] = { name: String(n), value: 0, sum: 0, last: it }); r.value++; r.sum += ibPrice(it); if (ibDate(it) > ibDate(r.last)) r.last = it; }
+  return Object.values(m).sort((a, b) => b.value - a.value || b.sum - a.sum);
+}
+/** kind: 'magazine' | 'newspaper' | 'games' */
+function ItemBuyStats({ types, kind }) {
+  useStore();
+  const [f, setF] = useState('all');
+  const all0 = Store.list('items').filter((i) => types.includes(i.typeId)).sort((a, b) => ibDate(b) - ibDate(a));
+  if (!all0.length) return null;
+  const games = kind === 'games';
+  const all = f === 'all' ? all0 : all0.filter((i) => i.typeId === f);
+  const W = { magazine: ['dergi', 'Dergi'], newspaper: ['gazete', 'Gazete'], games: ['oyun', 'Oyun'] }[kind];
+  const now = new Date(), yr = now.getFullYear(), y0 = new Date(yr, 0, 1).getTime(), m0 = new Date(yr, now.getMonth(), 1).getTime();
+  const pr = all.map((i) => [i, ibPrice(i)]), paid = pr.filter((x) => x[1] > 0);
+  const spent = paid.reduce((t, x) => t + x[1], 0);
+  const yL = all.filter((i) => ibDate(i) >= y0), mL = all.filter((i) => ibDate(i) >= m0);
+  const ySpent = yL.reduce((t, i) => t + ibPrice(i), 0);
+  const dear = paid.reduce((b, x) => (!b || x[1] > b[1] ? x : b), null), cheap = paid.reduce((b, x) => (!b || x[1] < b[1] ? x : b), null);
+  const names = ibRank(all, ibName);
+  const top = names[0];
+  const last = all[0], first = all[all.length - 1];
+  // Aylık / Yıllık grafik: TheatreCount sahte kayıtlarla (start, cost)
+  const pseudo = all.filter((i) => ibDate(i)).map((i) => ({ id: i.id, start: ibDate(i), cost: { amount: ibPrice(i), income: false } }));
+  // Yıl yıl tablo
+  const ym = {}; for (const i of all) { const t = ibDate(i); if (!t) continue; const y = new Date(t).getFullYear(); const r = ym[y] || (ym[y] = { y, n: 0, s: 0, top: {} }); r.n++; r.s += ibPrice(i); const k = ibName(i); r.top[k] = (r.top[k] || 0) + 1; }
+  const years = Object.values(ym).sort((a, b) => b.y - a.y);
+  const from = ibRank(all, ibFrom);
+  const v = (i, k) => (i.values || {})[k];
+  const pubs = kind === 'magazine' ? ibRank(all, (i) => v(i, 'publisher')) : games ? ibRank(all, (i) => v(i, 'pub')) : [];
+  const genres = kind !== 'magazine' ? ibRank(all, (i) => v(i, 'genre')) : [];
+  const devs = games ? ibRank(all, (i) => v(i, 'dev')) : [];
+  const relY = games ? ibRank(all, (i) => v(i, 'year') || (v(i, 'release') ? new Date(v(i, 'release')).getFullYear() : null)).sort((a, b) => Number(b.name) - Number(a.name)) : [];
+  const acq = games ? [['buy', '🛒 Satın aldım'], ['gift', '🎁 Hediye'], ['free', '🆓 Ücretsiz']].map(([k, n]) => ({ name: n, value: all.filter((i) => (i.acq || 'buy') === k).length })).filter((r) => r.value) : [];
+  const ago = (t) => { const d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 86400e3); return d <= 0 ? 'bugün' : d + ' gün önce'; };
+  const open = (it) => it && Nav.push(ItemDetail, { id: it.id });
+  const BTile = ({ k, it, title, sub, id }) => html`<button class="tile tap" id=${id} style=${{ textAlign: 'left', font: 'inherit', color: 'inherit', border: 'none' }} onClick=${it && (() => open(it))} disabled=${!it}><div class="k">${k}</div><div class="v" style=${{ fontSize: '15px' }}>${it ? html`<div style=${{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>${title}</div><small class="muted">${sub}</small>` : '–'}</div></button>`;
+  const idp = { magazine: 'mg', newspaper: 'np', games: 'gm' }[kind];
+  const filt = games && new Set(all0.map((i) => i.typeId)).size > 1 && html`<div class="chips" id="gm-filter" style=${{ marginTop: '12px' }}>${[['all', 'Tümü'], ['i_ps5', '🕹️ PS5'], ['i_pc', '💻 PC']].map(([k, l]) => html`<button class=${'chip' + (f === k ? ' on' : '')} onClick=${() => setF(k)}>${l}</button>`)}</div>`;
+  if (!all.length) return html`<div id=${idp + '-stats'}>${filt}<p class="note">Bu türde oyun yok.</p></div>`;
+  return html`<div id=${idp + '-stats'}>
+    ${filt}
+    <div class="section-h">${W[1]} istatistiklerim</div>
+    <div class="tiles">
+      <${Tile} k=${'Toplam ' + W[0]} v=${all.length} />
+      <${Tile} k=${String(yr)} v=${yL.length + ' ' + W[0]} />
+      <${Tile} k="Bu ay" v=${mL.length + ' ' + W[0]} />
+    </div>
+    <div class="tiles" style=${{ marginTop: '8px' }}>
+      <${Tile} k="Toplam harcama" v=${spent ? F.money(spent) : '–'} cls=${spent ? 'expense' : ''} />
+      <${Tile} k=${yr + ' harcama'} v=${ySpent ? F.money(ySpent) : '–'} cls=${ySpent ? 'expense' : ''} />
+      <${Tile} k=${games ? 'Ortalama fiyat' : 'Farklı ' + W[0]} v=${games ? (paid.length ? F.money(spent / paid.length) : '–') : names.length} />
+    </div>
+    <div class="tiles two" style=${{ marginTop: '8px' }}>
+      ${!games && html`<${Tile} k=${'En çok aldığım ' + W[0]} v=${top ? html`<span id=${idp + '-top'} style=${{ fontSize: '15px' }}>${top.name} <small class="muted">${top.value} kez</small></span>` : '–'} />`}
+      <${BTile} k=${'En pahalı ' + W[0]} it=${dear && dear[0]} title=${dear && ibName(dear[0])} sub=${dear && F.money(dear[1]) + ' · ' + F.shortDate(ibDate(dear[0]))} id=${idp + '-dear'} />
+      ${games && html`<${BTile} k="En ucuz oyun" it=${cheap && cheap[0]} title=${cheap && ibName(cheap[0])} sub=${cheap && F.money(cheap[1])} id="gm-cheap" />`}
+    </div>
+    <div class="tiles two" style=${{ marginTop: '8px' }}>
+      <${BTile} k=${'Son aldığım ' + W[0]} it=${last} title=${ibName(last)} sub=${ibDate(last) ? F.shortDate(ibDate(last)) + ' · ' + ago(ibDate(last)) : ''} id=${idp + '-last'} />
+      <${BTile} k=${'İlk ' + W[0]} it=${first} title=${ibName(first)} sub=${ibDate(first) ? F.shortDate(ibDate(first)) : ''} id=${idp + '-first'} />
+    </div>
+    ${pseudo.length > 0 && html`<${TheatreCount} all=${pseudo} u=${W[0]} w=${[W[0] + ' harcaması', W[0] + ' sayısı']} idp=${idp} defUnit="month" whatL=${[W[1] + ' sayısı', 'Harcama']} />`}
+    ${years.length > 0 && html`<div class="section-h">Yıl yıl</div>
+    <div class="group tablewrap" id=${idp + '-years'}><table class="tbl"><thead><tr><th>Yıl</th><th>${W[1]}</th><th>Harcama</th>${!games && html`<th>En çok</th>`}</tr></thead>
+      <tbody>${years.map((r) => { const t = Object.entries(r.top).sort((a, b) => b[1] - a[1])[0]; return html`<tr><td>${r.y}</td><td class="num">${r.n}</td><td class="num">${r.s ? F.money(r.s) : '–'}</td>${!games && html`<td>${t ? t[0] + ' (' + t[1] + ')' : ''}</td>`}</tr>`; })}</tbody></table></div>`}
+    ${!games && names.length > 0 && html`<div class="section-h">En çok aldığım ${W[0]}lar</div>
+    <div class="group tablewrap" id=${idp + '-names'}><table class="tbl"><thead><tr><th>${W[1]}</th><th>Kez</th><th>Harcama</th><th>Son</th></tr></thead>
+      <tbody>${names.slice(0, 20).map((r) => html`<tr class="tap" onClick=${() => open(r.last)}><td>${r.name}</td><td class="num">${r.value}</td><td class="num">${r.sum ? F.money(r.sum) : '–'}</td><td class="num">${ibDate(r.last) ? F.shortDate(ibDate(r.last)) : ''}</td></tr>`)}</tbody></table></div>`}
+    ${games && paid.length > 0 && html`<div class="section-h">En pahalı oyunlarım</div><div id="gm-prices"><${HBars} rows=${paid.slice().sort((a, b) => b[1] - a[1]).slice(0, 10).map(([i, p]) => ({ name: ibName(i), value: p, it: i }))} fmt=${F.money} onPick=${(r) => open(r.it)} /></div>`}
+    ${games && f === 'all' && new Set(all.map((i) => i.typeId)).size > 1 && html`<div class="section-h">PS5 mi, PC mi?</div><div id="gm-plat"><${HBars} rows=${[['i_ps5', '🕹️ PS5'], ['i_pc', '💻 PC']].map(([t, n]) => { const l = all.filter((i) => i.typeId === t); return { name: n, value: l.length, extra: F.money(l.reduce((s, i) => s + ibPrice(i), 0)) }; })} fmt=${(x) => x + ' oyun'} /></div>`}
+    ${acq.length > 1 && html`<div class="section-h">Nasıl edindim</div><div id="gm-acq"><${HBars} rows=${acq} fmt=${(x) => x + ' oyun'} /></div>`}
+    ${genres.length > 0 && html`<div class="section-h">Türler</div><div id=${idp + '-genres'}><${HBars} rows=${genres.slice(0, 10)} fmt=${(x) => x + ' ' + W[0]} /></div>`}
+    ${devs.length > 0 && html`<div class="section-h">Geliştiriciler</div><div id="gm-devs"><${HBars} rows=${devs.slice(0, 10)} fmt=${(x) => x + ' oyun'} /></div>`}
+    ${pubs.length > 0 && html`<div class="section-h">${games ? 'Dağıtıcılar' : 'Yayınevleri'}</div><div id=${idp + '-pubs'}><${HBars} rows=${pubs.slice(0, 10)} fmt=${(x) => x + ' ' + W[0]} /></div>`}
+    ${relY.length > 0 && html`<div class="section-h">Çıkış yılları</div><div id="gm-rel"><${HBars} rows=${relY.slice(0, 15)} fmt=${(x) => x + ' oyun'} /></div>`}
+    ${from.length > 0 && html`<div class="section-h">Nereden aldım</div><div id=${idp + '-from'}><${HBars} rows=${from.slice(0, 10).map((r) => ({ ...r, extra: r.sum ? F.money(r.sum) : '' }))} fmt=${(x) => x + ' kez'} /></div>`}
   </div>`;
 }
 
