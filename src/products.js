@@ -6,6 +6,7 @@ const prodKey = (l) => [l.kind, l.brand, l.model].map(pNorm).join('|');
 const prodName = (l) => l.title || [l.kind, l.brand, l.model].filter((x) => x && String(x).trim()).join(' · ') || 'Ürün';
 // Cinse göre tahmini gider kategorisi (ilk girişte; sonra seçilen hatırlanır).
 const PROD_GUESS = [
+  [['Ev', 'Temizlik Ürünleri'], ['deterjan', 'çamaşır suyu', 'yumuşatıcı', 'bulaşık', 'temizlik', 'sıvı sabun', 'kağıt havlu', 'tuvalet kağıdı', 'peçete', 'çöp poşeti', 'sünger', 'cam sil', 'yüzey', 'kireç']],
   [['Yeme-İçme', 'Mutfak Alışverişi'], ['kola', 'su', 'ekmek', 'süt', 'peynir', 'yumurta', 'et', 'kıyma', 'tavuk', 'balık', 'meyve', 'sebze', 'domates', 'patates', 'soğan', 'elma', 'muz', 'çay', 'kahve', 'makarna', 'pirinç', 'bulgur', 'yağ', 'zeytin', 'şeker', 'un', 'tuz', 'çikolata', 'cips', 'bisküvi', 'yoğurt', 'ayran', 'meyve suyu', 'gazoz', 'soda', 'salça', 'bal', 'reçel', 'sucuk', 'salam', 'tereyağı', 'dondurma']],
   [['Giyim', 'Ayakkabı'], ['ayakkabı', 'krampon', 'terlik', 'bot', 'çizme', 'sneaker']],
   [['Giyim', 'Üst Giyim'], ['tişört', 'gömlek', 'kazak', 'mont', 'ceket', 'sweatshirt', 'forma']],
@@ -154,10 +155,10 @@ function ProductStats() {
   }
   const prods = [...byProd.entries()].sort((a, b) => b[1].sum - a[1].sum || b[1].n - a[1].n);
   const brands = [...byBrand.values()].sort((a, b) => b.n - a.n).slice(0, 5);
-  if (!all.length) return html`<${Empty} title="Henüz ürün yok">Alışveriş kaydında "+ Ürün ekle" ile girdiğin ürünler burada görünür: son kullanma tarihleri, stok ve fiyat geçmişi.<//>`;
+  if (!all.length) return html`<div class="section-h">Son kullanma, stok, fiyatlar</div><p class="note">Alışveriş kaydında "+ Ürün ekle" ile girdiğin ürünler burada görünür: son kullanma tarihleri, stok ve fiyat geçmişi.</p>`;
   const cur = sel && byProd.get(sel);
-  return html`
-    <div class="tiles" style=${{ marginTop: '12px' }}>
+  return html`<div class="section-h" style=${{ marginTop: '22px' }}>Son kullanma, stok, fiyatlar</div>
+    <div class="tiles" style=${{ marginTop: '6px' }}>
       <${Tile} k="Ürünlere harcanan" v=${F.money(spent)} cls=${spent ? 'expense' : ''} />
       <${Tile} k="Farklı ürün" v=${byProd.size} />
       <${Tile} k="Stokta" v=${stock.reduce((t, x) => t + x.l.left, 0)} />
@@ -178,5 +179,104 @@ function ProductStats() {
     <div class="section-h">Ürünler <span class="right muted">dokun: fiyat geçmişi</span></div>
     <div class="group" id="prod-stats">${prods.map(([k, c]) => html`<button class="row tap" onClick=${() => setSel(sel === k ? null : k)}>
       <div class="main"><div class="title">${c.name}</div><div class="sub">${c.n} adet · ${c.list.length} alışveriş</div></div><div class="num expense">${c.sum ? F.money(c.sum) : ''}</div></button>
-      ${sel === k && html`<div id="price-hist">${c.list.map(({ l, a }) => html`<div class="field"><span class="lbl small">${F.shortDate(a.start)}${placeOrSite(a) ? ' · ' + placeOrSite(a) : ''}</span><div class="ctl num">${l.price > 0 ? F.money(unitPrice(l)) + (l.count > 1 ? ' /adet' : '') : '–'}</div></div>`)}</div>`}`)}</div>`;
+      ${sel === k && html`<div id="price-hist">${c.list.map(({ l, a }) => html`<div class="field"><span class="lbl small">${F.shortDate(a.start)}${placeOrSite(a) ? ' · ' + placeOrSite(a) : ''}</span><div class="ctl num">${l.price > 0 ? F.money(unitPrice(l)) + (l.count > 1 ? ' /adet' : '') : '–'}</div></div>`)}
+        ${(() => { const nt = lineNature(c.list[0].l); if (nt !== 'durable' && nt !== 'cons') return null; // v0.88: Eşyalar'da kalıcı / tüketilebilir elle değiştirilir
+          return html`<div class="row"><button class="linkbtn small" id="prod-nature" onClick=${() => { for (const { l, a } of c.list) setProdLine(Store.get('activities', a.id) || a, l.id, { durable: nt !== 'durable' }); }}>${nt === 'durable' ? 'Tüketilebilir say' : 'Kalıcı eşya say'}</button><span class="muted small" style=${{ marginLeft: '8px' }}>Şimdi: ${nt === 'durable' ? 'kalıcı eşya' : 'tüketilebilir'}</span></div>`; })()}</div>`}`)}</div>`;
+}
+
+// ---------- v0.88 Arşiv › Eşyalar (Ahmet): evdeki kalıcı eşyalar + tüketilebilir ürünler (gıda, temizlik, bakım…) ----------
+const catRootName = (id) => { const c = id && Store.get('cats', id); if (!c) return ''; const p = c.parentId && Store.get('cats', c.parentId); return (p || c).name; };
+const catSubName = (id) => { const c = id && Store.get('cats', id); return c && c.parentId ? c.name : ''; };
+const CONS_ROOTS = ['Yeme-İçme', 'Kişisel Bakım', 'Sağlık'];
+/** Ürün satırının yeri: arch (arşive girdi: kitap, krampon…), wear (Gardırop), durable (kalıcı eşya), cons (tüketilebilir). Elle seçilen (l.durable) önce gelir. */
+function lineNature(l) {
+  if (l.itemId || l.typeId) return 'arch';
+  if (catRootName(l.catId) === 'Giyim') return 'wear';
+  if (l.durable === true) return 'durable';
+  if (l.durable === false) return 'cons';
+  if (CONS_ROOTS.includes(catRootName(l.catId)) || catSubName(l.catId) === 'Temizlik Ürünleri' || l.exp || l.stock) return 'cons';
+  return 'durable';
+}
+const capTR = (x) => { const s = String(x || '').trim(); return s ? s.charAt(0).toLocaleUpperCase(TR) + s.slice(1) : ''; };
+const setProdLine = (a, id, p) => Store.save('activities', { ...a, values: { ...a.values, products: a.values.products.map((l) => (l.id === id ? { ...l, ...p } : l)) } });
+const asSpend = (arr) => arr.filter((x) => x.got).map((x) => ({ start: x.got, cost: { amount: x.price } }));
+const ageText = (t) => { const d = Math.floor((Date.now() - t) / 86400000); return d >= 365 ? Math.floor(d / 365) + ' yıl' + (d % 365 >= 30 ? ' ' + Math.floor((d % 365) / 30) + ' ay' : '') : d >= 30 ? Math.floor(d / 30) + ' ay' : d + ' gün'; };
+
+function HomeStats() {
+  useStore();
+  const [tab, setTab] = useState('durable');
+  const [gone, setGone] = useState(false);
+  const [kf, setKf] = useState('');
+  const [open, setOpen] = useState(null);
+  const lines = allProdLines();
+  const items = Store.list('items').filter((i) => i.typeId === 'i_home');
+  const dur = [
+    ...items.map((i) => { const v = i.values || {}; return { key: 'i' + i.id, it: i, title: i.title || 'Adsız', kind: v.kind || 'Diğer', brand: v.brand, model: v.model, room: v.room, warranty: v.warranty, got: Q.itemGot(i), price: i.buy && i.buy.amount > 0 ? i.buy.amount : 0, gone: i.status === 'done', gift: i.acq === 'gift' }; }),
+    ...lines.filter((x) => lineNature(x.l) === 'durable').map(({ l, a }) => ({ key: 'l' + l.id, l, a, title: prodName(l), kind: capTR(l.kind) || 'Diğer', brand: l.brand, model: l.model, got: a.start, price: l.price > 0 ? l.price : 0, gone: !!l.gone, where: placeOrSite(a), count: l.count })),
+  ].sort((x, y) => (y.got || 0) - (x.got || 0));
+  const cons = lines.filter((x) => lineNature(x.l) === 'cons').map(({ l, a }) => ({ l, a, got: a.start, price: l.price > 0 ? l.price : 0 }));
+  const have = dur.filter((x) => !x.gone);
+  const now = new Date(), m0 = new Date(now.getFullYear(), now.getMonth(), 1).getTime(), y0 = new Date(now.getFullYear(), 0, 1).getTime();
+  const sum = (arr) => arr.reduce((t, x) => t + (x.price || 0), 0);
+  const consMonth = sum(cons.filter((x) => x.got >= m0)), consYear = sum(cons.filter((x) => x.got >= y0));
+  const tabs = html`<div class="chips" id="home-tab" style=${{ marginTop: '12px' }}>${[['durable', '🛋️ Kalıcı eşyalar'], ['cons', '🧴 Tüketilebilir']].map(([k, l]) => html`<button class=${'chip' + (tab === k ? ' on' : '')} onClick=${() => { setTab(k); setOpen(null); }}>${l}</button>`)}</div>`;
+  const tiles = html`<div class="tiles" style=${{ marginTop: '12px' }}>
+      <${Tile} k="Evdeki eşya" v=${have.length} />
+      <${Tile} k="Eşyalara harcanan" v=${F.money(sum(dur))} cls=${sum(dur) ? 'expense' : ''} />
+      <${Tile} k="Tüketilebilir bu ay" v=${F.money(consMonth)} cls=${consMonth ? 'expense' : ''} />
+    </div>`;
+  if (tab === 'cons') {
+    const months = cons.length ? Math.max(1, Math.round((Date.now() - Math.min(...cons.map((x) => x.got))) / (30.44 * 86400000))) : 1;
+    const byCat = {}, byProd = new Map(), byWhere = {};
+    for (const x of cons) {
+      if (x.price) { const c = x.l.catId ? M.path(x.l.catId) : 'Kategorisiz'; byCat[c] = (byCat[c] || 0) + x.price; }
+      const k = prodKey(x.l), e = byProd.get(k) || { name: prodName({ kind: x.l.kind, brand: x.l.brand, model: x.l.model }), value: 0 }; e.value += x.l.count || 1; byProd.set(k, e);
+      const w = placeOrSite(x.a); if (w && x.price) byWhere[w] = (byWhere[w] || 0) + x.price;
+    }
+    const rows = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value }));
+    return html`${tiles}${tabs}
+      ${cons.length ? html`<div class="tiles" style=${{ marginTop: '12px' }}>
+          <${Tile} k=${now.getFullYear() + ' harcama'} v=${F.money(consYear)} cls=${consYear ? 'expense' : ''} />
+          <${Tile} k="Aylık ortalama" v=${F.money(sum(cons) / months)} />
+          <${Tile} k="Farklı ürün" v=${byProd.size} />
+        </div>
+        <${TheatreCount} all=${asSpend(cons)} u="ürün" w=${['tüketilebilir harcaması', 'alınan ürün']} idp="cs" whatL=${['Ürün sayısı', 'Harcama']} />
+        ${Object.keys(byCat).length > 0 && html`<div class="section-h">Kategorilere göre harcama</div><div id="cons-cats"><${HBars} rows=${rows(byCat)} fmt=${F.money} tone="expense" /></div>`}
+        <div class="section-h">En çok aldıklarım</div><div id="cons-top"><${HBars} rows=${[...byProd.values()].sort((a, b) => b.value - a.value).slice(0, 10)} fmt=${(v) => v + ' adet'} /></div>
+        ${Object.keys(byWhere).length > 0 && html`<div class="section-h">Nereden aldım</div><${HBars} rows=${rows(byWhere).slice(0, 8)} fmt=${F.money} tone="expense" />`}
+        <p class="note">Yiyecek, içecek, temizlik ve bakım ürünleri, son kullanma tarihi ya da stok takibi olanlar burada sayılır. Bir ürünü kalıcı eşya saymak için aşağıda Ürünler listesinde ona dokun.</p>`
+      : html`<${Empty} title="Henüz tüketilebilir ürün yok">Alışveriş kaydında "+ Ürün ekle" ile gıda, temizlik ya da bakım ürünü girince burada görünür.<//>`}`;
+  }
+  const kinds = {}; for (const x of have) kinds[x.kind] = (kinds[x.kind] || 0) + 1;
+  const kindRows = Object.entries(kinds).sort((a, b) => b[1] - a[1]);
+  const list = (gone ? dur.filter((x) => x.gone) : have).filter((x) => !kf || x.kind === kf);
+  const rooms = {}; for (const x of have) if (x.room) rooms[x.room] = (rooms[x.room] || 0) + 1;
+  const brands = {}; for (const x of have) if (x.brand) { const b = capTR(x.brand); brands[b] = (brands[b] || 0) + 1; }
+  const priced = dur.filter((x) => x.price).sort((a, b) => b.price - a.price).slice(0, 5);
+  const oldest = have.filter((x) => x.got).sort((a, b) => a.got - b.got).slice(0, 5);
+  const warr = have.filter((x) => x.warranty && x.warranty > Date.now() - 30 * 86400000).sort((a, b) => a.warranty - b.warranty);
+  const rowsOf = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value }));
+  const tap = (x) => (x.it ? Nav.push(ItemDetail, { id: x.it.id }) : setOpen(open === x.key ? null : x.key));
+  return html`${tiles}${tabs}
+    <div style=${{ marginTop: '10px' }}><button class="btn primary block" id="home-add" onClick=${() => Nav.push(ItemEditor, { typeId: 'i_home' })}>+ Eşya ekle</button></div>
+    ${kindRows.length > 1 && html`<div class="chips" style=${{ marginTop: '10px' }}><button class=${'chip' + (!kf ? ' on' : '')} onClick=${() => setKf('')}>Hepsi ${have.length}</button>${kindRows.map(([k, n]) => html`<button class=${'chip' + (kf === k ? ' on' : '')} onClick=${() => setKf(kf === k ? '' : k)}>${k} ${n}</button>`)}</div>`}
+    <div class="section-h"><span>${gone ? 'Artık olmayanlar' : kf || 'Evimdeki eşyalar'}</span><span class="right"><button class="linkbtn small" id="home-gone" onClick=${() => setGone(!gone)}>${gone ? 'Evdekiler' : 'Artık olmayanlar'}</button></span></div>
+    ${list.length ? html`<div class="group" id="home-list">${list.map((x) => html`<button class="row tap" onClick=${() => tap(x)}>
+        <${Badge} emoji=${x.it ? '🛋️' : '🛒'} color="#7c2d12" />
+        <div class="main"><div class="title">${x.title}</div><div class="sub">${[x.it && x.kind !== 'Diğer' ? x.kind : null, x.brand, x.model, x.room, x.gift ? 'hediye' : null, x.got ? F.shortDate(x.got) : null, x.where].filter(Boolean).join(' · ')}</div></div>
+        ${x.price > 0 && html`<div class="end expense">${F.money(x.price)}</div>`}</button>
+      ${open === x.key && x.l && html`<div class="row" id="home-line-acts" style=${{ gap: '14px', flexWrap: 'wrap' }}>
+        <button class="linkbtn small" onClick=${() => setProdLine(x.a, x.l.id, { gone: !x.gone })}>${x.gone ? 'Hâlâ evde' : 'Artık yok'}</button>
+        <button class="linkbtn small" onClick=${() => { setProdLine(x.a, x.l.id, { durable: false }); setOpen(null); }}>Tüketilebilir say</button>
+        <button class="linkbtn small" onClick=${() => Nav.push(ActivityDetail, { id: x.a.id })}>Alışverişi aç</button></div>`}`)}</div>`
+      : html`<div class="group"><div class="row muted">${gone ? 'Elden çıkardığın eşya yok.' : dur.length ? 'Bu türde eşya yok.' : 'Henüz eşya yok. "+ Eşya ekle" ile evindekileri gir; alışverişte aldığın kalıcı ürünler de buraya kendiliğinden gelir.'}</div></div>`}
+    ${dur.length > 0 && html`<${TheatreCount} all=${asSpend(dur)} u="eşya" w=${['eşya harcaması', 'alınan eşya']} idp="hm" defUnit="year" whatL=${['Eşya sayısı', 'Harcama']} />`}
+    ${priced.length > 0 && html`<div class="section-h">En pahalı eşyalar</div><div id="home-exp"><${HBars} rows=${priced.map((x) => ({ name: x.title, value: x.price }))} fmt=${F.money} tone="expense" /></div>`}
+    ${oldest.length > 0 && html`<div class="section-h">En eski eşyalar</div><div class="group">${oldest.map((x) => html`<div class="field"><span class="lbl">${x.title}</span><div class="ctl num">${ageText(x.got)} · ${F.shortDate(x.got)}</div></div>`)}</div>`}
+    ${warr.length > 0 && html`<div class="section-h">Garanti</div><div class="group" id="home-warr">${warr.map((x) => { const d = Math.ceil((x.warranty - Date.now()) / 86400000);
+      return html`<div class="field"><span class="lbl">${x.title}</span><div class=${'ctl num ' + (d < 0 ? 'expense' : d <= 60 ? 'warn' : '')}>${d < 0 ? 'bitti (' + F.shortDate(x.warranty) + ')' : d + ' gün kaldı'}</div></div>`; })}</div>`}
+    ${kindRows.length > 0 && html`<div class="section-h">Türlere göre</div><${HBars} rows=${kindRows.map(([name, value]) => ({ name, value }))} fmt=${(v) => v + ' eşya'} />`}
+    ${Object.keys(rooms).length > 0 && html`<div class="section-h">Odalara göre</div><${HBars} rows=${rowsOf(rooms)} fmt=${(v) => v + ' eşya'} />`}
+    ${Object.keys(brands).length > 1 && html`<div class="section-h">Markalar</div><${HBars} rows=${rowsOf(brands).slice(0, 8)} fmt=${(v) => v + ' eşya'} />`}
+    <p class="note">Bir eşyayı artık kullanmıyorsan "Artık yok" seç; harcaması kalır, evdeki sayıdan düşer. Giysiler Gardırop'ta, kitap/oyun/krampon gibi arşive girenler kendi bölümlerinde.</p>`;
 }

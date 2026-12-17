@@ -425,6 +425,11 @@ const CLOTHES = { name: 'Giysi', emoji: '👕', color: '#0369a1', acquire: true,
   catBy: ['kind', Object.fromEntries(Object.entries(CLOTHES_KINDS).filter((x) => x[1]).map(([k, v]) => [k, ['Giyim', v]])), ['Giyim']],
   fields: [fld('kind', 'Tür', 'choice', { options: Object.keys(CLOTHES_KINDS) }), fld('brand', 'Marka', 'text'), fld('color', 'Renk', 'text'), fld('size', 'Beden / numara', 'text'),
     fld('season', 'Mevsim', 'choice', { options: ['Yazlık', 'Kışlık', 'Mevsimlik'], seg: true })] };
+// v0.88 (Ahmet): Arşiv › Eşyalar: evdeki kalıcı eşyalar (alışverişte alınmamış eskiler de elle eklenir). Durum "Evde" / "Artık yok".
+const HOME_KINDS = ['Elektronik', 'Beyaz eşya', 'Küçük ev aleti', 'Mobilya', 'Mutfak eşyası', 'Ev tekstili', 'Aydınlatma', 'Dekorasyon', 'Banyo', 'Alet / hırdavat', 'Diğer'];
+const HOME_ROOMS = ['Salon', 'Mutfak', 'Yatak odası', 'Çocuk odası', 'Çalışma odası', 'Banyo', 'Balkon', 'Antre', 'Depo', 'Diğer'];
+const HOME_ITEM = { name: 'Ev eşyası', emoji: '🛋️', color: '#7c2d12', acquire: true, homeItem: true, defaultStatus: 'active', statuses: [['active', 'Evde'], ['done', 'Artık yok']], category: 'Alışveriş',
+  fields: [fld('kind', 'Tür', 'choice', { options: HOME_KINDS }), fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text'), fld('room', 'Oda', 'choice', { options: HOME_ROOMS }), fld('warranty', 'Garanti bitişi', 'date')] };
 // Ziyaret: bir yerde bulunduğun an (eski fotoğraflardan geçmişi işlemek için). Tarih tam, yalnız ay/yıl, dönem ya da bilinmiyor olabilir;
 // belirsiz tarihliler (a.approx) takvime ve gün çizelgesine düşmez, haritada ve mekân özetinde görünür.
 const VISIT = { name: 'Ziyaret', emoji: '📍', color: '#d93025', usesDuration: false, usesCost: false, usesPlace: true, visit: true, placeLabel: 'Yer', fields: [] };
@@ -499,6 +504,7 @@ const DEFAULT_TYPES = [
   itm({ id: 'i_series', ...SERIES }),
   itm({ id: 'i_film', ...FILM_ITEM }),
   itm({ id: 'i_clothes', ...CLOTHES }),
+  itm({ id: 'i_home', ...HOME_ITEM }),
   itm({ id: 'i_ps5', name: 'PS5 oyunu', emoji: '🕹️', color: '#1d4ed8', category: 'Eğlence', acquire: true, ...GAME_DONE, fields: GAME_FIELDS() }),
   // Manuel fırça 4 ayda bir değişir; elektriklide (başlığı değişen) gövde ömür boyu, başlık 6 ayda bir.
   itm({ id: 'i_toothbrush', name: 'Diş fırçası', emoji: '🪥', color: '#0891b2', replaceDays: 120, replaceNever: ['kind', 'Elektrikli'], defaultVals: { kind: 'Manuel' }, fields: [fld('kind', 'Tür', 'choice', opts('Manuel', 'Elektrikli')), fld('brand', 'Marka', 'text', { suggest: BRUSH_BRANDS }), fld('model', 'Model', 'text')] }),
@@ -508,8 +514,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.87';
-const SEED_VERSION = 85;
+const APP_VERSION = 'v0.88';
+const SEED_VERSION = 86;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1342,6 +1348,12 @@ const Store = {
       for (const t of this.list('types')) { const seen = new Set(), fl = (t.fields || []).filter((f) => !f || seen.has(f.id) ? false : (seen.add(f.id), true));
         if (fl.length !== (t.fields || []).length) this.save('types', { ...t, fields: fl }); }
     }
+    if (v < 86 && v > 0) {
+      // v0.88: Ev eşyası arşiv türü (Arşiv › Eşyalar) ve Ev › Temizlik Ürünleri gider kategorisi.
+      if (!this.get('types', 'i_home')) { const def = DEFAULT_TYPES.find((t) => t.id === 'i_home'); this.save('types', { ...def, order: DEFAULT_TYPES.indexOf(def) }); }
+    }
+    if (v < 86) { const ev = catId(false, 'Ev'), nid = catId(false, 'Ev', 'Temizlik Ürünleri');
+      if (this.get('cats', ev) && !this.get('cats', nid)) this.save('cats', { id: nid, name: 'Temizlik Ürünleri', income: false, parentId: ev, order: M.subs(ev).length }); }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
 
@@ -3415,6 +3427,7 @@ const prodKey = (l) => [l.kind, l.brand, l.model].map(pNorm).join('|');
 const prodName = (l) => l.title || [l.kind, l.brand, l.model].filter((x) => x && String(x).trim()).join(' · ') || 'Ürün';
 // Cinse göre tahmini gider kategorisi (ilk girişte; sonra seçilen hatırlanır).
 const PROD_GUESS = [
+  [['Ev', 'Temizlik Ürünleri'], ['deterjan', 'çamaşır suyu', 'yumuşatıcı', 'bulaşık', 'temizlik', 'sıvı sabun', 'kağıt havlu', 'tuvalet kağıdı', 'peçete', 'çöp poşeti', 'sünger', 'cam sil', 'yüzey', 'kireç']],
   [['Yeme-İçme', 'Mutfak Alışverişi'], ['kola', 'su', 'ekmek', 'süt', 'peynir', 'yumurta', 'et', 'kıyma', 'tavuk', 'balık', 'meyve', 'sebze', 'domates', 'patates', 'soğan', 'elma', 'muz', 'çay', 'kahve', 'makarna', 'pirinç', 'bulgur', 'yağ', 'zeytin', 'şeker', 'un', 'tuz', 'çikolata', 'cips', 'bisküvi', 'yoğurt', 'ayran', 'meyve suyu', 'gazoz', 'soda', 'salça', 'bal', 'reçel', 'sucuk', 'salam', 'tereyağı', 'dondurma']],
   [['Giyim', 'Ayakkabı'], ['ayakkabı', 'krampon', 'terlik', 'bot', 'çizme', 'sneaker']],
   [['Giyim', 'Üst Giyim'], ['tişört', 'gömlek', 'kazak', 'mont', 'ceket', 'sweatshirt', 'forma']],
@@ -3563,10 +3576,10 @@ function ProductStats() {
   }
   const prods = [...byProd.entries()].sort((a, b) => b[1].sum - a[1].sum || b[1].n - a[1].n);
   const brands = [...byBrand.values()].sort((a, b) => b.n - a.n).slice(0, 5);
-  if (!all.length) return html`<${Empty} title="Henüz ürün yok">Alışveriş kaydında "+ Ürün ekle" ile girdiğin ürünler burada görünür: son kullanma tarihleri, stok ve fiyat geçmişi.<//>`;
+  if (!all.length) return html`<div class="section-h">Son kullanma, stok, fiyatlar</div><p class="note">Alışveriş kaydında "+ Ürün ekle" ile girdiğin ürünler burada görünür: son kullanma tarihleri, stok ve fiyat geçmişi.</p>`;
   const cur = sel && byProd.get(sel);
-  return html`
-    <div class="tiles" style=${{ marginTop: '12px' }}>
+  return html`<div class="section-h" style=${{ marginTop: '22px' }}>Son kullanma, stok, fiyatlar</div>
+    <div class="tiles" style=${{ marginTop: '6px' }}>
       <${Tile} k="Ürünlere harcanan" v=${F.money(spent)} cls=${spent ? 'expense' : ''} />
       <${Tile} k="Farklı ürün" v=${byProd.size} />
       <${Tile} k="Stokta" v=${stock.reduce((t, x) => t + x.l.left, 0)} />
@@ -3587,7 +3600,106 @@ function ProductStats() {
     <div class="section-h">Ürünler <span class="right muted">dokun: fiyat geçmişi</span></div>
     <div class="group" id="prod-stats">${prods.map(([k, c]) => html`<button class="row tap" onClick=${() => setSel(sel === k ? null : k)}>
       <div class="main"><div class="title">${c.name}</div><div class="sub">${c.n} adet · ${c.list.length} alışveriş</div></div><div class="num expense">${c.sum ? F.money(c.sum) : ''}</div></button>
-      ${sel === k && html`<div id="price-hist">${c.list.map(({ l, a }) => html`<div class="field"><span class="lbl small">${F.shortDate(a.start)}${placeOrSite(a) ? ' · ' + placeOrSite(a) : ''}</span><div class="ctl num">${l.price > 0 ? F.money(unitPrice(l)) + (l.count > 1 ? ' /adet' : '') : '–'}</div></div>`)}</div>`}`)}</div>`;
+      ${sel === k && html`<div id="price-hist">${c.list.map(({ l, a }) => html`<div class="field"><span class="lbl small">${F.shortDate(a.start)}${placeOrSite(a) ? ' · ' + placeOrSite(a) : ''}</span><div class="ctl num">${l.price > 0 ? F.money(unitPrice(l)) + (l.count > 1 ? ' /adet' : '') : '–'}</div></div>`)}
+        ${(() => { const nt = lineNature(c.list[0].l); if (nt !== 'durable' && nt !== 'cons') return null; // v0.88: Eşyalar'da kalıcı / tüketilebilir elle değiştirilir
+          return html`<div class="row"><button class="linkbtn small" id="prod-nature" onClick=${() => { for (const { l, a } of c.list) setProdLine(Store.get('activities', a.id) || a, l.id, { durable: nt !== 'durable' }); }}>${nt === 'durable' ? 'Tüketilebilir say' : 'Kalıcı eşya say'}</button><span class="muted small" style=${{ marginLeft: '8px' }}>Şimdi: ${nt === 'durable' ? 'kalıcı eşya' : 'tüketilebilir'}</span></div>`; })()}</div>`}`)}</div>`;
+}
+
+// ---------- v0.88 Arşiv › Eşyalar (Ahmet): evdeki kalıcı eşyalar + tüketilebilir ürünler (gıda, temizlik, bakım…) ----------
+const catRootName = (id) => { const c = id && Store.get('cats', id); if (!c) return ''; const p = c.parentId && Store.get('cats', c.parentId); return (p || c).name; };
+const catSubName = (id) => { const c = id && Store.get('cats', id); return c && c.parentId ? c.name : ''; };
+const CONS_ROOTS = ['Yeme-İçme', 'Kişisel Bakım', 'Sağlık'];
+/** Ürün satırının yeri: arch (arşive girdi: kitap, krampon…), wear (Gardırop), durable (kalıcı eşya), cons (tüketilebilir). Elle seçilen (l.durable) önce gelir. */
+function lineNature(l) {
+  if (l.itemId || l.typeId) return 'arch';
+  if (catRootName(l.catId) === 'Giyim') return 'wear';
+  if (l.durable === true) return 'durable';
+  if (l.durable === false) return 'cons';
+  if (CONS_ROOTS.includes(catRootName(l.catId)) || catSubName(l.catId) === 'Temizlik Ürünleri' || l.exp || l.stock) return 'cons';
+  return 'durable';
+}
+const capTR = (x) => { const s = String(x || '').trim(); return s ? s.charAt(0).toLocaleUpperCase(TR) + s.slice(1) : ''; };
+const setProdLine = (a, id, p) => Store.save('activities', { ...a, values: { ...a.values, products: a.values.products.map((l) => (l.id === id ? { ...l, ...p } : l)) } });
+const asSpend = (arr) => arr.filter((x) => x.got).map((x) => ({ start: x.got, cost: { amount: x.price } }));
+const ageText = (t) => { const d = Math.floor((Date.now() - t) / 86400000); return d >= 365 ? Math.floor(d / 365) + ' yıl' + (d % 365 >= 30 ? ' ' + Math.floor((d % 365) / 30) + ' ay' : '') : d >= 30 ? Math.floor(d / 30) + ' ay' : d + ' gün'; };
+
+function HomeStats() {
+  useStore();
+  const [tab, setTab] = useState('durable');
+  const [gone, setGone] = useState(false);
+  const [kf, setKf] = useState('');
+  const [open, setOpen] = useState(null);
+  const lines = allProdLines();
+  const items = Store.list('items').filter((i) => i.typeId === 'i_home');
+  const dur = [
+    ...items.map((i) => { const v = i.values || {}; return { key: 'i' + i.id, it: i, title: i.title || 'Adsız', kind: v.kind || 'Diğer', brand: v.brand, model: v.model, room: v.room, warranty: v.warranty, got: Q.itemGot(i), price: i.buy && i.buy.amount > 0 ? i.buy.amount : 0, gone: i.status === 'done', gift: i.acq === 'gift' }; }),
+    ...lines.filter((x) => lineNature(x.l) === 'durable').map(({ l, a }) => ({ key: 'l' + l.id, l, a, title: prodName(l), kind: capTR(l.kind) || 'Diğer', brand: l.brand, model: l.model, got: a.start, price: l.price > 0 ? l.price : 0, gone: !!l.gone, where: placeOrSite(a), count: l.count })),
+  ].sort((x, y) => (y.got || 0) - (x.got || 0));
+  const cons = lines.filter((x) => lineNature(x.l) === 'cons').map(({ l, a }) => ({ l, a, got: a.start, price: l.price > 0 ? l.price : 0 }));
+  const have = dur.filter((x) => !x.gone);
+  const now = new Date(), m0 = new Date(now.getFullYear(), now.getMonth(), 1).getTime(), y0 = new Date(now.getFullYear(), 0, 1).getTime();
+  const sum = (arr) => arr.reduce((t, x) => t + (x.price || 0), 0);
+  const consMonth = sum(cons.filter((x) => x.got >= m0)), consYear = sum(cons.filter((x) => x.got >= y0));
+  const tabs = html`<div class="chips" id="home-tab" style=${{ marginTop: '12px' }}>${[['durable', '🛋️ Kalıcı eşyalar'], ['cons', '🧴 Tüketilebilir']].map(([k, l]) => html`<button class=${'chip' + (tab === k ? ' on' : '')} onClick=${() => { setTab(k); setOpen(null); }}>${l}</button>`)}</div>`;
+  const tiles = html`<div class="tiles" style=${{ marginTop: '12px' }}>
+      <${Tile} k="Evdeki eşya" v=${have.length} />
+      <${Tile} k="Eşyalara harcanan" v=${F.money(sum(dur))} cls=${sum(dur) ? 'expense' : ''} />
+      <${Tile} k="Tüketilebilir bu ay" v=${F.money(consMonth)} cls=${consMonth ? 'expense' : ''} />
+    </div>`;
+  if (tab === 'cons') {
+    const months = cons.length ? Math.max(1, Math.round((Date.now() - Math.min(...cons.map((x) => x.got))) / (30.44 * 86400000))) : 1;
+    const byCat = {}, byProd = new Map(), byWhere = {};
+    for (const x of cons) {
+      if (x.price) { const c = x.l.catId ? M.path(x.l.catId) : 'Kategorisiz'; byCat[c] = (byCat[c] || 0) + x.price; }
+      const k = prodKey(x.l), e = byProd.get(k) || { name: prodName({ kind: x.l.kind, brand: x.l.brand, model: x.l.model }), value: 0 }; e.value += x.l.count || 1; byProd.set(k, e);
+      const w = placeOrSite(x.a); if (w && x.price) byWhere[w] = (byWhere[w] || 0) + x.price;
+    }
+    const rows = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value }));
+    return html`${tiles}${tabs}
+      ${cons.length ? html`<div class="tiles" style=${{ marginTop: '12px' }}>
+          <${Tile} k=${now.getFullYear() + ' harcama'} v=${F.money(consYear)} cls=${consYear ? 'expense' : ''} />
+          <${Tile} k="Aylık ortalama" v=${F.money(sum(cons) / months)} />
+          <${Tile} k="Farklı ürün" v=${byProd.size} />
+        </div>
+        <${TheatreCount} all=${asSpend(cons)} u="ürün" w=${['tüketilebilir harcaması', 'alınan ürün']} idp="cs" whatL=${['Ürün sayısı', 'Harcama']} />
+        ${Object.keys(byCat).length > 0 && html`<div class="section-h">Kategorilere göre harcama</div><div id="cons-cats"><${HBars} rows=${rows(byCat)} fmt=${F.money} tone="expense" /></div>`}
+        <div class="section-h">En çok aldıklarım</div><div id="cons-top"><${HBars} rows=${[...byProd.values()].sort((a, b) => b.value - a.value).slice(0, 10)} fmt=${(v) => v + ' adet'} /></div>
+        ${Object.keys(byWhere).length > 0 && html`<div class="section-h">Nereden aldım</div><${HBars} rows=${rows(byWhere).slice(0, 8)} fmt=${F.money} tone="expense" />`}
+        <p class="note">Yiyecek, içecek, temizlik ve bakım ürünleri, son kullanma tarihi ya da stok takibi olanlar burada sayılır. Bir ürünü kalıcı eşya saymak için aşağıda Ürünler listesinde ona dokun.</p>`
+      : html`<${Empty} title="Henüz tüketilebilir ürün yok">Alışveriş kaydında "+ Ürün ekle" ile gıda, temizlik ya da bakım ürünü girince burada görünür.<//>`}`;
+  }
+  const kinds = {}; for (const x of have) kinds[x.kind] = (kinds[x.kind] || 0) + 1;
+  const kindRows = Object.entries(kinds).sort((a, b) => b[1] - a[1]);
+  const list = (gone ? dur.filter((x) => x.gone) : have).filter((x) => !kf || x.kind === kf);
+  const rooms = {}; for (const x of have) if (x.room) rooms[x.room] = (rooms[x.room] || 0) + 1;
+  const brands = {}; for (const x of have) if (x.brand) { const b = capTR(x.brand); brands[b] = (brands[b] || 0) + 1; }
+  const priced = dur.filter((x) => x.price).sort((a, b) => b.price - a.price).slice(0, 5);
+  const oldest = have.filter((x) => x.got).sort((a, b) => a.got - b.got).slice(0, 5);
+  const warr = have.filter((x) => x.warranty && x.warranty > Date.now() - 30 * 86400000).sort((a, b) => a.warranty - b.warranty);
+  const rowsOf = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value }));
+  const tap = (x) => (x.it ? Nav.push(ItemDetail, { id: x.it.id }) : setOpen(open === x.key ? null : x.key));
+  return html`${tiles}${tabs}
+    <div style=${{ marginTop: '10px' }}><button class="btn primary block" id="home-add" onClick=${() => Nav.push(ItemEditor, { typeId: 'i_home' })}>+ Eşya ekle</button></div>
+    ${kindRows.length > 1 && html`<div class="chips" style=${{ marginTop: '10px' }}><button class=${'chip' + (!kf ? ' on' : '')} onClick=${() => setKf('')}>Hepsi ${have.length}</button>${kindRows.map(([k, n]) => html`<button class=${'chip' + (kf === k ? ' on' : '')} onClick=${() => setKf(kf === k ? '' : k)}>${k} ${n}</button>`)}</div>`}
+    <div class="section-h"><span>${gone ? 'Artık olmayanlar' : kf || 'Evimdeki eşyalar'}</span><span class="right"><button class="linkbtn small" id="home-gone" onClick=${() => setGone(!gone)}>${gone ? 'Evdekiler' : 'Artık olmayanlar'}</button></span></div>
+    ${list.length ? html`<div class="group" id="home-list">${list.map((x) => html`<button class="row tap" onClick=${() => tap(x)}>
+        <${Badge} emoji=${x.it ? '🛋️' : '🛒'} color="#7c2d12" />
+        <div class="main"><div class="title">${x.title}</div><div class="sub">${[x.it && x.kind !== 'Diğer' ? x.kind : null, x.brand, x.model, x.room, x.gift ? 'hediye' : null, x.got ? F.shortDate(x.got) : null, x.where].filter(Boolean).join(' · ')}</div></div>
+        ${x.price > 0 && html`<div class="end expense">${F.money(x.price)}</div>`}</button>
+      ${open === x.key && x.l && html`<div class="row" id="home-line-acts" style=${{ gap: '14px', flexWrap: 'wrap' }}>
+        <button class="linkbtn small" onClick=${() => setProdLine(x.a, x.l.id, { gone: !x.gone })}>${x.gone ? 'Hâlâ evde' : 'Artık yok'}</button>
+        <button class="linkbtn small" onClick=${() => { setProdLine(x.a, x.l.id, { durable: false }); setOpen(null); }}>Tüketilebilir say</button>
+        <button class="linkbtn small" onClick=${() => Nav.push(ActivityDetail, { id: x.a.id })}>Alışverişi aç</button></div>`}`)}</div>`
+      : html`<div class="group"><div class="row muted">${gone ? 'Elden çıkardığın eşya yok.' : dur.length ? 'Bu türde eşya yok.' : 'Henüz eşya yok. "+ Eşya ekle" ile evindekileri gir; alışverişte aldığın kalıcı ürünler de buraya kendiliğinden gelir.'}</div></div>`}
+    ${dur.length > 0 && html`<${TheatreCount} all=${asSpend(dur)} u="eşya" w=${['eşya harcaması', 'alınan eşya']} idp="hm" defUnit="year" whatL=${['Eşya sayısı', 'Harcama']} />`}
+    ${priced.length > 0 && html`<div class="section-h">En pahalı eşyalar</div><div id="home-exp"><${HBars} rows=${priced.map((x) => ({ name: x.title, value: x.price }))} fmt=${F.money} tone="expense" /></div>`}
+    ${oldest.length > 0 && html`<div class="section-h">En eski eşyalar</div><div class="group">${oldest.map((x) => html`<div class="field"><span class="lbl">${x.title}</span><div class="ctl num">${ageText(x.got)} · ${F.shortDate(x.got)}</div></div>`)}</div>`}
+    ${warr.length > 0 && html`<div class="section-h">Garanti</div><div class="group" id="home-warr">${warr.map((x) => { const d = Math.ceil((x.warranty - Date.now()) / 86400000);
+      return html`<div class="field"><span class="lbl">${x.title}</span><div class=${'ctl num ' + (d < 0 ? 'expense' : d <= 60 ? 'warn' : '')}>${d < 0 ? 'bitti (' + F.shortDate(x.warranty) + ')' : d + ' gün kaldı'}</div></div>`; })}</div>`}
+    ${kindRows.length > 0 && html`<div class="section-h">Türlere göre</div><${HBars} rows=${kindRows.map(([name, value]) => ({ name, value }))} fmt=${(v) => v + ' eşya'} />`}
+    ${Object.keys(rooms).length > 0 && html`<div class="section-h">Odalara göre</div><${HBars} rows=${rowsOf(rooms)} fmt=${(v) => v + ' eşya'} />`}
+    ${Object.keys(brands).length > 1 && html`<div class="section-h">Markalar</div><${HBars} rows=${rowsOf(brands).slice(0, 8)} fmt=${(v) => v + ' eşya'} />`}
+    <p class="note">Bir eşyayı artık kullanmıyorsan "Artık yok" seç; harcaması kalır, evdeki sayıdan düşer. Giysiler Gardırop'ta, kitap/oyun/krampon gibi arşive girenler kendi bölümlerinde.</p>`;
 }
 
 /* Gelir-gider: hesaplar, iki seviyeli kategoriler, hareketler, transferler. */
@@ -3602,7 +3714,7 @@ const DEFAULT_CATS = {
     ['Yeme-İçme', '🍽️', ['Kahvaltı', 'Öğle Yemeği', 'Akşam Yemeği', 'Atıştırmalıklar', 'İçecekler', 'Mutfak Alışverişi']],
     ['Eğlence', '🎟️', ['Sinema Bileti', 'Film Ücreti', 'Tiyatro Bileti', 'Konser Bileti', 'Futbol Maç Bileti', 'Basketbol Maç Bileti', 'Müzekart Yıllık Ücreti', 'Gazete', 'Dergi']],
     ['Faturalar', '🧾', ['Elektrik Faturası', 'Su Faturası', 'Doğalgaz Faturası', 'İnternet Faturası', 'Telefon Faturası']],
-    ['Ev', '🏠', ['Ev Eşyası', 'Tadilat', 'Usta İşçilik']],
+    ['Ev', '🏠', ['Ev Eşyası', 'Tadilat', 'Usta İşçilik', 'Temizlik Ürünleri']],
     ['Seyahat', '✈️', ['Uçak Bileti', 'Otobüs Bileti', 'Tren Bileti', 'Taksi Ücreti', 'Ankara Kart Dolum']],
     // Hazır aktivite türlerinin ihtiyaç duyduğu ek ana kategoriler (silinebilir).
     ['Spor', '⚽', ['Halı Saha Ücreti', 'Basketbol Sahası Ücreti']],
@@ -3636,7 +3748,7 @@ const TYPE_CAT = {
   haircut: ['Kişisel Bakım'], football: ['Spor', 'Halı Saha Ücreti'], basketball: ['Spor', 'Basketbol Sahası Ücreti'], gym: ['Spor'], film: ['Eğlence', 'Sinema Bileti'], theatre: ['Eğlence', 'Tiyatro Bileti'],
   concert: ['Eğlence', 'Konser Bileti'], match: ['Eğlence'], travel: ['Seyahat'], hospital: ['Sağlık'], education: ['Eğitim', 'Eğitim Ücreti'], exam: ['Eğitim', 'Sınav Ücreti'], shopping: ['Diğer'],
   food: ['Yeme-İçme'], coffee: ['Yeme-İçme', 'İçecekler'], i_book: ['Eğitim', 'Kitap'], i_magazine: ['Eğlence', 'Dergi'], i_newspaper: ['Eğlence', 'Gazete'],
-  i_ps5: ['Kitap ve Oyun', 'PS5 Oyunu'], i_pc: ['Kitap ve Oyun', 'PC Oyunu'], i_series: ['Eğlence'], i_clothes: ['Giyim'],
+  i_ps5: ['Kitap ve Oyun', 'PS5 Oyunu'], i_pc: ['Kitap ve Oyun', 'PC Oyunu'], i_series: ['Eğlence'], i_clothes: ['Giyim'], i_home: ['Ev', 'Ev Eşyası'],
   i_toothbrush: ['Kişisel Bakım'], i_cleats: ['Giyim', 'Ayakkabı'], transport: ['Seyahat'], i_brushhead: ['Kişisel Bakım'],
 };
 // Eski sürümdeki düz kategori adlarının yeni karşılığı.
@@ -4134,7 +4246,8 @@ const actSpent = (a) => (a.cost && !a.cost.income ? a.cost.amount : 0);
 // Sağlık tek satır, alt bölümleri içinde. Her türün kendi istatistiği var.
 // v0.59.1 (Ahmet): Para Arşiv'den çıktı, Gelir-gider sekmesinde (MoneyStatsSheet).
 // v0.61 (Ahmet): Arşiv içindeki 'Arşiv' bölümü KALKTI; her şey kendi adının içinde (film Film'de, dizi Dizi'de, fırça Diş fırçalama'da...).
-const ARCH_TOP = [['acts', '📊', 'Genel'], ['wardrobe', '👕', 'Gardırop'], ['products', '🛒', 'Ürünler']];
+// v0.88 (Ahmet): Genel, Gardırop, Eşyalar (eski Ürünler) Arşiv'in EN ALTINDA.
+const ARCH_TOP = [['acts', '📊', 'Genel'], ['wardrobe', '👕', 'Gardırop'], ['products', '🏠', 'Eşyalar']];
 const ARCH_HEALTH = [['health', '⚖️', 'Boy-kilo'], ['labs', '🧪', 'Tahliller'], ['imaging', '🩻', 'Görüntüleme'], ['treats', '🩹', 'Tedavi / işlem'], ['drugs', '💊', 'İlaçlar'], ['reports', '📄', 'Raporlar'], ['vaccines', '💉', 'Aşılar'], ['allergies', '⚠️', 'Alerjiler']];
 // tür → [bölüm, emoji, ad, türler]
 const ARCH_BY_TYPE = { sleep: ['sleep', '😴', 'Uyku'], brush: ['brush', '🪥', 'Diş fırçalama'], shower: ['shower', '🚿', 'Duş'], haircut: ['haircut', '💈', 'Tıraş'],
@@ -4186,8 +4299,8 @@ function archSummary(key, tid) {
   if (key === 'money') return 'Gelir, gider, hesaplar';
   const IT = { magazine: ['i_magazine'], newspaper: ['i_newspaper'], games: ['i_ps5', 'i_pc'] }[key];
   if (IT) { const n = Store.list('items').filter((i) => IT.includes(i.typeId)).length; return n ? n + ' öğe' : 'Henüz eklenmedi'; }
-  if (key === 'wardrobe') { const n = Store.list('items').filter((i) => (Store.get('types', i.typeId) || {}).wardrobe && i.status !== 'done').length; return n ? n + ' parça' : 'Giysilerin'; }
-  if (key === 'products') return 'Son kullanma, stok, fiyatlar';
+  if (key === 'wardrobe') { const n = wardrobeAll().filter((x) => !x.gone).length; return n ? n + ' parça' : 'Giysi, ayakkabı, aksesuar'; }
+  if (key === 'products') { const n = Store.list('items').filter((i) => i.typeId === 'i_home' && i.status !== 'done').length + allProdLines().filter((x) => lineNature(x.l) === 'durable' && !x.l.gone).length; return (n ? n + ' eşya · ' : '') + 'gıda, temizlik, SKT, stok'; }
   if (key === 'saglik') return 'Boy-kilo, tahlil, ilaç, aşı…';
   if (ARCH_PARENT[key]) return '';
   if (key === 'visit') { const h = homeId(), n = new Set(Q.feedActivities().filter((a) => !Q.planned(a) && a.start <= Date.now()).map(actPlaceId).filter((x) => x && x !== h)).size; if (n) return n + ' farklı mekân'; } // v0.85: bütün mekânlar
@@ -4235,7 +4348,7 @@ function StatsScreen({ section = null, asTab = false }) {
   const S = {
     sleep: SleepStats, brush: () => html`<${BrushStats} /><${ItemShelf} types=${['i_toothbrush', 'i_brushhead']} title="Tüm fırça ve başlıklar" quiet=${true} />`, shower: ShowerStats, intimacy: IntimacyStats, haircut: HaircutStats,
     beard: () => html`<${RhythmStats} typeId="haircut" what="Sakal" />`, hair: () => html`<${RhythmStats} typeId="haircut" what="Saç" />`, football: FootballStats, basketball: BasketballStats, travel: TravelStats,
-    book: BookStats, series: SeriesStats, health: HealthStats, labs: LabStats, imaging: ImagingStats, drugs: DrugStats, allergies: AllergyList, wardrobe: Wardrobe, products: ProductStats,
+    book: BookStats, series: SeriesStats, health: HealthStats, labs: LabStats, imaging: ImagingStats, drugs: DrugStats, allergies: AllergyList, wardrobe: Wardrobe, products: () => html`<${HomeStats} /><${ProductStats} />`,
     treats: () => html`<${ImagingStats} fid="treats" />`, reports: () => html`<${ImagingStats} fid="reports" />`, vaccines: () => html`<${ImagingStats} fid="vaccines" />`,
     food: () => html`<${EventStats} typeId="food" />`, breakfast: () => html`<${MealStats} meal="Kahvaltı" />`, lunch: () => html`<${MealStats} meal="Öğle yemeği" />`,
     dinner: () => html`<${MealStats} meal="Akşam yemeği" />`, snack: () => html`<${MealStats} meal="Ara öğün" />`, film: () => html`<${FilmStats} /><${ItemShelf} types=${['i_film']} title="Bütün filmlerim" quiet=${true} /><div class="section-h">İzlemeler</div><${EventStats} typeId="film" />`, theatre: () => html`<${TheatreStats} /><div class="section-h">Gidişler</div><${EventStats} typeId="theatre" />`,
@@ -4248,9 +4361,10 @@ function StatsScreen({ section = null, asTab = false }) {
     ${pend > 0 && html`<div class="group" style=${{ marginBottom: '12px' }}><button class="row tap" id="arch-pending" onClick=${() => Nav.push(PlacesScreen)}>
       <span class="badge sm" style=${{ '--c': '#ca8a04' }}>📍</span><div class="main"><div class="title">Bilgisi girilmemiş ${pend} mekân</div><div class="sub">Türünü ve haritadaki yerini gir</div></div>
       <span class="chev"><${Icon} name="right" size=${18} /></span></button></div>`}
-    <div class="group archlist">${ARCH_TOP.map(([k, e, n]) => html`<${ArchRow} k=${k} e=${e} n=${n} onPick=${setSec} />`)}</div>
     <div class="section-h">Aktiviteler</div>
-    <div class="group archlist">${list.map(([k, e, n, tid]) => html`<${ArchRow} k=${k} e=${e} n=${n} tid=${tid} onPick=${setSec} />`)}</div>`;
+    <div class="group archlist">${list.map(([k, e, n, tid]) => html`<${ArchRow} k=${k} e=${e} n=${n} tid=${tid} onPick=${setSec} />`)}</div>
+    <div class="section-h">Genel</div>
+    <div class="group archlist">${ARCH_TOP.map(([k, e, n]) => html`<${ArchRow} k=${k} e=${e} n=${n} onPick=${setSec} />`)}</div>`;
   else if (cur === 'saglik') content = html`
     <div class="group archlist" style=${{ marginTop: '12px' }}>${ARCH_HEALTH.map(([k, e, n]) => html`<${ArchRow} k=${k} e=${e} n=${n} onPick=${setSec} />`)}</div>
     <${HospitalStats} /><div class="section-h">Hastane ziyaretleri</div><${EventStats} typeId="hospital" />`;
@@ -5079,7 +5193,53 @@ function ActStats({ unit, p, prev }) {
     : html`<${Empty} title="Bu dönemde kayıt yok">Okla önceki dönemlere bakabilir veya Tümü'nü seçebilirsin.<//>`}
     ${places.length > 0 && html`<div class="section-h">En çok gidilen mekânlar</div>
       <${HBars} rows=${places.map(([pid, n]) => ({ id: pid, name: Store.get('places', pid).name, value: n }))} fmt=${(v) => v + ' kez'} onPick=${(r) => Nav.push(PlaceSummary, { id: r.id })} />`}
+    <${GenelExtra} acts=${acts} done=${done} p=${p} unit=${unit} />
   `;
+}
+
+// v0.88 (Ahmet: 'Genel'de kafana göre istatistik, aktivitelerin genel analizi'): seçili dönemin genel analizi + bütün zamanlar.
+const DAY_PARTS = [['Sabah (05–12)', 5, 12], ['Öğleden sonra (12–17)', 12, 17], ['Akşam (17–22)', 17, 22], ['Gece (22–05)', 22, 29]];
+function GenelExtra({ acts, done, p, unit }) {
+  if (!done.length) return null;
+  const DAY = 86400000, now = Date.now();
+  const dk = (t) => dayKey(new Date(t));
+  const s0 = unit === 'all' ? Math.min(...done.map((a) => a.start)) : p.s, e0 = Math.min(p.e, now);
+  const nDays = Math.max(1, Math.ceil((e0 - s0) / DAY));
+  const perDay = {}; for (const a of acts) { const k = dk(a.start); perDay[k] = (perDay[k] || 0) + 1; }
+  const busy = Object.entries(perDay).sort((a, b) => b[1] - a[1])[0];
+  // En uzun seri (üst üste kayıt girilen gün), bütün zamanlar
+  const allDays = [...new Set(done.map((a) => dk(a.start)))].sort();
+  let best = 0, run = 0, prevT = null;
+  for (const k of allDays) { const t = new Date(k + 'T12:00:00').getTime(); run = prevT && Math.round((t - prevT) / DAY) === 1 ? run + 1 : 1; best = Math.max(best, run); prevT = t; }
+  const has = new Set(allDays); let cur = 0, d = new Date(); if (!has.has(dk(d.getTime()))) d = addDays(d, -1);
+  while (has.has(dk(d.getTime())) && cur < 20000) { cur++; d = addDays(d, -1); }
+  const wd = Array(7).fill(0); for (const a of acts) wd[(new Date(a.start).getDay() + 6) % 7]++;
+  const parts = DAY_PARTS.map(([n, h0, h1]) => ({ name: n, value: acts.filter((a) => { const h = new Date(a.start).getHours(); const hh = h < 5 ? h + 24 : h; return hh >= h0 && hh < h1; }).length }));
+  const durBy = {}, spendBy = {};
+  for (const a of acts) { const t = Store.get('types', a.typeId) || { name: 'Silinmiş tür', emoji: '❔' }, n = t.emoji + ' ' + t.name;
+    const d = Q.duration(a) || 0; if (d > 0 && a.typeId !== 'sleep') durBy[n] = (durBy[n] || 0) + d; const sp = actSpent(a); if (sp) spendBy[n] = (spendBy[n] || 0) + sp; }
+  const h = homeId(); let inM = 0, outM = 0;
+  for (const a of acts) { const d = Q.duration(a) || 0; if (!d || a.typeId === 'transport') continue; const pid = actPlaceId(a); if (pid && pid === h) inM += d; else if (pid) outM += d; }
+  const first = done.reduce((m, a) => (a.start < m.start ? a : m), done[0]);
+  const types = new Set(acts.map((a) => a.typeId)).size;
+  const rows = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value }));
+  return html`<div class="section-h" style=${{ marginTop: '22px' }}>Genel analiz <span class="right muted">${p.label || ''}</span></div>
+    <div class="tiles" id="gen-tiles">
+      <${Tile} k="Kayıtlı gün" v=${html`${Object.keys(perDay).length} <small class="muted">/ ${nDays}</small>`} />
+      <${Tile} k=${acts.length / nDays >= 1 ? 'Günde ortalama' : 'Haftada ortalama'} v=${(Math.round((acts.length / nDays) * (acts.length / nDays >= 1 ? 10 : 70)) / 10).toLocaleString('tr-TR') + ' kayıt'} />
+      <${Tile} k="Farklı tür" v=${types} />
+    </div>
+    <div class="tiles" style=${{ marginTop: '8px' }}>
+      <${Tile} k="En yoğun gün" v=${busy ? html`${F.shortDate(new Date(busy[0] + 'T12:00:00').getTime())} <small class="muted">${busy[1]} kayıt</small>` : '–'} />
+      <${Tile} k="En uzun seri" v=${best + ' gün'} />
+      <${Tile} k="Şu anki seri" v=${cur + ' gün'} />
+    </div>
+    ${(inM > 0 || outM > 0) && html`<div class="section-h">Evde / dışarıda (kayıtlı süre)</div><${HBars} rows=${[{ name: '🏠 Evde', value: inM }, { name: '📍 Dışarıda', value: outM }]} fmt=${fmtHours} />`}
+    ${Object.keys(durBy).length > 0 && html`<div class="section-h">Zamanım nereye gitti <span class="right muted">uyku hariç</span></div><div id="gen-dur"><${HBars} rows=${rows(durBy).slice(0, 10)} fmt=${fmtHours} /></div>`}
+    ${Object.keys(spendBy).length > 0 && html`<div class="section-h">Harcama türlere göre</div><${HBars} rows=${rows(spendBy).slice(0, 10)} fmt=${F.money} tone="expense" />`}
+    ${acts.length > 0 && html`<div class="section-h">Haftanın günleri</div><div id="gen-wd"><${HBars} rows=${DAY_NAMES.map((n, i) => ({ name: n, value: wd[i] }))} fmt=${(v) => v + ' kayıt'} /></div>
+      <div class="section-h">Günün saatleri <span class="right muted">başlangıç saati</span></div><${HBars} rows=${parts} fmt=${(v) => v + ' kayıt'} />`}
+    <p class="note">İlk kaydın: ${F.shortDate(first.start)} (${(Store.get('types', first.typeId) || {}).name || ''}) · toplam ${F.num(done.length)} kayıt, ${allDays.length} gün.</p>`;
 }
 
 /** Bir türün bütün geçmişi: 12 aylık grafik, alan toplamları, kayıt listesi. */
@@ -7007,37 +7167,83 @@ function AllergyList() {
 }
 
 // ---------- Gardırop ----------
+// v0.88 (Ahmet): satın aldığım giysiler, ayakkabılar, giyim aksesuarları: elle eklenen giysiler + kramponlar + alışverişte Giyim kategorisindeki ürünler.
+const WEAR_SUB = { 'Ayakkabı': 'Ayakkabı', 'Aksesuar': 'Aksesuar', 'İç Giyim': 'İç giyim / Çorap' };
+const WEAR_GROUPS = [['', 'Hepsi'], ['clothes', 'Giysiler'], ['shoes', 'Ayakkabılar'], ['acc', 'Aksesuarlar']];
+const wearGroup = (k) => (k === 'Ayakkabı' ? 'shoes' : k === 'Aksesuar' ? 'acc' : 'clothes');
+const wearEmoji = (k) => (k === 'Ayakkabı' ? '👟' : k === 'Pantolon' || k === 'Şort' || k === 'Eşofman' ? '👖' : k === 'Mont / Ceket' ? '🧥' : k === 'Aksesuar' ? '🧢' : k === 'İç giyim / Çorap' ? '🧦' : '👕');
+/** Eşyanın fiyatı: kendi alış tutarı, yoksa bağlı alışverişin ürün satırından. */
+function itemPrice(i) {
+  if (i.buy && i.buy.amount > 0) return i.buy.amount;
+  const a = i.buy && i.buy.shopId && Store.get('activities', i.buy.shopId);
+  const l = a && a.values && Array.isArray(a.values.products) && a.values.products.find((x) => x.itemId === i.id);
+  return l && l.price > 0 ? l.price : 0;
+}
+function wardrobeAll() {
+  const out = [], kindOf = (l) => Object.keys(CLOTHES_KINDS).find((k) => pNorm(k) === pNorm(l.kind)) || WEAR_SUB[catSubName(l.catId)] || capTR(l.kind) || 'Diğer';
+  for (const i of Store.list('items')) {
+    const v = i.values || {};
+    if (i.typeId === 'i_clothes') out.push({ key: 'i' + i.id, it: i, title: i.title || 'Adsız', kind: v.kind || 'Diğer', brand: v.brand, color: v.color, size: v.size, season: v.season, got: Q.itemGot(i), price: itemPrice(i), gone: i.status === 'done', gift: i.acq === 'gift' });
+    else if (i.typeId === 'i_cleats') out.push({ key: 'i' + i.id, it: i, title: i.title || 'Krampon', kind: 'Ayakkabı', brand: v.brand, size: v.size, got: Q.itemGot(i), price: itemPrice(i), gone: i.status === 'done', gift: i.acq === 'gift', cleats: true });
+  }
+  for (const { l, a } of allProdLines()) if (lineNature(l) === 'wear') out.push({ key: 'l' + l.id, l, a, title: prodName(l), kind: kindOf(l), brand: l.brand, size: l.qty, got: a.start, price: l.price > 0 ? l.price : 0, gone: !!l.gone, where: placeOrSite(a) });
+  return out.sort((x, y) => (y.got || 0) - (x.got || 0));
+}
 function Wardrobe() {
   useStore();
   const [kf, setKf] = useState('');
+  const [grp, setGrp] = useState('');
   const [gone, setGone] = useState(false);
-  const all = Store.list('items').filter((i) => i.typeId === 'i_clothes');
-  const have = all.filter((i) => i.status !== 'done');
-  const list = (gone ? all.filter((i) => i.status === 'done') : have).filter((i) => !kf || ((i.values || {}).kind || 'Diğer') === kf).sort((a, b) => Q.itemGot(b) - Q.itemGot(a));
-  const price = (i) => (i.buy && i.buy.amount > 0 ? i.buy.amount : 0);
+  const [open, setOpen] = useState(null);
+  const all = wardrobeAll();
+  const have = all.filter((i) => !i.gone);
+  const inGrp = (i) => !grp || wearGroup(i.kind) === grp;
+  const list = (gone ? all.filter((i) => i.gone) : have).filter(inGrp).filter((i) => !kf || i.kind === kf);
   const y0 = new Date(new Date().getFullYear(), 0, 1).getTime();
-  const thisYear = all.filter((i) => Q.itemGot(i) >= y0);
-  const count = (arr, key) => { const o = {}; for (const i of arr) { const k = (i.values || {})[key] || (key === 'kind' ? 'Diğer' : null); if (k) o[k] = (o[k] || 0) + 1; } return Object.entries(o).sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value })); };
-  const kinds = count(have, 'kind'), brands = count(have, 'brand');
-  const spendKind = {}; for (const i of all) if (price(i)) { const k = (i.values || {}).kind || 'Diğer'; spendKind[k] = (spendKind[k] || 0) + price(i); }
+  const thisYear = all.filter((i) => i.got >= y0);
+  const sumP = (arr) => arr.reduce((t, i) => t + i.price, 0);
+  const count = (arr, f) => { const o = {}; for (const i of arr) { const k = f(i); if (k) o[k] = (o[k] || 0) + 1; } return Object.entries(o).sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value })); };
+  const kinds = count(have.filter(inGrp), (i) => i.kind), brands = count(have, (i) => i.brand && capTR(i.brand)), colors = count(have, (i) => i.color && capTR(i.color)), seasons = count(have, (i) => i.season);
+  const spendKind = {}; for (const i of all) if (i.price) spendKind[i.kind] = (spendKind[i.kind] || 0) + i.price;
+  const where = {}; for (const i of all) if (i.where && i.price) where[i.where] = (where[i.where] || 0) + i.price;
+  const priced = all.filter((i) => i.price).sort((a, b) => b.price - a.price).slice(0, 5);
+  const oldest = have.filter((i) => i.got).sort((a, b) => a.got - b.got).slice(0, 5);
+  const gc = (g) => have.filter((i) => !g || wearGroup(i.kind) === g).length;
+  const firstY = all.reduce((m, i) => (i.got ? Math.min(m, i.got) : m), Infinity);
+  const years = isFinite(firstY) ? Math.max(1, new Date().getFullYear() - new Date(firstY).getFullYear() + 1) : 1;
+  const tap = (it) => (it.it ? Nav.push(ItemDetail, { id: it.it.id }) : setOpen(open === it.key ? null : it.key));
   return html`
     <div class="tiles" style=${{ marginTop: '12px' }}>
       <${Tile} k="Gardıropta" v=${have.length + ' parça'} />
-      <${Tile} k="Toplam harcanan" v=${F.money(all.reduce((t, i) => t + price(i), 0))} cls="expense" />
-      <${Tile} k=${new Date().getFullYear() + ' alınan'} v=${html`${thisYear.length} <small class="muted">${F.money(thisYear.reduce((t, i) => t + price(i), 0))}</small>`} />
+      <${Tile} k="Toplam harcanan" v=${F.money(sumP(all))} cls="expense" />
+      <${Tile} k=${new Date().getFullYear() + ' alınan'} v=${html`${thisYear.length} <small class="muted">${F.money(sumP(thisYear))}</small>`} />
     </div>
+    ${all.length > 0 && html`<div class="tiles" style=${{ marginTop: '8px' }}>
+      <${Tile} k="Giysi" v=${gc('clothes')} /><${Tile} k="Ayakkabı" v=${gc('shoes')} /><${Tile} k="Aksesuar" v=${gc('acc')} />
+    </div>`}
     <div style=${{ marginTop: '10px' }}><button class="btn primary block" id="wd-add" onClick=${() => Nav.push(ItemEditor, { typeId: 'i_clothes' })}>+ Giysi ekle</button></div>
-    ${kinds.length > 0 && html`<div class="section-h">Türlere göre</div>
-      <div class="chips"><button class=${'chip' + (!kf ? ' on' : '')} onClick=${() => setKf('')}>Hepsi ${have.length}</button>${kinds.map((k) => html`<button class=${'chip' + (kf === k.name ? ' on' : '')} onClick=${() => setKf(kf === k.name ? '' : k.name)}>${k.name} ${k.value}</button>`)}</div>`}
-    <div class="section-h"><span>${gone ? 'Artık olmayanlar' : kf || 'Giysilerim'}</span><span class="right"><button class="linkbtn small" onClick=${() => setGone(!gone)}>${gone ? 'Gardıroptakiler' : 'Artık olmayanlar'}</button></span></div>
-    ${list.length > 0 ? html`<div class="group">${list.map((it) => { const v = it.values || {}; return html`<button class="row tap" onClick=${() => Nav.push(ItemDetail, { id: it.id })}>
-        <${Badge} emoji=${v.kind === 'Ayakkabı' ? '👟' : v.kind === 'Pantolon' || v.kind === 'Şort' || v.kind === 'Eşofman' ? '👖' : v.kind === 'Mont / Ceket' ? '🧥' : v.kind === 'Aksesuar' ? '🧢' : v.kind === 'İç giyim / Çorap' ? '🧦' : '👕'} color="#0369a1" />
-        <div class="main"><div class="title">${it.title || 'Adsız'}</div><div class="sub">${[v.kind, v.brand, v.color, v.size, it.acq === 'gift' ? 'hediye' : null, F.shortDate(Q.itemGot(it))].filter(Boolean).join(' · ')}</div></div>
-        ${price(it) > 0 && html`<div class="end expense">${F.money(price(it))}</div>`}</button>`; })}</div>`
+    <div class="chips" id="wd-grp" style=${{ marginTop: '10px' }}>${WEAR_GROUPS.map(([g, l]) => html`<button class=${'chip' + (grp === g ? ' on' : '')} onClick=${() => { setGrp(g); setKf(''); }}>${l} ${gc(g)}</button>`)}</div>
+    ${kinds.length > 1 && html`<div class="section-h">Türlere göre</div>
+      <div class="chips"><button class=${'chip' + (!kf ? ' on' : '')} onClick=${() => setKf('')}>Hepsi ${have.filter(inGrp).length}</button>${kinds.map((k) => html`<button class=${'chip' + (kf === k.name ? ' on' : '')} onClick=${() => setKf(kf === k.name ? '' : k.name)}>${k.name} ${k.value}</button>`)}</div>`}
+    <div class="section-h"><span>${gone ? 'Artık olmayanlar' : kf || (grp ? WEAR_GROUPS.find((x) => x[0] === grp)[1] : 'Giysilerim')}</span><span class="right"><button class="linkbtn small" onClick=${() => setGone(!gone)}>${gone ? 'Gardıroptakiler' : 'Artık olmayanlar'}</button></span></div>
+    ${list.length > 0 ? html`<div class="group" id="wd-list">${list.map((it) => html`<button class="row tap" onClick=${() => tap(it)}>
+        <${Badge} emoji=${wearEmoji(it.kind)} color="#0369a1" />
+        <div class="main"><div class="title">${it.title}</div><div class="sub">${[it.cleats ? 'Krampon' : it.kind, it.brand, it.color, it.size, it.gift ? 'hediye' : null, it.got ? F.shortDate(it.got) : null, it.where].filter(Boolean).join(' · ')}</div></div>
+        ${it.price > 0 && html`<div class="end expense">${F.money(it.price)}</div>`}</button>
+      ${open === it.key && it.l && html`<div class="row" style=${{ gap: '14px' }}>
+        <button class="linkbtn small" id="wd-line-gone" onClick=${() => setProdLine(it.a, it.l.id, { gone: !it.gone })}>${it.gone ? 'Hâlâ gardıropta' : 'Artık yok'}</button>
+        <button class="linkbtn small" onClick=${() => Nav.push(ActivityDetail, { id: it.a.id })}>Alışverişi aç</button></div>`}`)}</div>`
       : html`<div class="group"><div class="row muted">${gone ? 'Elden çıkardığın giysi yok.' : 'Bu türde giysi yok.'}</div></div>`}
+    ${all.some((i) => i.price) && html`<${TheatreCount} all=${asSpend(all)} u="parça" w=${['giyim harcaması', 'alınan parça']} idp="wd" defUnit="year" whatL=${['Parça sayısı', 'Harcama']} />
+      <p class="note">Yılda ortalama ${F.money(sumP(all) / years)} · ${Math.round((all.length / years) * 10) / 10} parça.</p>`}
+    ${priced.length > 0 && html`<div class="section-h">En pahalı parçalar</div><div id="wd-exp"><${HBars} rows=${priced.map((i) => ({ name: i.title, value: i.price }))} fmt=${F.money} tone="expense" /></div>`}
+    ${oldest.length > 0 && html`<div class="section-h">En eski parçalar</div><div class="group">${oldest.map((i) => html`<div class="field"><span class="lbl">${i.title}</span><div class="ctl num">${ageText(i.got)}</div></div>`)}</div>`}
     ${Object.keys(spendKind).length > 0 && html`<div class="section-h">Türlere göre harcama</div><${HBars} rows=${Object.entries(spendKind).sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value }))} fmt=${F.money} tone="expense" />`}
     ${brands.length > 1 && html`<div class="section-h">Markalar</div><${HBars} rows=${brands.slice(0, 8)} fmt=${(v) => v + ' parça'} />`}
-    <p class="note">Bir giysiyi artık kullanmıyorsan sayfasında “Artık yok” seç; geçmiş harcaması kalır, gardırop sayısından düşer.</p>
+    ${colors.length > 1 && html`<div class="section-h">Renkler</div><${HBars} rows=${colors.slice(0, 8)} fmt=${(v) => v + ' parça'} />`}
+    ${seasons.length > 0 && html`<div class="section-h">Mevsim</div><${HBars} rows=${seasons} fmt=${(v) => v + ' parça'} />`}
+    ${Object.keys(where).length > 0 && html`<div class="section-h">Nereden aldım</div><${HBars} rows=${Object.entries(where).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, value]) => ({ name, value }))} fmt=${F.money} tone="expense" />`}
+    <p class="note">Bir giysiyi artık kullanmıyorsan sayfasında “Artık yok” seç; geçmiş harcaması kalır, gardırop sayısından düşer. Alışverişte Giyim kategorisiyle aldığın ürünler ve kramponların da burada.</p>
   `;
 }
 

@@ -425,6 +425,11 @@ const CLOTHES = { name: 'Giysi', emoji: '👕', color: '#0369a1', acquire: true,
   catBy: ['kind', Object.fromEntries(Object.entries(CLOTHES_KINDS).filter((x) => x[1]).map(([k, v]) => [k, ['Giyim', v]])), ['Giyim']],
   fields: [fld('kind', 'Tür', 'choice', { options: Object.keys(CLOTHES_KINDS) }), fld('brand', 'Marka', 'text'), fld('color', 'Renk', 'text'), fld('size', 'Beden / numara', 'text'),
     fld('season', 'Mevsim', 'choice', { options: ['Yazlık', 'Kışlık', 'Mevsimlik'], seg: true })] };
+// v0.88 (Ahmet): Arşiv › Eşyalar: evdeki kalıcı eşyalar (alışverişte alınmamış eskiler de elle eklenir). Durum "Evde" / "Artık yok".
+const HOME_KINDS = ['Elektronik', 'Beyaz eşya', 'Küçük ev aleti', 'Mobilya', 'Mutfak eşyası', 'Ev tekstili', 'Aydınlatma', 'Dekorasyon', 'Banyo', 'Alet / hırdavat', 'Diğer'];
+const HOME_ROOMS = ['Salon', 'Mutfak', 'Yatak odası', 'Çocuk odası', 'Çalışma odası', 'Banyo', 'Balkon', 'Antre', 'Depo', 'Diğer'];
+const HOME_ITEM = { name: 'Ev eşyası', emoji: '🛋️', color: '#7c2d12', acquire: true, homeItem: true, defaultStatus: 'active', statuses: [['active', 'Evde'], ['done', 'Artık yok']], category: 'Alışveriş',
+  fields: [fld('kind', 'Tür', 'choice', { options: HOME_KINDS }), fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text'), fld('room', 'Oda', 'choice', { options: HOME_ROOMS }), fld('warranty', 'Garanti bitişi', 'date')] };
 // Ziyaret: bir yerde bulunduğun an (eski fotoğraflardan geçmişi işlemek için). Tarih tam, yalnız ay/yıl, dönem ya da bilinmiyor olabilir;
 // belirsiz tarihliler (a.approx) takvime ve gün çizelgesine düşmez, haritada ve mekân özetinde görünür.
 const VISIT = { name: 'Ziyaret', emoji: '📍', color: '#d93025', usesDuration: false, usesCost: false, usesPlace: true, visit: true, placeLabel: 'Yer', fields: [] };
@@ -499,6 +504,7 @@ const DEFAULT_TYPES = [
   itm({ id: 'i_series', ...SERIES }),
   itm({ id: 'i_film', ...FILM_ITEM }),
   itm({ id: 'i_clothes', ...CLOTHES }),
+  itm({ id: 'i_home', ...HOME_ITEM }),
   itm({ id: 'i_ps5', name: 'PS5 oyunu', emoji: '🕹️', color: '#1d4ed8', category: 'Eğlence', acquire: true, ...GAME_DONE, fields: GAME_FIELDS() }),
   // Manuel fırça 4 ayda bir değişir; elektriklide (başlığı değişen) gövde ömür boyu, başlık 6 ayda bir.
   itm({ id: 'i_toothbrush', name: 'Diş fırçası', emoji: '🪥', color: '#0891b2', replaceDays: 120, replaceNever: ['kind', 'Elektrikli'], defaultVals: { kind: 'Manuel' }, fields: [fld('kind', 'Tür', 'choice', opts('Manuel', 'Elektrikli')), fld('brand', 'Marka', 'text', { suggest: BRUSH_BRANDS }), fld('model', 'Model', 'text')] }),
@@ -508,8 +514,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.87';
-const SEED_VERSION = 85;
+const APP_VERSION = 'v0.88';
+const SEED_VERSION = 86;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1342,6 +1348,12 @@ const Store = {
       for (const t of this.list('types')) { const seen = new Set(), fl = (t.fields || []).filter((f) => !f || seen.has(f.id) ? false : (seen.add(f.id), true));
         if (fl.length !== (t.fields || []).length) this.save('types', { ...t, fields: fl }); }
     }
+    if (v < 86 && v > 0) {
+      // v0.88: Ev eşyası arşiv türü (Arşiv › Eşyalar) ve Ev › Temizlik Ürünleri gider kategorisi.
+      if (!this.get('types', 'i_home')) { const def = DEFAULT_TYPES.find((t) => t.id === 'i_home'); this.save('types', { ...def, order: DEFAULT_TYPES.indexOf(def) }); }
+    }
+    if (v < 86) { const ev = catId(false, 'Ev'), nid = catId(false, 'Ev', 'Temizlik Ürünleri');
+      if (this.get('cats', ev) && !this.get('cats', nid)) this.save('cats', { id: nid, name: 'Temizlik Ürünleri', income: false, parentId: ev, order: M.subs(ev).length }); }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
 

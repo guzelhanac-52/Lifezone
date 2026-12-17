@@ -10,7 +10,7 @@ const DEFAULT_CATS = {
     ['Yeme-İçme', '🍽️', ['Kahvaltı', 'Öğle Yemeği', 'Akşam Yemeği', 'Atıştırmalıklar', 'İçecekler', 'Mutfak Alışverişi']],
     ['Eğlence', '🎟️', ['Sinema Bileti', 'Film Ücreti', 'Tiyatro Bileti', 'Konser Bileti', 'Futbol Maç Bileti', 'Basketbol Maç Bileti', 'Müzekart Yıllık Ücreti', 'Gazete', 'Dergi']],
     ['Faturalar', '🧾', ['Elektrik Faturası', 'Su Faturası', 'Doğalgaz Faturası', 'İnternet Faturası', 'Telefon Faturası']],
-    ['Ev', '🏠', ['Ev Eşyası', 'Tadilat', 'Usta İşçilik']],
+    ['Ev', '🏠', ['Ev Eşyası', 'Tadilat', 'Usta İşçilik', 'Temizlik Ürünleri']],
     ['Seyahat', '✈️', ['Uçak Bileti', 'Otobüs Bileti', 'Tren Bileti', 'Taksi Ücreti', 'Ankara Kart Dolum']],
     // Hazır aktivite türlerinin ihtiyaç duyduğu ek ana kategoriler (silinebilir).
     ['Spor', '⚽', ['Halı Saha Ücreti', 'Basketbol Sahası Ücreti']],
@@ -44,7 +44,7 @@ const TYPE_CAT = {
   haircut: ['Kişisel Bakım'], football: ['Spor', 'Halı Saha Ücreti'], basketball: ['Spor', 'Basketbol Sahası Ücreti'], gym: ['Spor'], film: ['Eğlence', 'Sinema Bileti'], theatre: ['Eğlence', 'Tiyatro Bileti'],
   concert: ['Eğlence', 'Konser Bileti'], match: ['Eğlence'], travel: ['Seyahat'], hospital: ['Sağlık'], education: ['Eğitim', 'Eğitim Ücreti'], exam: ['Eğitim', 'Sınav Ücreti'], shopping: ['Diğer'],
   food: ['Yeme-İçme'], coffee: ['Yeme-İçme', 'İçecekler'], i_book: ['Eğitim', 'Kitap'], i_magazine: ['Eğlence', 'Dergi'], i_newspaper: ['Eğlence', 'Gazete'],
-  i_ps5: ['Kitap ve Oyun', 'PS5 Oyunu'], i_pc: ['Kitap ve Oyun', 'PC Oyunu'], i_series: ['Eğlence'], i_clothes: ['Giyim'],
+  i_ps5: ['Kitap ve Oyun', 'PS5 Oyunu'], i_pc: ['Kitap ve Oyun', 'PC Oyunu'], i_series: ['Eğlence'], i_clothes: ['Giyim'], i_home: ['Ev', 'Ev Eşyası'],
   i_toothbrush: ['Kişisel Bakım'], i_cleats: ['Giyim', 'Ayakkabı'], transport: ['Seyahat'], i_brushhead: ['Kişisel Bakım'],
 };
 // Eski sürümdeki düz kategori adlarının yeni karşılığı.

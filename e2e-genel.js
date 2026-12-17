@@ -1,0 +1,93 @@
+const { chromium } = require('playwright'); const fs = require('fs');
+// v0.88 (Ahmet): Arşiv › Genel / Gardırop / Eşyalar en altta; Genel analiz, Gardırop (giysi+ayakkabı+aksesuar, alışverişten gelenler), Eşyalar (kalıcı + tüketilebilir)
+const archOpen = async (page, t) => { for (let i = 0; i < 3 && await page.isVisible('#arch-back'); i++) { await page.click('#arch-back'); await page.waitForTimeout(120); }
+  await page.click(`.archlist .row:has(.title:text-is("${t}"))`); };
+(async () => {
+  const W = __dirname + '/', S = (process.env.SHOTS || '/tmp/shots/');
+  const body = fs.readFileSync(W + 'dist/lifezone.html', 'utf8');
+  const b = await chromium.launch(); const errs = [];
+  const now = Date.now(), D = 86400e3, acts = [];
+  const cat = (a, b2) => 'ce-' + a + (b2 ? '--' + b2 : '');
+  const sh = (id, ago, place, products) => acts.push({ id, typeId: 'shopping', start: now - ago * D, end: now - ago * D + 30 * 60e3, placeId: place, values: { where: 'Mağazada', products }, cost: { amount: products.reduce((t, l) => t + (l.price || 0), 0), income: false } });
+  sh('s1', 2, 'p1', [{ id: 'l1', kind: 'Süt', brand: 'Pınar', count: 2, price: 80, catId: cat('yeme-icme', 'mutfak-alisverisi') }, { id: 'l2', kind: 'Deterjan', brand: 'Ariel', count: 1, price: 300, catId: cat('ev', 'temizlik-urunleri') }]);
+  sh('s2', 30, 'p2', [{ id: 'l3', kind: 'Televizyon', brand: 'Samsung', model: 'QN70F', count: 1, price: 30000, catId: cat('ev', 'ev-esyasi') }, { id: 'l4', kind: 'Tişört', brand: 'Mavi', count: 1, price: 400, catId: cat('giyim', 'ust-giyim') }]);
+  sh('s3', 400, 'p2', [{ id: 'l5', kind: 'Ayakkabı', brand: 'Nike', count: 1, price: 3000, catId: cat('giyim', 'ayakkabi') }, { id: 'l6', kind: 'Süt', brand: 'Pınar', count: 1, price: 30, catId: cat('yeme-icme', 'mutfak-alisverisi') }]);
+  for (let i = 0; i < 5; i++) acts.push({ id: 'sl' + i, typeId: 'sleep', start: now - (i + 1) * D - 8 * 3600e3, end: now - (i + 1) * D, placeId: 'ph' });
+  acts.push({ id: 'f1', typeId: 'football', start: now - 1 * D + 3600e3 * 2, end: now - 1 * D + 3600e3 * 3, placeId: 'p2', cost: { amount: 100, income: false } });
+  const items = [{ id: 'c1', typeId: 'i_clothes', title: 'Lacivert kazak', status: 'active', values: { kind: 'Kazak', brand: 'Mavi', color: 'Lacivert', season: 'Kışlık' }, buy: { date: now - 100 * D, amount: 1200 } },
+    { id: 'c2', typeId: 'i_clothes', title: 'Şapka', status: 'active', values: { kind: 'Aksesuar' }, buy: { date: now - 50 * D, amount: 200 } },
+    { id: 'k1', typeId: 'i_cleats', title: 'Nike Phantom', status: 'active', values: { brand: 'Nike' }, buy: { date: now - 200 * D, amount: 2500 } }];
+  const pre = { items, activities: acts, meta: [{ id: 'prefs', homeId: 'ph' }],
+    places: [{ id: 'p1', name: 'Migros', lat: 41.05, lon: 28.99 }, { id: 'p2', name: 'MediaMarkt', lat: 41.1, lon: 29.0 }, { id: 'ph', name: 'Evim', lat: 39.9, lon: 32.8 }] };
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  await ctx.addInitScript((d) => { if (!sessionStorage.getItem('x')) { localStorage.setItem('lifezone.local.v1', d); sessionStorage.setItem('x', 1); } localStorage.setItem('lifezone.tab', 'timeline'); }, JSON.stringify(pre));
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errs.push('PAGEERR ' + e.message));
+  await page.route('**/*', (route) => { const u = route.request().url();
+    const map = { 'standalone.umd.js': 'vendor/preact-htm.umd.js', 'leaflet/1.9.4/leaflet.js': 'vendor/leaflet.js', 'leaflet.markercluster.js': 'vendor/leaflet.markercluster.js' };
+    for (const [k, v] of Object.entries(map)) if (u.includes(k)) return route.fulfill({ body: fs.readFileSync(W + v), contentType: 'application/javascript' });
+    if (u.startsWith('http://app.test')) return route.fulfill({ body: `<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"></head><body>${body}</body></html>`, contentType: 'text/html' });
+    return route.abort(); });
+  await page.goto('http://app.test/'); await page.waitForTimeout(900);
+  const ok = (c, m) => console.log((c ? 'OK ' : 'FAIL ') + m);
+  const tx = (s) => page.evaluate((s) => { const e = document.querySelector(s); return e ? e.textContent.replace(/\s+/g, ' ').trim() : ''; }, s);
+  const all = () => page.evaluate(() => [...document.querySelectorAll('.tiles, .section-h')].map((e) => e.textContent.replace(/\s+/g, ' ').trim()).join(' | '));
+  const db = () => page.evaluate(() => JSON.parse(localStorage.getItem('lifezone.local.v1')));
+  const d0 = await db();
+  ok(d0.types.some((t) => t.id === 'i_home') && d0.cats.some((c) => c.id === 'ce-ev--temizlik-urunleri'), 'seed 86: Ev eşyası türü + Temizlik Ürünleri kategorisi');
+  await page.click('.tab:has-text("Arşiv")'); await page.waitForTimeout(300);
+  const rows = await page.$$eval('.archlist .row', (x) => x.map((e) => e.dataset.sec));
+  ok(rows.slice(-3).join() === 'acts,wardrobe,products', 'en altta Genel, Gardırop, Eşyalar: ' + rows.slice(-4).join());
+  ok(/Eşyalar/.test(await tx('.archlist .row[data-sec="products"]')), 'Ürünler → Eşyalar: ' + await tx('.archlist .row[data-sec="products"]'));
+  await page.screenshot({ path: S + 'g-list.png', fullPage: true });
+  // Genel
+  await archOpen(page, 'Genel'); await page.waitForTimeout(300);
+  await page.click('.period .chip:has-text("Tümü")'); await page.waitForTimeout(300);
+  const gt = await tx('#gen-tiles');
+  ok(/Kayıtlı gün/.test(gt) && /Farklı tür\s*3/.test(gt), 'genel kutular: ' + gt);
+  ok(/Futbol/.test(await tx('#gen-dur')) && !/Uyku/.test(await tx('#gen-dur')), 'zaman nereye gitti (uyku hariç): ' + await tx('#gen-dur'));
+  ok(/Pzt/.test(await tx('#gen-wd')), 'haftanın günleri');
+  { const w = await all(); ok(/En uzun seri\s*\d+ gün/.test(w), 'en uzun seri: ' + (w.match(/En uzun seri.{0,12}/) || [''])[0]); }
+  await page.screenshot({ path: S + 'g-genel.png', fullPage: true });
+  // Gardırop
+  await archOpen(page, 'Gardırop'); await page.waitForTimeout(300);
+  const wl = await tx('#wd-list');
+  ok(/Lacivert kazak/.test(wl) && /Nike Phantom/.test(wl) && /Tişört/.test(wl) && /Ayakkabı · Nike/.test(wl), 'gardırop: giysi + krampon + alışverişten tişört/ayakkabı: ' + wl.slice(0, 200));
+  ok(!/Televizyon|Süt/.test(wl), 'gardıropta ev eşyası/gıda yok');
+  ok(/Gardıropta\s*5 parça/.test(await all()), 'gardıropta 5 parça');
+  await page.click('#wd-grp .chip:has-text("Ayakkabılar")'); await page.waitForTimeout(200);
+  ok((await page.$$('#wd-list > .row')).length === 2, 'Ayakkabılar: 2 (krampon + Nike)');
+  await page.click('#wd-grp .chip:has-text("Aksesuarlar")'); await page.waitForTimeout(200);
+  ok(/Şapka/.test(await tx('#wd-list')) && (await page.$$('#wd-list > .row')).length === 1, 'Aksesuarlar: şapka');
+  await page.click('#wd-grp .chip:has-text("Hepsi")'); await page.waitForTimeout(200);
+  ok(/3\.000/.test(await tx('#wd-exp')), 'en pahalı parçalar');
+  await page.click('#wd-list .row:has-text("Tişört")'); await page.waitForTimeout(200); await page.click('#wd-line-gone'); await page.waitForTimeout(200);
+  ok((await db()).activities.find((a) => a.id === 's2').values.products.find((l) => l.id === 'l4').gone === true, 'alışverişten gelen tişört: Artık yok');
+  ok(/Gardıropta\s*4 parça/.test(await all()), 'gardıropta 4 parça');
+  await page.screenshot({ path: S + 'g-wardrobe.png', fullPage: true });
+  // Eşyalar
+  await archOpen(page, 'Eşyalar'); await page.waitForTimeout(300);
+  const hl = await tx('#home-list');
+  ok(/Televizyon/.test(hl) && !/Süt|Deterjan|Tişört/.test(hl), 'kalıcı eşyalar: TV var, gıda/temizlik/giysi yok: ' + hl);
+  ok(/Son kullanma, stok, fiyatlar/.test(await all()) && await page.isVisible('#prod-stats'), 'eski Ürünler (SKT/stok/fiyat) duruyor');
+  await page.screenshot({ path: S + 'g-esya1.png', fullPage: true });
+  await page.click('#home-add'); await page.waitForTimeout(300);
+  await page.fill('#item-title', 'Koltuk takımı'); await page.fill('#buy-amount', '20000'); await page.waitForTimeout(100);
+  await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(400);
+  const it = (await db()).items.find((i) => i.title === 'Koltuk takımı');
+  ok(it && it.typeId === 'i_home' && it.status === 'active', 'elle eşya eklendi (Evde)');
+  ok(it && /ev--ev-esyasi/.test(it.buy.catId || ''), 'eşya gideri Ev › Ev Eşyası: ' + (it && it.buy.catId));
+  await page.waitForTimeout(200);
+  ok(/Koltuk takımı/.test(await tx('#home-list')), 'listede Koltuk takımı');
+  ok(/Evdeki eşya\s*2/.test(await all()), 'evdeki eşya 2');
+  await page.click('#home-tab .chip:has-text("Tüketilebilir")'); await page.waitForTimeout(300);
+  ok(/Ev › Temizlik Ürünleri/.test(await tx('#cons-cats')) && /Yeme-İçme › Mutfak Alışverişi/.test(await tx('#cons-cats')), 'kategoriler: ' + await tx('#cons-cats'));
+  ok(/Süt · Pınar\s*3 adet/.test(await tx('#cons-top')), 'en çok aldıklarım: ' + await tx('#cons-top'));
+  await page.screenshot({ path: S + 'g-esya2.png', fullPage: true });
+  // tüketilebilir ↔ kalıcı elle
+  await page.click('#prod-stats .row:has-text("Deterjan")'); await page.waitForTimeout(200);
+  await page.click('#prod-nature'); await page.waitForTimeout(200);
+  await page.click('#home-tab .chip:has-text("Kalıcı")'); await page.waitForTimeout(200);
+  ok(/Deterjan/.test(await tx('#home-list')), 'Kalıcı eşya say → Deterjan kalıcıda');
+  console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();
+})();
