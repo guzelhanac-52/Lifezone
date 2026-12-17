@@ -508,7 +508,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.83.3';
+const APP_VERSION = 'v0.84';
 const SEED_VERSION = 84;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -4218,7 +4218,7 @@ function StatsScreen({ section = null, asTab = false }) {
     dinner: () => html`<${MealStats} meal="Akşam yemeği" />`, snack: () => html`<${MealStats} meal="Ara öğün" />`, film: () => html`<${FilmStats} /><${ItemShelf} types=${['i_film']} title="Bütün filmlerim" quiet=${true} /><div class="section-h">İzlemeler</div><${EventStats} typeId="film" />`, theatre: () => html`<${TheatreStats} /><div class="section-h">Gidişler</div><${EventStats} typeId="theatre" />`,
     concert: () => html`<${ConcertStats} /><div class="section-h">Gidişler</div><${EventStats} typeId="concert" />`, match: () => html`<${MatchStats} /><div class="section-h">Müsabakalar</div><${EventStats} typeId="match" />`, education: () => html`<${SchoolHistory} /><${EduStats} /><div class="section-h">Dersler</div><${EventStats} typeId="education" />`,
     exam: () => html`<${ExamStats} /><div class="section-h">Sınavlar</div><${EventStats} typeId="exam" />`,
-    magazine: () => html`<${ItemShelf} types=${['i_magazine']} />`, newspaper: () => html`<${ItemShelf} types=${['i_newspaper']} />`, games: () => html`<${ItemShelf} types=${['i_ps5', 'i_pc']} />`, shopping: () => html`<${EventStats} typeId="shopping" />`, visit: () => html`<${EventStats} typeId="visit" />`,
+    magazine: () => html`<${ItemShelf} types=${['i_magazine']} />`, newspaper: () => html`<${ItemShelf} types=${['i_newspaper']} />`, games: () => html`<${ItemShelf} types=${['i_ps5', 'i_pc']} />`, shopping: () => html`<${ShoppingStats} /><div class="section-h">Alışverişler</div><${EventStats} typeId="shopping" />`, visit: () => html`<${EventStats} typeId="visit" />`,
   };
   let content;
   if (!cur) content = html`
@@ -4310,6 +4310,99 @@ function EventStats({ typeId }) {
     ${cities.length > 0 && html`<div class="section-h">Şehirler</div><${HBars} rows=${cities} fmt=${(x) => x + ' kez'} />`}
     ${years.map((g) => html`<div class="section-h"><span>${g.k}</span><span class="right muted">${g.list.length} ${C.unit}</span></div>
       <div class="group">${g.list.slice(0, 100).map((a) => html`<${ActivityRow} a=${a} showDate=${true} />`)}</div>`)}
+  </div>`;
+}
+
+// ---------- v0.84 (Ahmet): Arşiv › Alışveriş istatistikleri ----------
+const shOnline = (a) => (a.values || {}).where === ONLINE;
+const shStore = (a) => (shOnline(a) ? ((a.values || {}).site || '').trim() || 'Site belirtilmedi' : (Store.get('places', a.placeId) || {}).name || 'Mekân belirtilmedi');
+const shLines = (a) => (Array.isArray((a.values || {}).products) ? a.values.products : []);
+/** Alışverişin gideri kategori kategori: [{catId, amount}] (ürünlere bölündüyse bölüşüm). */
+const shCats = (a) => { const c = a.cost; if (!c || c.income || !(c.amount > 0)) return [];
+  return Array.isArray(c.split) && c.split.length > 1 ? c.split.map((p) => ({ catId: Store.get('cats', p.catId) ? p.catId : M.resolve(c, false), amount: p.amount })) : [{ catId: M.resolve(c, false), amount: c.amount }]; };
+function ShoppingStats() {
+  useStore();
+  const [f, setF] = useState('all');
+  const all0 = Store.list('activities').filter((a) => a.typeId === 'shopping' && !a.approx && a.start <= Date.now()).sort((a, b) => b.start - a.start);
+  if (!all0.length) return null;
+  const all = f === 'all' ? all0 : all0.filter((a) => (f === 'online' ? shOnline(a) : !shOnline(a)));
+  const yr = new Date().getFullYear(), y0 = new Date(yr, 0, 1).getTime(), m0 = new Date(yr, new Date().getMonth(), 1).getTime();
+  const paid = all.filter((a) => actSpent(a) > 0), spent = paid.reduce((t, a) => t + actSpent(a), 0);
+  const yAll = all.filter((a) => a.start >= y0), ySpent = yAll.reduce((t, a) => t + actSpent(a), 0), mSpent = all.filter((a) => a.start >= m0).reduce((t, a) => t + actSpent(a), 0);
+  const biggest = paid.reduce((b, a) => (!b || actSpent(a) > actSpent(b) ? a : b), null);
+  const ago = (t) => { const d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 86400e3); return d <= 0 ? 'bugün' : d + ' gün önce'; };
+  // Mağazada / İnternetten
+  const on = all0.filter(shOnline), off = all0.filter((a) => !shOnline(a));
+  const sum = (l) => l.reduce((t, a) => t + actSpent(a), 0);
+  // Mağazalar / siteler: sayı + harcama + son
+  const sm = {}; for (const a of all) { const k = shOnline(a) ? 's:' + shStore(a).toLocaleLowerCase(TR) : 'p:' + (a.placeId || '-'); const r = sm[k] || (sm[k] = { name: shStore(a), n: 0, sum: 0, last: a, online: shOnline(a), placeId: a.placeId }); r.n++; r.sum += actSpent(a); }
+  const stores = Object.values(sm).sort((x, y) => y.n - x.n || y.sum - x.sum);
+  // AVM / üst mekân (mağaza bir AVM'nin içindeyse)
+  const mm = {}; for (const a of all) if (!shOnline(a) && a.placeId && typeof placeRootId === 'function') { const r = placeRootId(a.placeId); if (r && r !== a.placeId && Store.get('places', r)) { const e = mm[r] || (mm[r] = { id: r, name: Store.get('places', r).name, value: 0 }); e.value++; } }
+  const malls = Object.values(mm).sort((x, y) => y.value - x.value).slice(0, 8);
+  // Kategoriler
+  const cm = {}; for (const a of all) for (const p of shCats(a)) { const k = p.catId || '-'; cm[k] = (cm[k] || 0) + p.amount; }
+  const cats = Object.entries(cm).map(([id, value]) => ({ name: id === '-' ? 'Kategorisiz' : M.path(id), value: Math.round(value * 100) / 100 })).sort((x, y) => y.value - x.value).slice(0, 10);
+  // Ürünler
+  const lines = all.flatMap((a) => shLines(a).map((l) => ({ l, a })));
+  const pm = {}; for (const { l } of lines) { const k = prodKey(l); const r = pm[k] || (pm[k] = { name: prodName({ kind: l.kind, brand: l.brand, model: l.model, title: l.title }), value: 0 }); r.value += l.count || 1; }
+  const prods = Object.values(pm).sort((x, y) => y.value - x.value).slice(0, 10);
+  const itemsN = lines.reduce((t, x) => t + (x.l.count || 1), 0);
+  const arch = lines.filter((x) => x.l.itemId && Store.get('items', x.l.itemId));
+  // Süre (mağazada)
+  const durL = all.filter((a) => !shOnline(a) && Q.duration(a) > 0), totalDur = durL.reduce((t, a) => t + Q.duration(a), 0);
+  const longest = durL.reduce((b, a) => (!b || Q.duration(a) > Q.duration(b) ? a : b), null);
+  // Günler / saatler
+  const wd = DAY_NAMES.map((n) => ({ name: n, value: 0 })); for (const a of all) wd[(new Date(a.start).getDay() + 6) % 7].value++;
+  const hr = [['Sabah (06–12)', 6, 12], ['Öğleden sonra (12–17)', 12, 17], ['Akşam (17–22)', 17, 22], ['Gece (22–06)', 22, 30]].map(([name, s, e]) => ({ name, value: all.filter((a) => { let h = new Date(a.start).getHours(); if (h < 6) h += 24; return h >= s && h < e; }).length })).filter((r) => r.value);
+  // Mağaza puanları
+  const rs = {}; for (const a of all) { const r = a.values && a.values.placeRate; if (!shOnline(a) && a.placeId && typeof r === 'number' && r > 0) (rs[a.placeId] = rs[a.placeId] || []).push(r); }
+  const rate = Object.entries(rs).filter(([id]) => Store.get('places', id)).map(([id, l]) => ({ id, name: Store.get('places', id).name, value: Math.round((l.reduce((t, x) => t + x, 0) / l.length) * 10) / 10 })).sort((a, b) => b.value - a.value).slice(0, 8);
+  const BTile = ({ k, a, title, sub, id }) => html`<button class="tile tap" id=${id} style=${{ textAlign: 'left', font: 'inherit', color: 'inherit', border: 'none' }} onClick=${a && (() => Nav.push(ActivityDetail, { id: a.id }))} disabled=${!a}><div class="k">${k}</div><div class="v" style=${{ fontSize: '15px' }}>${a ? html`<div style=${{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>${title}</div><small class="muted">${sub}</small>` : '–'}</div></button>`;
+  const last = all[0], FL = [['all', 'Tümü'], ['store', '🏬 Mağazada'], ['online', '🌐 İnternetten']];
+  const filt = html`<div class="chips" id="sh-filter" style=${{ marginTop: '12px' }}>${FL.map(([k, l]) => html`<button class=${'chip' + (f === k ? ' on' : '')} onClick=${() => setF(k)}>${l}</button>`)}</div>`;
+  if (!all.length) return html`<div id="sh-stats">${filt}<p class="note">Bu türde alışveriş yok.</p></div>`;
+  return html`<div id="sh-stats">
+    ${filt}
+    <div class="section-h">Alışverişlerim</div>
+    <div class="tiles">
+      <${Tile} k="Toplam alışveriş" v=${all.length} />
+      <${Tile} k=${String(yr)} v=${yAll.length + ' alışveriş'} />
+      <${Tile} k="Alınan ürün" v=${itemsN ? itemsN + ' adet' : '–'} />
+    </div>
+    <div class="tiles" style=${{ marginTop: '8px' }}>
+      <${Tile} k="Toplam harcama" v=${spent ? F.money(spent) : '–'} cls=${spent ? 'expense' : ''} />
+      <${Tile} k=${yr + ' harcama'} v=${ySpent ? F.money(ySpent) : '–'} cls=${ySpent ? 'expense' : ''} />
+      <${Tile} k="Bu ay" v=${mSpent ? F.money(mSpent) : '–'} cls=${mSpent ? 'expense' : ''} />
+    </div>
+    <div class="tiles two" style=${{ marginTop: '8px' }}>
+      <${BTile} k="Son alışverişim" a=${last} title=${shStore(last)} sub=${F.shortDate(last.start) + ' · ' + ago(last.start)} id="sh-last" />
+      <${BTile} k="En büyük alışveriş" a=${biggest} title=${biggest && shStore(biggest)} sub=${biggest && F.money(actSpent(biggest)) + ' · ' + F.shortDate(biggest.start)} id="sh-biggest" />
+    </div>
+    <div class="tiles two" style=${{ marginTop: '8px' }}>
+      <${Tile} k="Ortalama sepet" v=${paid.length ? F.money(spent / paid.length) : '–'} />
+      <${Tile} k="Farklı mağaza / site" v=${stores.length} />
+    </div>
+    ${f === 'all' && on.length > 0 && off.length > 0 && html`<div class="section-h">Mağazada mı, internetten mi?</div><div id="sh-where"><${HBars} rows=${[{ name: '🏬 Mağazada', value: off.length, s: sum(off) }, { name: '🌐 İnternetten', value: on.length, s: sum(on) }]} fmt=${(x) => x + ' kez'} />
+      <p class="note">Harcama: mağazada ${F.money(sum(off))}, internetten ${F.money(sum(on))}.</p></div>`}
+    <${TheatreCount} all=${all} u="alışveriş" w=${['alışveriş harcaması', 'alışveriş sayısı']} idp="sh" whatL=${['Alışveriş sayısı', 'Harcama']} />
+    ${cats.length > 0 && html`<div class="section-h">Neye harcadım (gider kategorileri)</div><div id="sh-cats"><${HBars} rows=${cats} fmt=${F.money} /></div>`}
+    <div class="section-h">En çok alışveriş yaptığım yerler</div>
+    <div class="group tablewrap" id="sh-stores"><table class="tbl"><thead><tr><th>Mağaza / site</th><th>Kez</th><th>Harcama</th><th>Son</th></tr></thead>
+      <tbody>${stores.slice(0, 15).map((r) => html`<tr class="tap" onClick=${() => (!r.online && r.placeId && Store.get('places', r.placeId) ? Nav.push(PlaceSummary, { id: r.placeId }) : Nav.push(ActivityDetail, { id: r.last.id }))}><td>${r.online ? '🌐 ' : ''}${r.name}</td><td class="num">${r.n}</td><td class="num">${r.sum ? F.money(r.sum) : '–'}</td><td class="num">${F.shortDate(r.last.start)}</td></tr>`)}</tbody></table></div>
+    ${malls.length > 0 && html`<div class="section-h">AVM'ler</div><div id="sh-malls"><${HBars} rows=${malls} fmt=${(x) => x + ' alışveriş'} onPick=${(r) => Nav.push(PlaceSummary, { id: r.id })} /></div>`}
+    ${prods.length > 0 && html`<div class="section-h">En çok aldığım ürünler <span class="right muted">fiyatlar Ürünler'de</span></div><div id="sh-prods"><${HBars} rows=${prods} fmt=${(x) => x + ' adet'} /></div>`}
+    ${arch.length > 0 && html`<div class="section-h">Arşive giren eşyalar</div><div class="group" id="sh-arch">${arch.slice(0, 20).map(({ l, a }) => { const it = Store.get('items', l.itemId), t = Store.get('types', it.typeId) || {}; return html`<button class="row tap" onClick=${() => Nav.push(ItemDetail, { id: it.id })}>
+      <span class="badge sm" style=${{ '--c': t.color || '#059669' }}>${t.emoji || '🛒'}</span><div class="main"><div class="title">${it.title || prodName(l)}</div><div class="sub">${t.name || ''} · ${F.shortDate(a.start)} · ${shStore(a)}</div></div><div class="num">${l.price > 0 ? F.money(l.price) : ''}</div></button>`; })}</div>`}
+    ${durL.length > 0 && html`<div class="section-h">Mağazada geçen süre</div>
+    <div class="tiles">
+      <${Tile} k="Toplam" v=${fmtHours(totalDur)} />
+      <${Tile} k="Ortalama" v=${F.dur(Math.round(totalDur / durL.length))} />
+      <${BTile} k="En uzun" a=${longest} title=${longest && F.dur(Q.duration(longest))} sub=${longest && shStore(longest)} id="sh-longest" />
+    </div>`}
+    <div class="section-h">Hangi gün alışveriş yapıyorum</div><div id="sh-days"><${HBars} rows=${wd} fmt=${(x) => x + ' kez'} /></div>
+    ${hr.length > 0 && html`<div class="section-h">Günün hangi saatinde</div><div id="sh-hours"><${HBars} rows=${hr} fmt=${(x) => x + ' kez'} /></div>`}
+    ${rate.length > 0 && html`<div class="section-h">Mağaza puanlarım</div><div id="sh-rate"><${HBars} rows=${rate} fmt=${(v) => F.num(v) + ' / 5 ⭐'} onPick=${(r) => Nav.push(PlaceSummary, { id: r.id })} /></div>`}
   </div>`;
 }
 
