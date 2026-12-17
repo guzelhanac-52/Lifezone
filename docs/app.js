@@ -508,7 +508,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.84';
+const APP_VERSION = 'v0.85';
 const SEED_VERSION = 84;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -4168,6 +4168,7 @@ function archSummary(key, tid) {
   if (key === 'products') return 'Son kullanma, stok, fiyatlar';
   if (key === 'saglik') return 'Boy-kilo, tahlil, ilaç, aşı…';
   if (ARCH_PARENT[key]) return '';
+  if (key === 'visit') { const h = homeId(), n = new Set(Q.feedActivities().filter((a) => !Q.planned(a) && a.start <= Date.now()).map(actPlaceId).filter((x) => x && x !== h)).size; if (n) return n + ' farklı mekân'; } // v0.85: bütün mekânlar
   const ids = ARCH_TYPES[key] || [tid];
   const l = Store.list('activities').filter((a) => ids.includes(a.typeId) && !a.approx && a.start <= Date.now() && (!SEC_WHAT[key] || secIs(a, SEC_WHAT[key])));
   if (!l.length) return 'Henüz kayıt yok';
@@ -4218,7 +4219,7 @@ function StatsScreen({ section = null, asTab = false }) {
     dinner: () => html`<${MealStats} meal="Akşam yemeği" />`, snack: () => html`<${MealStats} meal="Ara öğün" />`, film: () => html`<${FilmStats} /><${ItemShelf} types=${['i_film']} title="Bütün filmlerim" quiet=${true} /><div class="section-h">İzlemeler</div><${EventStats} typeId="film" />`, theatre: () => html`<${TheatreStats} /><div class="section-h">Gidişler</div><${EventStats} typeId="theatre" />`,
     concert: () => html`<${ConcertStats} /><div class="section-h">Gidişler</div><${EventStats} typeId="concert" />`, match: () => html`<${MatchStats} /><div class="section-h">Müsabakalar</div><${EventStats} typeId="match" />`, education: () => html`<${SchoolHistory} /><${EduStats} /><div class="section-h">Dersler</div><${EventStats} typeId="education" />`,
     exam: () => html`<${ExamStats} /><div class="section-h">Sınavlar</div><${EventStats} typeId="exam" />`,
-    magazine: () => html`<${ItemShelf} types=${['i_magazine']} />`, newspaper: () => html`<${ItemShelf} types=${['i_newspaper']} />`, games: () => html`<${ItemShelf} types=${['i_ps5', 'i_pc']} />`, shopping: () => html`<${ShoppingStats} /><div class="section-h">Alışverişler</div><${EventStats} typeId="shopping" />`, visit: () => html`<${EventStats} typeId="visit" />`,
+    magazine: () => html`<${ItemShelf} types=${['i_magazine']} />`, newspaper: () => html`<${ItemShelf} types=${['i_newspaper']} />`, games: () => html`<${ItemShelf} types=${['i_ps5', 'i_pc']} />`, shopping: () => html`<${ShoppingStats} /><div class="section-h">Alışverişler</div><${EventStats} typeId="shopping" />`, visit: () => html`<${VisitStats} /><div class="section-h">Elle eklediğim ziyaretler</div><${EventStats} typeId="visit" />`,
   };
   let content;
   if (!cur) content = html`
@@ -4403,6 +4404,128 @@ function ShoppingStats() {
     <div class="section-h">Hangi gün alışveriş yapıyorum</div><div id="sh-days"><${HBars} rows=${wd} fmt=${(x) => x + ' kez'} /></div>
     ${hr.length > 0 && html`<div class="section-h">Günün hangi saatinde</div><div id="sh-hours"><${HBars} rows=${hr} fmt=${(x) => x + ' kez'} /></div>`}
     ${rate.length > 0 && html`<div class="section-h">Mağaza puanlarım</div><div id="sh-rate"><${HBars} rows=${rate} fmt=${(v) => F.num(v) + ' / 5 ⭐'} onPick=${(r) => Nav.push(PlaceSummary, { id: r.id })} /></div>`}
+  </div>`;
+}
+
+// ---------- v0.85 (Ahmet): Arşiv › Ziyaret = BÜTÜN mekânların genel istatistiği (yalnız elle eklenen ziyaret kayıtları değil) ----------
+// Mekân ziyareti = Akış'taki mekân kutusu (art arda aynı mekândaki kayıtlar tek ziyaret). Ev sıralamalara girmez.
+// Taşıtlar km: Ulaşım kayıtları (Yaya dahil) + Şehirlerarası seyahat + kayıtsız iki mekân arası (Akış'taki gibi otomatik araba, yaklaşık km).
+const vsVeh = (by) => (by === OWN_CAR || !by ? 'Araba' : by);
+const vsVehEmoji = (by) => { const v = vehicleOf(by); return v ? v[1] : (TRAVEL_VE[by] || ['🧭'])[0]; };
+/** İki mekân arası araba km'si: rota önbellekte varsa o, yoksa kuş uçuşu × 1,25 (internetten istek atmaz). */
+function vsCarKm(a, b) {
+  const d = distKm(a, b); if (d < 0.05 || d > TRIP_AUTO_MAX) return 0;
+  const c = d <= AUTO_MAX_KM && autoCache[autoKey(a, b)];
+  return c && !c.fail && c.km ? c.km : Math.round(d * 1.25 * 10) / 10;
+}
+function vsMoveKm(a) {
+  const v = a.values || {}, P = (id) => Store.get('places', id);
+  if (a.typeId === 'travel') { if (typeof v.km === 'number' && v.km > 0) return v.km; const t = tripKm(v, a.route); return t ? t.km : 0; }
+  if (Number(v.km) > 0) return Number(v.km);
+  if (a.route && a.route.km) return a.route.km;
+  const f = P(v.from), t = P(v.to); return hasLoc(f) && hasLoc(t) ? Math.round(distKm(f, t) * 10) / 10 : 0;
+}
+/** Bütün mekân ziyaretleri ve yolculuklar (km). */
+function placeVisits() {
+  const now = Date.now(), ok = (a) => !a.approx && !Q.planned(a) && a.start <= now;
+  const moves = [];
+  const moveT = [];
+  for (const a of Store.list('activities')) {
+    if (!ok(a)) continue;
+    const t = Store.get('types', a.typeId) || {};
+    if (!(t.transport || a.typeId === 'travel')) continue;
+    moveT.push(a.start);
+    const km = vsMoveKm(a);
+    if (km > 0) moves.push({ by: vsVeh((a.values || {}).by), km, t: a.start, id: a.id });
+  }
+  const acts = Q.feedActivities().filter(ok).sort((a, b) => a.start - b.start);
+  const visits = []; let prev = null;
+  for (const b of placeBlocks(acts)) {
+    if (b.kind !== 'place') continue;
+    const p = b.place, root = Store.get('places', placeRootId(p.id)) || p;
+    visits.push({ p, start: b.start, end: b.end, dur: b.end > b.start ? (b.end - b.start) / 60000 : 0 });
+    if (prev && prev.root.id !== root.id && b.start - prev.end <= 86400e3 && hasLoc(prev.root) && hasLoc(root) && !moveT.some((m) => m >= prev.start && m <= b.start)) {
+      const km = vsCarKm(prev.root, root);
+      if (km) moves.push({ by: 'Araba', km, t: b.start, auto: true });
+    }
+    prev = { root, start: b.start, end: Math.max(b.end, b.start) };
+  }
+  return { visits, moves };
+}
+const vsTop = (m) => Object.values(m).sort((x, y) => y.value - x.value || (y.dur || 0) - (x.dur || 0));
+function vsGroup(visits, moves) {
+  const pl = {}, kd = {}, vh = {};
+  for (const v of visits) {
+    const r = pl[v.p.id] || (pl[v.p.id] = { id: v.p.id, name: v.p.name, icon: placeEmoji(v.p) || '📍', value: 0, dur: 0 }); r.value++; r.dur += v.dur;
+    const k = (v.p.kind || '').trim() || 'Türü girilmemiş';
+    const q = kd[k] || (kd[k] = { name: k, icon: kindEmoji(k) || '📍', value: 0, dur: 0 }); q.value++; q.dur += v.dur;
+  }
+  for (const m of moves) { const r = vh[m.by] || (vh[m.by] = { name: m.by, icon: vsVehEmoji(m.by), value: 0, n: 0 }); r.value += m.km; r.n++; }
+  return { places: vsTop(pl), kinds: vsTop(kd), veh: vsTop(vh).map((r) => ({ ...r, value: Math.round(r.value * 10) / 10 })) };
+}
+const fmtKm = (x) => F.num(Math.round(x)) + ' km';
+function VisitStats() {
+  useStore(); useAutoRoutes();
+  const [unit, setUnit] = useState('month');
+  const [off, setOff] = useState(0);
+  const { visits: all0, moves: allM } = placeVisits();
+  if (!all0.length && !allM.length) return null;
+  const home = homeId();
+  const allV = all0.filter((v) => v.p.id !== home);
+  const p = period(unit, off);
+  const inP = (t) => t >= p.s && t < p.e;
+  const V = allV.filter((v) => inP(v.start)), Mv = allM.filter((m) => inP(m.t));
+  const G = vsGroup(V, Mv);
+  const first = {}; for (const v of allV) if (!first[v.p.id]) first[v.p.id] = v;
+  const fresh = Object.values(first).filter((v) => inP(v.start)).sort((a, b) => b.start - a.start);
+  const days = {}; for (const v of V) { const k = dayKey(v.start); (days[k] = days[k] || new Set()).add(v.p.id); }
+  const busy = Object.entries(days).sort((a, b) => b[1].size - a[1].size || (a[0] < b[0] ? 1 : -1))[0];
+  const totalKm = Mv.reduce((t, m) => t + m.km, 0), outDur = V.reduce((t, v) => t + v.dur, 0);
+  const t0 = Math.min(...[...allV.map((v) => v.start), ...allM.map((m) => m.t)]);
+  const canBack = unit !== 'all' && p.s > t0;
+  const what = unit === 'month' ? 'bu ay' : unit === 'year' ? 'bu yıl' : 'tüm zamanlarda';
+  // Ay ay (yıl seçiliyken) ya da yıl yıl (Tümü): en çok gidilen mekân / tür / taşıt
+  let rows = [];
+  if (unit !== 'month') {
+    const bk = unit === 'year' ? buckets('year', p) : (() => { const o = []; for (let y = new Date(t0).getFullYear(); y <= new Date().getFullYear(); y++) o.push({ s: new Date(y, 0, 1).getTime(), e: new Date(y + 1, 0, 1).getTime(), long: String(y) }); return o; })();
+    rows = bk.map((b) => { const g = vsGroup(V.filter((v) => v.start >= b.s && v.start < b.e), Mv.filter((m) => m.t >= b.s && m.t < b.e)); return { l: b.long, g }; }).filter((r) => r.g.places.length || r.g.veh.length).reverse();
+  }
+  const kmData = fill(buckets(unit, p), Mv, (m) => m.t, (m) => m.km).map((d) => ({ ...d, value: Math.round(d.value * 10) / 10 }));
+  const cell = (r, f) => (r ? html`${r.icon} ${r.name} <span class="muted small">${f(r)}</span>` : '–');
+  return html`<div class="vsstats" id="vs-stats">
+    <div class="period" style=${{ marginTop: '12px' }}>
+      <div class="chips" id="vs-units">${[['month', 'Aylık'], ['year', 'Yıllık'], ['all', 'Tümü']].map(([k, l]) => html`<button class=${'chip' + (unit === k ? ' on' : '')} onClick=${() => { setUnit(k); setOff(0); }}>${l}</button>`)}</div>
+      ${unit !== 'all' && html`<div class="cal-h" style=${{ margin: '8px 0 0' }}>
+        <button class="iconbtn" aria-label="Önceki dönem" disabled=${!canBack} onClick=${() => setOff(off - 1)}><${Icon} name="back" size=${16} /></button>
+        <h2 style=${{ fontSize: '17px' }} id="vs-period">${p.label}</h2>
+        <button class="iconbtn" aria-label="Sonraki dönem" disabled=${off >= 0} onClick=${() => setOff(off + 1)}><${Icon} name="right" size=${16} /></button>
+      </div>`}
+    </div>
+    <div class="tiles" id="vs-tiles" style=${{ marginTop: '12px' }}>
+      <${Tile} k="Farklı mekân" v=${G.places.length} />
+      <${Tile} k="Mekân ziyareti" v=${V.length} />
+      <${Tile} k="İlk kez gittiğim" v=${fresh.length} />
+    </div>
+    <div class="tiles" id="vs-tiles2" style=${{ marginTop: '8px' }}>
+      <${Tile} k="Toplam yol" v=${totalKm ? fmtKm(totalKm) : '–'} />
+      <${Tile} k="Dışarıda geçen" v=${outDur ? fmtHours(outDur) : '–'} />
+      <${Tile} k="En çok gezdiğim gün" v=${busy ? busy[1].size + ' mekân' : '–'} />
+    </div>
+    ${busy && busy[1].size > 1 && html`<p class="note" id="vs-busy">En çok mekân gezdiğin gün: ${F.shortDate(new Date(busy[0] + 'T12:00:00'))}. Sıralamalarda Ev yok.</p>`}
+    <div class="section-h">En çok gittiğim mekânlar <span class="right muted">${what}</span></div>
+    ${G.places.length ? html`<div id="vs-places"><${HBars} rows=${G.places.slice(0, 10).map((r) => ({ ...r, extra: r.dur ? F.dur(Math.round(r.dur)) : '' }))} fmt=${(x) => x + ' kez'} onPick=${(r) => Nav.push(PlaceSummary, { id: r.id })} /></div>` : html`<p class="note">Bu dönemde Ev dışında mekân yok.</p>`}
+    ${G.places.some((r) => r.dur > 0) && html`<div class="section-h">En çok vakit geçirdiğim mekânlar</div><div id="vs-time"><${HBars} rows=${[...G.places].filter((r) => r.dur > 0).sort((a, b) => b.dur - a.dur).slice(0, 8).map((r) => ({ ...r, value: Math.round(r.dur) }))} fmt=${(x) => fmtHours(x)} onPick=${(r) => Nav.push(PlaceSummary, { id: r.id })} /></div>`}
+    ${G.kinds.length > 0 && html`<div class="section-h">En çok gittiğim mekân türleri</div><div id="vs-kinds"><${HBars} rows=${G.kinds.slice(0, 10)} fmt=${(x) => x + ' kez'} /></div>`}
+    <div class="section-h">En çok kullandığım taşıtlar (km)</div>
+    ${G.veh.length ? html`<div id="vs-veh"><${HBars} rows=${G.veh.map((r) => ({ ...r, extra: r.n + ' yol' }))} fmt=${fmtKm} /></div>
+      <p class="note">Yürüyüş (Yaya) dahil. Kayıt girilmeyen iki mekân arası araba sayılır (yaklaşık km).</p>` : html`<p class="note">Bu dönemde yolculuk yok.</p>`}
+    ${totalKm > 0 && html`<div id="vs-km"><${BarChart} data=${kmData} fmt=${fmtKm} label=${p.label + ' · yol'} /></div>`}
+    ${rows.length > 0 && html`<div class="section-h">${unit === 'year' ? 'Ay ay' : 'Yıl yıl'} en çok</div>
+      <div class="group tablewrap" id="vs-months"><table class="tbl"><thead><tr><th>${unit === 'year' ? 'Ay' : 'Yıl'}</th><th>Mekân</th><th>Tür</th><th>Taşıt</th></tr></thead>
+      <tbody>${rows.map((r) => html`<tr><td>${r.l}</td><td>${cell(r.g.places[0], (x) => x.value + ' kez')}</td><td>${cell(r.g.kinds[0], (x) => x.value + ' kez')}</td><td>${cell(r.g.veh[0], (x) => fmtKm(x.value))}</td></tr>`)}</tbody></table></div>`}
+    ${fresh.length > 0 && html`<div class="section-h">İlk kez gittiğim mekânlar <span class="right muted">${fresh.length}</span></div>
+      <div class="group" id="vs-new">${fresh.slice(0, 20).map((v) => html`<button class="row tap" onClick=${() => Nav.push(PlaceSummary, { id: v.p.id })}>
+        <span class="badge sm" style=${{ '--c': '#c2413a' }}>${placeEmoji(v.p) || '📍'}</span><div class="main"><div class="title">${v.p.name}</div><div class="sub">${[v.p.kind, v.p.city].filter(Boolean).join(' · ')}</div></div><div class="num muted">${F.shortDate(v.start)}</div></button>`)}</div>`}
   </div>`;
 }
 
