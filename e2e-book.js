@@ -18,7 +18,7 @@ const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri d
   const pre = { items, activities: acts, meta: [{ id: 'prefs', homeId: 'ph' }], places: [{ id: 'ph', name: 'Evim', lat: 39.9, lng: 32.8 }, { id: 'pc', name: 'Kahveci', lat: 39.95, lng: 32.7 }] };
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
   await ctx.addInitScript((d) => { if (!sessionStorage.getItem('x')) { localStorage.setItem('lifezone.local.v1', d); sessionStorage.setItem('x', 1); } localStorage.setItem('lifezone.tab', 'timeline'); }, JSON.stringify(pre));
-  const page = await ctx.newPage();
+  const page = await ctx.newPage(); require('./testpick').pickPatch(page);
   page.on('pageerror', (e) => errs.push('PAGEERR ' + e.message));
   await page.route('**/*', (route) => { const u = route.request().url();
     const map = { 'standalone.umd.js': 'vendor/preact-htm.umd.js', 'leaflet/1.9.4/leaflet.js': 'vendor/leaflet.js', 'leaflet.markercluster.js': 'vendor/leaflet.markercluster.js' };
@@ -28,13 +28,9 @@ const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri d
   await page.goto('http://app.test/'); await page.waitForTimeout(900);
   await page.click('button[aria-label="Aktivite ekle"]'); await page.evaluate(() => Nav.push(ItemEditor, { typeId: 'i_book', closeAll: true })); await page.waitForTimeout(200);
   // v0.41: tür / yayınevi hazır liste, Çıkış yılı + Baskı yılı
-  await page.click('#f-genre'); await page.waitForTimeout(100);
-  console.log('genre list:', (await page.locator('#f-genre-list .row').allTextContents()).join(','));
-  await page.fill('#f-genre', 'fel'); await page.waitForTimeout(100);
-  console.log('genre filtered:', (await page.locator('#f-genre-list .row').allTextContents()).join(','));
-  await page.click('#f-genre-list .row:has-text("Felsefe")');
-  await page.click('#f-publisher'); await page.fill('#f-publisher', 'yap'); await page.waitForTimeout(100);
-  console.log('pub filtered:', (await page.locator('#f-publisher-list .row').allTextContents()).join(','));
+  console.log('genre list:', (await require('./testpick').opts(page, '#f-genre')).join(','));
+  await page.selectOption('#f-genre', 'Felsefe');
+  console.log('pub list:', (await require('./testpick').opts(page, '#f-publisher')).filter((x) => /yap/i.test(x)).join(','));
   await page.fill('#f-publisher', 'Benim Yayınım');
   console.log('labels:', await page.textContent('label[for=f-year]'), '|', await page.textContent('label[for=f-printYear]'));
   await page.fill('#item-title', 'Nutuk'); await page.fill('#f-author', 'Atatürk'); await page.fill('#f-pages', '600');
@@ -45,8 +41,8 @@ const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri d
   const nt = await page.evaluate(() => JSON.parse(localStorage.getItem('lifezone.local.v1')).items.find((i) => i.title === 'Nutuk'));
   console.log('nutuk:', JSON.stringify({ acq: nt.acq, from: nt.giftFrom, got: !!nt.gotAt, buy: nt.buy }));
   console.log('nutuk vals:', nt.values.genre, '|', nt.values.publisher);
-  await page.click('button[aria-label="Aktivite ekle"]'); await page.evaluate(() => Nav.push(ItemEditor, { typeId: 'i_book', closeAll: true })); await page.click('#f-publisher'); await page.fill('#f-publisher', 'ben'); await page.waitForTimeout(100);
-  console.log('manual remembered:', (await page.locator('#f-publisher-list .row').allTextContents()).join(','));
+  await page.click('button[aria-label="Aktivite ekle"]'); await page.evaluate(() => Nav.push(ItemEditor, { typeId: 'i_book', closeAll: true })); await page.waitForTimeout(150);
+  console.log('manual remembered:', (await require('./testpick').opts(page, '#f-publisher')).filter((x) => /ben/i.test(x)).join(','));
   await page.goto('http://app.test/'); await page.waitForTimeout(700);
   await page.click('button[aria-label="Aktivite ekle"]'); await page.waitForTimeout(200);
   console.log('main grid has Kitap okuma:', await page.locator('.tgrid >> nth=0 >> .tcell:has-text("Kitap okuma")').count(), '| order:', (await page.locator('.tgrid >> nth=0 >> .tcell span').allTextContents()).join(','));

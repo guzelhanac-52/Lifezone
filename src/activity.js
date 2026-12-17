@@ -348,7 +348,7 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
 
     ${shownFields.length > 0 && html`
       <div class="section-h">Bilgiler</div>
-      <div class="group">${shownFields.filter((f) => !shownFields.some((g) => g.pair === f.id) && !(owned && type.costUnless && f.id === type.costUnless[0])).map((f) => f.pair ? html`<${PairInput} f=${f} g=${shownFields.find((x) => x.id === f.pair)} values=${s.values} setVal=${setVal} typeId=${typeId} />` : html`${type.episodes && f.kind === 'rating' && html`<${SeriesAvgRow} it=${epItem} f=${f} exceptId=${existing && existing.id} />`}<${FieldInput} f=${epField(f)} typeId=${typeId} values=${s.values} setVal=${setVal} type=${type} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
+      <div class="group">${shownFields.filter((f) => !shownFields.some((g) => g.pair === f.id) && !(owned && type.costUnless && f.id === type.costUnless[0])).map((f) => f.pair ? html`<${PairInput} key=${f.id} f=${f} g=${shownFields.find((x) => x.id === f.pair)} values=${s.values} setVal=${setVal} typeId=${typeId} />` : html`${type.episodes && f.kind === 'rating' && html`<${SeriesAvgRow} it=${epItem} f=${f} exceptId=${existing && existing.id} />`}<${FieldInput} key=${f.id} f=${epField(f)} typeId=${typeId} values=${s.values} setVal=${setVal} type=${type} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
     ${type.tripTitle && tripMove(s.values) && tripMove(s.values).draw && html`<${RouteSection} values=${tripMove(s.values)} route=${s.route} onRoute=${(r) => setS((x) => ({ ...x, route: r }))} />`}
     ${type.tripTitle && TRIP_HUBS[s.values.by] && !TRIP_HUBS[s.values.by][3] && (() => { const h = TRIP_HUBS[s.values.by], f = Store.get('places', s.values[h[0]]), to = Store.get('places', s.values[h[1]]), veh = vehicleOf(s.values.by);
       return hasLoc(f) && hasLoc(to) && f.id !== to.id && html`<div id="flight-map" style=${{ marginTop: '10px' }}><${RouteMini} pts=${[[f.lat, f.lon], [to.lat, to.lon]]} color=${veh[2]} dash=${veh[3]} /></div>`; })()}
@@ -582,6 +582,28 @@ function flightSellers(by = 'Uçak') {
   return out;
 }
 
+// v0.87 (Ahmet): hazır/hatırlanan seçenekler açılır menü (⇕). '+ Yeni … ekle' seçilince aynı yerde yazı kutusu çıkar;
+// yazılan değer kaydedilir ve sonraki kayıtlarda listede görünür. Liste boşsa doğrudan yazı kutusu.
+const NEW_OPT = '__new__';
+function PickOrAdd({ id, name, value, options, onChange }) {
+  const v = value == null ? '' : String(value);
+  const inList = !v || options.some((o) => suggestNorm(o) === suggestNorm(v));
+  const [typing, setTyping] = useState(false);
+  const [focus, setFocus] = useState(false);
+  if (typing || !options.length || (!inList && focus)) {
+    return html`<div class="field"><label for=${id}>${name}</label><div class="ctl">
+      <input class="in" id=${id} value=${v} placeholder=${'Yeni ' + name.toLocaleLowerCase(TR)} autocomplete="off" ref=${(el) => { if (el && typing && !el.dataset.f) { el.dataset.f = '1'; el.focus(); } }}
+        onFocus=${() => setFocus(true)} onBlur=${() => { setFocus(false); setTyping(false); }} onInput=${(e) => onChange(e.target.value)} />
+      ${options.length > 0 && html`<button type="button" class="linkbtn pick-back" id=${id + '-pick'} aria-label="Listeden seç" onPointerDown=${(e) => e.preventDefault()} onMouseDown=${(e) => e.preventDefault()} onClick=${() => { setTyping(false); setFocus(false); }}></button>`}</div></div>`;
+  }
+  const opts = inList ? options : [...options, v];
+  const cur = v ? opts.find((o) => suggestNorm(o) === suggestNorm(v)) : '';
+  return html`<div class="field"><label for=${id}>${name}</label><div class="ctl">
+    <select class="in" id=${id} value=${cur} onChange=${(e) => { const x = e.target.value; if (x === NEW_OPT) { e.target.value = cur; setTyping(true); onChange(null); } else onChange(x || null); }}>
+      <option value="">Seç</option><option value=${NEW_OPT}>+ Yeni ${name.toLocaleLowerCase(TR)} ekle</option>
+      ${opts.map((o) => html`<option value=${o}>${o}</option>`)}</select></div></div>`;
+}
+
 function FieldInput({ f, value, onChange, typeId, values, setVal, type }) {
   const id = 'f-' + f.id;
   const [open, setOpen] = useState(false);
@@ -629,13 +651,8 @@ function FieldInput({ f, value, onChange, typeId, values, setVal, type }) {
     const seen = typeId ? [...Store.list('items'), ...Store.list('activities')].filter((i) => i.typeId === typeId && (!f.suggestBy || ((i.values || {})[f.suggestBy[0]] || null) === (by || null))).map((i) => (i.values || {})[f.id]) : [];
     const all = [];
     for (const o of [...f.suggest, ...((f.suggestBy && f.suggestBy[1][by]) || []), ...seen]) if (o && String(o).trim() && !all.some((x) => suggestNorm(x) === suggestNorm(o))) all.push(String(o).trim());
-    const q = suggestNorm(value);
-    const list = all.filter((o) => !q || suggestNorm(o).startsWith(q)).filter((o) => suggestNorm(o) !== q || !q);
-    return html`<div class="field"><label for=${id}>${f.name}</label><div class="ctl">
-        <input class="in" id=${id} value=${value || ''} placeholder=${f.name + ' seç ya da yaz'} autocomplete="off"
-          onFocus=${() => setOpen(true)} onBlur=${() => setTimeout(() => setOpen(false), 150)} onInput=${(e) => { onChange(e.target.value); setOpen(true); }} /></div></div>
-      ${open && list.length > 0 && html`<div class="sugg" id=${id + '-list'}>${list.map((o) => html`<button class="row tap" onPointerDown=${(e) => e.preventDefault()} onMouseDown=${(e) => e.preventDefault()}
-        onClick=${() => { onChange(o); setOpen(false); const el = document.getElementById(id); if (el) el.blur(); }}><span class="main">${o}</span></button>`)}</div>`}`;
+    // v0.87 (Ahmet): seçilebilir listeler ⇕ açılır menü; en üstte '+ Yeni … ekle' seçilince elle yazılır.
+    return html`<${PickOrAdd} id=${id} name=${f.name} value=${value} options=${all} onChange=${onChange} />`;
   }
   let ctl;
   // v0.42: dizi izlemede sezon ve bölüm, dizinin arşivdeki sezonlarından seçilir (elle yazılmaz).

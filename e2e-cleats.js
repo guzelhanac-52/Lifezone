@@ -7,7 +7,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) fail++; };
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
   await ctx.addInitScript(() => localStorage.setItem('lifezone.tab', 'timeline'));
-  const page = await ctx.newPage();
+  const page = await ctx.newPage(); require('./testpick').pickPatch(page);
   page.on('pageerror', (e) => errs.push('PAGEERR ' + e.message));
   await page.route('**/*', (route) => { const u = route.request().url();
     const map = { 'standalone.umd.js': 'vendor/preact-htm.umd.js', 'leaflet/1.9.4/leaflet.js': 'vendor/leaflet.js', 'leaflet.markercluster.js': 'vendor/leaflet.markercluster.js' };
@@ -21,12 +21,9 @@ const { chromium } = require('playwright'); const fs = require('fs');
   // 1) Yeni krampon: Futbol formundan.
   await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Futbol")'); await page.waitForTimeout(200);
   await page.click('#f-boots'); await page.click('.btn:has-text("+ Yeni krampon")'); await page.waitForTimeout(200);
-  await page.click('#f-brand'); await page.waitForTimeout(100);
-  const l1 = await page.locator('#f-brand-list .row').allTextContents();
-  ok(l1.join(',') === 'Nike,Adidas,Puma', 'marka listesi dokununca açılır: ' + l1.join(','));
-  await page.fill('#f-brand', 'ad'); await page.waitForTimeout(100);
-  ok((await page.locator('#f-brand-list .row').allTextContents()).join(',') === 'Adidas', 'yazdıkça süzülür (ad → Adidas)');
-  await page.click('#f-brand-list .row:has-text("Adidas")'); ok(await page.inputValue('#f-brand') === 'Adidas', 'listeden seçildi');
+  const l1 = (await require('./testpick').opts(page, '#f-brand'));
+  ok(l1.join(',') === 'Nike,Adidas,Puma', 'marka ⇕ menüsü: ' + l1.join(','));
+  await page.selectOption('#f-brand', 'Adidas'); ok(await page.inputValue('#f-brand') === 'Adidas', 'listeden seçildi');
   const soles = await page.locator('#f-kind option').allTextContents().catch(() => []);
   const soleTxt = soles.length ? soles.join(',') : await page.locator('.field:has(label:has-text("Taban türü"))').textContent();
   ok(/Halı Saha/.test(soleTxt) && /Çim Saha/.test(soleTxt) && /Salon/.test(soleTxt), 'Taban türü: ' + soleTxt.replace(/\s+/g, ' '));
@@ -48,8 +45,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.goto('http://app.test/'); await page.waitForTimeout(900);
   await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Futbol")'); await page.waitForTimeout(200);
   await page.click('#f-boots'); await page.click('.btn:has-text("+ Yeni krampon")'); await page.waitForTimeout(200);
-  await page.click('#f-brand'); await page.waitForTimeout(100);
-  const l2 = await page.locator('#f-brand-list .row').allTextContents();
+  const l2 = (await require('./testpick').opts(page, '#f-brand'));
   ok(l2.join(',') === 'Nike,Adidas,Puma,Mizuno', 'yazılan marka hatırlandı: ' + l2.join(','));
 
   // 3) Eski kayıt göçü (v42 → v43).

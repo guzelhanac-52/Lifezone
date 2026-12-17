@@ -508,8 +508,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.86';
-const SEED_VERSION = 84;
+const APP_VERSION = 'v0.87';
+const SEED_VERSION = 85;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -923,7 +923,7 @@ const Store = {
       // Yemek (v0.37): yer varsayılan Ev, Ev'de "Nasıl" seçimi, ücret Ev yapımında yok, gider Yeme-İçme › öğün; "Ne yedim" alanı kalktı (yazılanlar nota taşınır).
       const fd = this.get('types', 'food');
       if (fd) {
-        const keep = (fd.fields || []).filter((f) => !['meal', 'source', 'ate', 'rating'].includes(f.id));
+        const keep = (fd.fields || []).filter((f) => !['meal', 'source', 'from', 'ate', 'rating'].includes(f.id));
         this.save('types', { ...fd, atHome: true, ...FOOD_COST, fields: [...FOOD.fields, ...keep] });
         for (const a of this.list('activities')) if (a.typeId === 'food') {
           let n = a;
@@ -1336,6 +1336,11 @@ const Store = {
       if (ex) { const ids = EXAM_RES_FIELDS.map((f) => f.id), fl = (ex.fields || []).filter((f) => !ids.includes(f.id) || f.id === 'score' || f.id === 'rank');
         const i = fl.findIndex((f) => f.id === 'score' || f.id === 'rank'); const rest = fl.filter((f) => f.id !== 'score' && f.id !== 'rank');
         const at = i < 0 ? rest.length : Math.min(i, rest.length); rest.splice(at, 0, ...EXAM_RES_FIELDS); this.save('types', { ...ex, fields: rest }); }
+    }
+    if (v < 85) {
+      // v0.87: aynı alan bir türde iki kez olmasın (ör. Yemek'te çift 'Nereden'); ilki kalır, veriler kayıtlarda aynen durur.
+      for (const t of this.list('types')) { const seen = new Set(), fl = (t.fields || []).filter((f) => !f || seen.has(f.id) ? false : (seen.add(f.id), true));
+        if (fl.length !== (t.fields || []).length) this.save('types', { ...t, fields: fl }); }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },

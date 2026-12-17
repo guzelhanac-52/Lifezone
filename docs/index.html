@@ -812,6 +812,12 @@ input.in, select.in, textarea.in { width: 100%; min-width: 0; border: 0; backgro
 textarea.in { text-align: left; resize: vertical; min-height: 70px; }
 .field.stack input.in { text-align: left; }
 input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
+/* v0.87 (Ahmet): seçim listeleri iOS tarzı ⇕ açılır menü */
+select.in { -webkit-appearance: none; appearance: none; text-align-last: right; padding-right: 20px; cursor: pointer; color: var(--accent, #2563eb);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8f98' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 9l5-5 5 5M7 15l5 5 5-5'/%3E%3C/svg%3E") no-repeat right center / 15px 15px; }
+select.in option { color: initial; }
+.pick-back { flex: 0 0 auto; width: 26px; height: 26px; padding: 0; border: 0; cursor: pointer;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8f98' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 9l5-5 5 5M7 15l5 5 5-5'/%3E%3C/svg%3E") no-repeat center / 15px 15px; }
 .field:focus-within { background: color-mix(in srgb, var(--accent) 5%, transparent); }
 .unit { color: var(--muted); flex: none; }
 
@@ -1386,17 +1392,18 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: none; }
 .sch-row .sch-yr { flex: 0 0 74px; font-size: 13px; font-weight: 700; color: var(--muted, #64748b); }
 .edu-course .tag { white-space: nowrap; font-size: 11px; }
 .sch-row .title, .sch-row .sub, .edu-course .title, .edu-course .sub { white-space: normal; overflow: visible; text-overflow: clip; }
+.lab-line select.in, .field.pair .ctl > select.in { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8f98' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 9l5-5 5 5M7 15l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 8px center / 15px 15px; padding-right: 28px; text-align-last: left; }
 
 </style>
 </head>
 <body>
 <div id="app" lang="tr"><div class="boot">Lifezone</div></div>
-<script>window.LZ_CONFIG = {"dataRepo":"guzelhanac-52/lifezone-data","version":"202612171057"};</script>
-<script src="vendor/preact-htm.umd.js?v=202612171057"></script>
-<script src="vendor/leaflet.js?v=202612171057"></script>
-<script src="vendor/leaflet.markercluster.js?v=202612171057"></script>
-<script src="geo.js?v=202612171057"></script>
-<script src="app.js?v=202612171057"></script>
+<script>window.LZ_CONFIG = {"dataRepo":"guzelhanac-52/lifezone-data","version":"202612171207"};</script>
+<script src="vendor/preact-htm.umd.js?v=202612171207"></script>
+<script src="vendor/leaflet.js?v=202612171207"></script>
+<script src="vendor/leaflet.markercluster.js?v=202612171207"></script>
+<script src="geo.js?v=202612171207"></script>
+<script src="app.js?v=202612171207"></script>
 <script>
 // Sayfa sabit: iOS'ta iki parmakla yakınlaştırma kapalı (harita kendi yakınlaştırmasını kullanır).
 ['gesturestart', 'gesturechange'].forEach(function (e) { document.addEventListener(e, function (ev) { if (!(ev.target.closest && ev.target.closest('.leaflet-container'))) ev.preventDefault(); }, { passive: false }); });
