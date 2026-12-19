@@ -426,9 +426,14 @@ const CLOTHES_KINDS = { 'Tişört': 'Üst Giyim', 'Gömlek': 'Üst Giyim', 'Kaza
 const CLOTHES_OPTS = Object.keys(CLOTHES_KINDS).filter((k) => k !== 'İç giyim / Çorap');
 // v0.88.1 (Ahmet): giysiye Model; Renk hazır liste (Gardırop'taki dolap görünümünde parça bu renge boyanır).
 const CLOTHES_COLORS = ['Siyah', 'Beyaz', 'Gri', 'Lacivert', 'Mavi', 'Açık mavi', 'Kırmızı', 'Bordo', 'Yeşil', 'Haki', 'Sarı', 'Turuncu', 'Mor', 'Pembe', 'Kahverengi', 'Bej', 'Krem'];
+// v0.88.3 (Ahmet seçti): dolaptaki çizimi özelleştirme: desen, ikinci renk, logo (emoji ya da kısa yazı), yazı / numara.
+const CLOTHES_PATTERNS = ['Düz', 'Yatay çizgili', 'Dikey çizgili', 'Kareli', 'Puantiyeli', 'İki renkli'];
+const CLOTHES_LOGOS = ['✔️', '⭐', '❤️', '⚽', '🏀', '🐊', '🦅', '🐎', '👑', '🔥', '⚡', '🌙', '🇹🇷'];
+const CLOTHES_LOOK = () => [fld('pattern', 'Desen', 'choice', { options: CLOTHES_PATTERNS }), fld('color2', 'İkinci renk', 'text', { suggest: CLOTHES_COLORS }),
+  fld('logo', 'Logo', 'text', { suggest: CLOTHES_LOGOS }), fld('print', 'Yazı / numara', 'text')];
 const CLOTHES = { name: 'Giysi', emoji: '👕', color: '#0369a1', acquire: true, wardrobe: true, defaultStatus: 'active', statuses: [['active', 'Gardıropta'], ['done', 'Artık yok']], category: 'Giyim',
   catBy: ['kind', Object.fromEntries(Object.entries(CLOTHES_KINDS).filter((x) => x[1]).map(([k, v]) => [k, ['Giyim', v]])), ['Giyim']],
-  fields: [fld('kind', 'Tür', 'choice', { options: CLOTHES_OPTS }), fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text'), fld('color', 'Renk', 'text', { suggest: CLOTHES_COLORS }), fld('size', 'Beden / numara', 'text'),
+  fields: [fld('kind', 'Tür', 'choice', { options: CLOTHES_OPTS }), fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text'), fld('color', 'Renk', 'text', { suggest: CLOTHES_COLORS }), ...CLOTHES_LOOK(), fld('size', 'Beden / numara', 'text'),
     fld('season', 'Mevsim', 'choice', { options: ['Yazlık', 'Kışlık', 'Mevsimlik'], seg: true })] };
 // v0.88 (Ahmet): Arşiv › Eşyalar: evdeki kalıcı eşyalar (alışverişte alınmamış eskiler de elle eklenir). Durum "Evde" / "Artık yok".
 const HOME_KINDS = ['Elektronik', 'Beyaz eşya', 'Küçük ev aleti', 'Mobilya', 'Mutfak eşyası', 'Ev tekstili', 'Aydınlatma', 'Dekorasyon', 'Banyo', 'Alet / hırdavat', 'Diğer'];
@@ -519,8 +524,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.88.2';
-const SEED_VERSION = 88;
+const APP_VERSION = 'v0.88.3';
+const SEED_VERSION = 89;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1369,6 +1374,11 @@ const Store = {
     if (v < 88 && v > 0) { // v0.88.2: giysi türlerine Atlet / İç tişört, Boxer / Külot, Çorap
       const ct = this.get('types', 'i_clothes');
       if (ct) this.save('types', { ...ct, fields: (ct.fields || []).map((f) => (f && f.id === 'kind' ? { ...f, options: CLOTHES_OPTS } : f)) });
+    }
+    if (v < 89 && v > 0) { // v0.88.3: giysiye Desen, İkinci renk, Logo, Yazı / numara (Renk'ten sonra)
+      const ct = this.get('types', 'i_clothes');
+      if (ct && !(ct.fields || []).some((f) => f && f.id === 'pattern')) { const fl = [...(ct.fields || [])], i = fl.findIndex((f) => f && f.id === 'color');
+        fl.splice(i >= 0 ? i + 1 : fl.length, 0, ...CLOTHES_LOOK()); this.save('types', { ...ct, fields: fl }); }
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -3151,6 +3161,7 @@ function ItemEditor({ typeId, id, closeAll, onSaved, onDraft, initialTitle = '' 
       <div class="field"><label for="item-start">Kullanmaya başladım</label><div class="ctl">
         <input class="in" id="item-start" type="date" value=${s.startedAt ? dayKey(s.startedAt) : ''} onChange=${(e) => e.target.value && up({ startedAt: new Date(e.target.value + 'T12:00:00').getTime() })} /></div></div></div>
       <p class="note">${(() => { const d = Q.replaceDays({ typeId: type.id, values: s.values }); return d ? html`${Math.round(d / 30)} ayda bir değişir: değiştirme günü <b>${F.shortDate((s.startedAt || Date.now()) + d * 86400000)}</b>. 7 gün kala ve günü gelince Akış'ta hatırlatırım. ` : type.replaceNever ? 'Gövde ömür boyu kullanılır, değiştirme hatırlatması yok; başlığı 6 ayda bir değişir (Fırça başlığı olarak ekle). ' : ''; })()}Yenisini seçtiğinde bu otomatik "Bitti" olur.</p>`}
+    ${type.wardrobe && html`<div class="section-h">Dolapta görünüşü</div><${WearPreview} title=${s.title} values=${s.values} />`}
     ${(type.fields || []).length > 0 && html`
       <div class="section-h">Bilgiler</div>
       <div class="group">${type.fields.filter((f) => fieldShown(f, s.values)).map((f) => html`<${FieldInput} f=${f} typeId=${type.id} value=${s.values[f.id]} onChange=${(v) => setVal(f.id, v)} />`)}</div>`}
@@ -7220,6 +7231,29 @@ function wearColor(c, key) {
   if (!t) return '#cbd5e1';
   let h = 0; for (const ch of String(key || t)) h = (h * 31 + ch.charCodeAt(0)) % 360; return `hsl(${h} 45% 60%)`;
 }
+/** Açık renk mi (yazı rengi seçmek için)? */
+function lightColor(c) { const m = /^#([0-9a-f]{6})$/i.exec(c); if (!m) return true; const n = parseInt(m[1], 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 150; }
+let wearPid = 0;
+/** v0.88.3: desen dolgusu (<defs> + fill). */
+function wearFill(it) {
+  const c = wearColor(it.color, it.title), pt = it.pattern && it.pattern !== 'Düz' ? it.pattern : null;
+  if (!pt) return { fill: c, defs: null, c };
+  const c2 = it.color2 ? wearColor(it.color2, it.color2) : lightColor(c) ? '#1f2328' : '#f7f7f2', id = 'wp' + ++wearPid;
+  const body = pt === 'Yatay çizgili' ? html`<rect width="8" height="8" fill=${c} /><rect width="8" height="3" fill=${c2} />`
+    : pt === 'Dikey çizgili' ? html`<rect width="8" height="8" fill=${c} /><rect width="3" height="8" fill=${c2} />`
+    : pt === 'Kareli' ? html`<rect width="8" height="8" fill=${c} /><rect width="8" height="3" fill=${c2} opacity=".55" /><rect width="3" height="8" fill=${c2} opacity=".55" />`
+    : pt === 'Puantiyeli' ? html`<rect width="8" height="8" fill=${c} /><circle cx="4" cy="4" r="1.6" fill=${c2} />` : null;
+  if (pt === 'İki renkli') return { fill: `url(#${id})`, c, defs: html`<defs><linearGradient id=${id} x1="0" y1="0" x2="0" y2="1"><stop offset="0.5" stop-color=${c} /><stop offset="0.5" stop-color=${c2} /></linearGradient></defs>` };
+  return { fill: `url(#${id})`, c, defs: html`<defs><pattern id=${id} width="8" height="8" patternUnits="userSpaceOnUse">${body}</pattern></defs>` };
+}
+const isEmojiLogo = (t) => /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(t || '');
+/** Logo ve yazı (göğüste logo, ortada yazı/numara). */
+function wearMarks(it, c, at) {
+  const ink = it.color2 && (!it.pattern || it.pattern === 'Düz') ? wearColor(it.color2, it.color2) : lightColor(c) ? '#1f2328' : '#ffffff';
+  const lg = (it.logo || '').trim(), pr = (it.print || '').trim();
+  return html`${lg && html`<text class="wd-logo" x=${at.lx} y=${at.ly} font-size=${isEmojiLogo(lg) ? 9 : 6} font-weight="800" text-anchor="middle" fill=${ink}>${[...lg].slice(0, isEmojiLogo(lg) ? 2 : 6).join('')}</text>`}
+    ${pr && at.px && html`<text class="wd-print" x=${at.px} y=${at.py} font-size=${pr.length <= 3 ? 16 : 8} font-weight="800" text-anchor="middle" fill=${ink} stroke=${lightColor(ink) ? 'rgba(0,0,0,.25)' : 'rgba(255,255,255,.25)'} stroke-width=".4">${pr.slice(0, 10)}</text>`}`;
+}
 const shade = (hex) => (hex.startsWith('#') && ['#1f2328', '#1e3a8a', '#374151', '#4b5563', '#7f1d1d'].includes(hex) ? 'rgba(255,255,255,.18)' : 'rgba(0,0,0,.14)');
 // Silüetler (80×110 askı alanında; askı kancası ayrı çizilir)
 const WEAR_SHAPE = {
@@ -7232,24 +7266,26 @@ const WEAR_SHAPE = {
 };
 const shapeOf = (k) => ({ 'Tişört': 'tee', 'Spor forması': 'tee', 'Gömlek': 'shirt', 'Kazak': 'sweater', 'Sweatshirt': 'sweater', 'Mont / Ceket': 'coat', 'Takım elbise': 'coat', 'Pantolon': 'pants', 'Eşofman': 'pants', 'Şort': 'shorts' }[k] || 'tee');
 function HangItem({ it, onPick }) {
-  const c = wearColor(it.color, it.title), sh = shapeOf(it.kind);
+  const sh = shapeOf(it.kind), F0 = wearFill(it), c = F0.c;
+  const at = sh === 'pants' ? { lx: 28, ly: 32 } : sh === 'shorts' ? { lx: 28, ly: 32, px: 40, py: 30 } : { lx: 50, ly: 34, px: 40, py: 66 };
   return html`<button class="wd-hang" title=${it.title} onClick=${() => onPick(it)}>
     <svg viewBox="0 0 80 112" width="62" height="88" aria-hidden="true">
       <path d="M40 2 q5 0 5 5 q0 4 -5 6 L40 14 M18 18 L40 13 L62 18" fill="none" stroke="#6b5a45" stroke-width="2.2" stroke-linecap="round" />
-      <path d=${WEAR_SHAPE[sh]} fill=${c} stroke="rgba(0,0,0,.28)" stroke-width="1.2" stroke-linejoin="round" />
+      ${F0.defs}<path d=${WEAR_SHAPE[sh]} fill=${F0.fill} stroke="rgba(0,0,0,.28)" stroke-width="1.2" stroke-linejoin="round" />
       ${sh === 'shirt' || sh === 'coat' ? html`<path d="M40 22 L40 ${sh === 'coat' ? 106 : 98}" stroke=${shade(c)} stroke-width="1.6" />` : ''}
-      ${sh === 'pants' || sh === 'shorts' ? html`<path d="M20 22 L60 22" stroke=${shade(c)} stroke-width="2" />` : html`<path d="M24 60 L56 60" stroke=${shade(c)} stroke-width="0" />`}
+      ${sh === 'pants' || sh === 'shorts' ? html`<path d="M20 22 L60 22" stroke=${shade(c)} stroke-width="2" />` : ''}
+      ${wearMarks(it, c, at)}
     </svg><span class="wd-lbl">${it.brand || it.kind}</span></button>`;
 }
 function ShelfItem({ it, onPick }) {
-  const c = wearColor(it.color, it.title), L = wearLayer(it.kind), shoe = L === 'shoes', sock = L === 'socks';
+  const L = wearLayer(it.kind), shoe = L === 'shoes', sock = L === 'socks', F0 = wearFill(it), c = F0.fill;
   return html`<button class="wd-shelf-it" title=${it.title} onClick=${() => onPick(it)}>
-    <svg viewBox="0 0 80 44" width="58" height="32" aria-hidden="true">${shoe
+    <svg viewBox="0 0 80 44" width="58" height="32" aria-hidden="true">${F0.defs}${shoe
       ? html`<path d="M6 30 Q6 14 16 12 L30 12 Q36 22 52 24 Q72 26 74 34 L74 38 L6 38 Z" fill=${c} stroke="rgba(0,0,0,.3)" stroke-width="1.2" /><path d="M6 36 L74 36" stroke=${it.cleats ? '#111' : '#f1f1f1'} stroke-width="3" />${it.cleats ? html`<path d="M14 40 v3 M28 40 v3 M50 40 v3 M64 40 v3" stroke="#111" stroke-width="2.5" />` : ''}`
       : sock ? html`<path d="M30 4 L46 4 L46 26 Q46 36 36 38 L20 40 Q12 40 12 34 Q12 28 22 27 L30 26 Z" fill=${c} stroke="rgba(0,0,0,.3)" stroke-width="1.2" />`
       : L === 'utop' ? html`<path d="M26 4 L32 4 Q40 12 48 4 L54 4 L56 16 L58 42 L22 42 L24 16 Z" fill=${c} stroke="rgba(0,0,0,.3)" stroke-width="1.2" />`
       : L === 'ubot' ? html`<path d="M14 8 L66 8 L68 20 L66 36 L46 36 L40 24 L34 36 L14 36 L12 20 Z" fill=${c} stroke="rgba(0,0,0,.3)" stroke-width="1.2" /><path d="M14 13 L66 13" stroke=${shade(c)} stroke-width="3" />`
-      : html`<path d="M14 32 Q14 8 40 8 Q66 8 66 32 Z" fill=${c} stroke="rgba(0,0,0,.3)" stroke-width="1.2" /><path d="M10 32 L74 32 Q74 38 60 38 L10 38 Z" fill=${c} stroke="rgba(0,0,0,.3)" stroke-width="1.2" />`}
+      : html`<path d="M14 32 Q14 8 40 8 Q66 8 66 32 Z" fill=${c} stroke="rgba(0,0,0,.3)" stroke-width="1.2" /><path d="M10 32 L74 32 Q74 38 60 38 L10 38 Z" fill=${c} stroke="rgba(0,0,0,.3)" stroke-width="1.2" />`}${(it.logo || it.print) && wearMarks({ ...it, print: L === 'utop' ? it.print : '' }, F0.c, shoe ? { lx: 44, ly: 30 } : L === 'acc' ? { lx: 40, ly: 26 } : sock ? { lx: 38, ly: 18 } : L === 'utop' ? { lx: 40, ly: 26, px: 40, py: 36 } : { lx: 40, ly: 26 })}
     </svg><span class="wd-lbl">${it.brand || it.kind}</span></button>`;
 }
 /** Gardırop dolabı (v0.88.2): üstten alta aksesuar rafı, dış giyim / üst giyim / alt giyim askıları, üst iç giyim / alt iç giyim / çorap rafları, en altta ayakkabılar. */
@@ -7260,12 +7296,19 @@ function WardrobeCloset({ list, onPick }) {
     ? Array.from({ length: Math.ceil(arr.length / 5) }, (_, r) => html`<div class="wd-rail-wrap"><div class="wd-rail"></div><div class="wd-hangs">${arr.slice(r * 5, r * 5 + 5).map((it) => html`<${HangItem} it=${it} onPick=${onPick} />`)}</div></div>`)
     : html`<div class=${'wd-shelf' + (k === 'shoes' ? ' wd-floor' : '')}>${arr.map((it) => html`<${ShelfItem} it=${it} onPick=${onPick} />`)}</div>`}</div>`)}</div>`;
 }
+/** v0.88.3: giysi formunda canlı önizleme (dolaptaki görünüş). */
+function WearPreview({ title, values }) {
+  const v = values || {}, it = { title, kind: v.kind || 'Tişört', brand: v.brand, color: v.color, color2: v.color2, pattern: v.pattern, logo: v.logo, print: v.print };
+  const hang = HANG_LAYERS.has(wearLayer(it.kind));
+  return html`<div class="wd-closet wd-preview" id="wd-preview"><div class=${hang ? 'wd-rail-wrap' : 'wd-shelf'} style=${{ display: 'flex', justifyContent: 'center', marginBottom: 0 }}>${hang && html`<div class="wd-rail"></div>`}
+    ${hang ? html`<${HangItem} it=${it} onPick=${() => {}} />` : html`<${ShelfItem} it=${it} onPick=${() => {}} />`}</div></div>`;
+}
 function wardrobeAll() {
   const out = [], kindOf = (l) => { const low = String(l.kind || '').toLocaleLowerCase(TR), w = low && WEAR_WORDS.find(([x]) => low.includes(x));
     return Object.keys(CLOTHES_KINDS).find((k) => pNorm(k) === pNorm(l.kind)) || (w && w[1]) || WEAR_SUB[catSubName(l.catId)] || capTR(l.kind) || 'Diğer'; };
   for (const i of Store.list('items')) {
     const v = i.values || {};
-    if (i.typeId === 'i_clothes') out.push({ key: 'i' + i.id, it: i, title: i.title || 'Adsız', kind: v.kind || 'Diğer', brand: v.brand, model: v.model, color: v.color, size: v.size, season: v.season, got: Q.itemGot(i), price: itemPrice(i), gone: i.status === 'done', gift: i.acq === 'gift', where: itemWhere(i) });
+    if (i.typeId === 'i_clothes') out.push({ key: 'i' + i.id, it: i, title: i.title || 'Adsız', kind: v.kind || 'Diğer', brand: v.brand, model: v.model, color: v.color, color2: v.color2, pattern: v.pattern, logo: v.logo, print: v.print, size: v.size, season: v.season, got: Q.itemGot(i), price: itemPrice(i), gone: i.status === 'done', gift: i.acq === 'gift', where: itemWhere(i) });
     else if (i.typeId === 'i_cleats') out.push({ key: 'i' + i.id, it: i, title: i.title || 'Krampon', kind: 'Ayakkabı', brand: v.brand, model: v.model, size: v.size, got: Q.itemGot(i), price: itemPrice(i), gone: i.status === 'done', gift: i.acq === 'gift', cleats: true, where: itemWhere(i) });
   }
   for (const { l, a } of allProdLines()) if (lineNature(l) === 'wear') out.push({ key: 'l' + l.id, l, a, title: prodName(l), kind: kindOf(l), brand: l.brand, model: l.model, size: l.qty, got: a.start, price: l.price > 0 ? l.price : 0, gone: !!l.gone, where: placeOrSite(a) });

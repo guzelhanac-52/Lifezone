@@ -1407,17 +1407,19 @@ select.in option { color: initial; }
 .wd-detail { margin-top: 2px; }
 .wd-sec-h { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #f3ece2; margin: 2px 4px 4px; }
 .wd-layer-h { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #64748b); background: rgba(0,0,0,.03); padding-top: 6px; padding-bottom: 6px; }
+.wd-preview .wd-hang svg { width: 110px; height: 156px; }
+.wd-preview .wd-shelf-it svg { width: 110px; height: 60px; }
 
 </style>
 </head>
 <body>
 <div id="app" lang="tr"><div class="boot">Lifezone</div></div>
-<script>window.LZ_CONFIG = {"dataRepo":"guzelhanac-52/lifezone-data","version":"202612191021"};</script>
-<script src="vendor/preact-htm.umd.js?v=202612191021"></script>
-<script src="vendor/leaflet.js?v=202612191021"></script>
-<script src="vendor/leaflet.markercluster.js?v=202612191021"></script>
-<script src="geo.js?v=202612191021"></script>
-<script src="app.js?v=202612191021"></script>
+<script>window.LZ_CONFIG = {"dataRepo":"guzelhanac-52/lifezone-data","version":"202612191026"};</script>
+<script src="vendor/preact-htm.umd.js?v=202612191026"></script>
+<script src="vendor/leaflet.js?v=202612191026"></script>
+<script src="vendor/leaflet.markercluster.js?v=202612191026"></script>
+<script src="geo.js?v=202612191026"></script>
+<script src="app.js?v=202612191026"></script>
 <script>
 // Sayfa sabit: iOS'ta iki parmakla yakınlaştırma kapalı (harita kendi yakınlaştırmasını kullanır).
 ['gesturestart', 'gesturechange'].forEach(function (e) { document.addEventListener(e, function (ev) { if (!(ev.target.closest && ev.target.closest('.leaflet-container'))) ev.preventDefault(); }, { passive: false }); });

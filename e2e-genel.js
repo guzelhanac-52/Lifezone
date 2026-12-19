@@ -14,7 +14,7 @@ const archOpen = async (page, t) => { for (let i = 0; i < 3 && await page.isVisi
   sh('s3', 400, 'p2', [{ id: 'l5', kind: 'Ayakkabı', brand: 'Nike', count: 1, price: 3000, catId: cat('giyim', 'ayakkabi') }, { id: 'l6', kind: 'Süt', brand: 'Pınar', count: 1, price: 30, catId: cat('yeme-icme', 'mutfak-alisverisi') }]);
   for (let i = 0; i < 5; i++) acts.push({ id: 'sl' + i, typeId: 'sleep', start: now - (i + 1) * D - 8 * 3600e3, end: now - (i + 1) * D, placeId: 'ph' });
   acts.push({ id: 'f1', typeId: 'football', start: now - 1 * D + 3600e3 * 2, end: now - 1 * D + 3600e3 * 3, placeId: 'p2', cost: { amount: 100, income: false } });
-  const items = [{ id: 'c1', typeId: 'i_clothes', title: 'Lacivert kazak', status: 'active', values: { kind: 'Kazak', brand: 'Mavi', color: 'Lacivert', season: 'Kışlık' }, buy: { date: now - 100 * D, amount: 1200 } },
+  const items = [{ id: 'c1', typeId: 'i_clothes', title: 'Lacivert kazak', status: 'active', values: { kind: 'Kazak', brand: 'Mavi', color: 'Lacivert', season: 'Kışlık', pattern: 'Yatay çizgili', color2: 'Beyaz', logo: '🐊', print: '10' }, buy: { date: now - 100 * D, amount: 1200 } },
     { id: 'c2', typeId: 'i_clothes', title: 'Şapka', status: 'active', values: { kind: 'Aksesuar' }, buy: { date: now - 50 * D, amount: 200 } },
     { id: 'k1', typeId: 'i_cleats', title: 'Nike Phantom', status: 'active', values: { brand: 'Nike' }, buy: { date: now - 200 * D, amount: 2500 } }];
   const pre = { items, activities: acts, meta: [{ id: 'prefs', homeId: 'ph' }],
@@ -53,7 +53,8 @@ const archOpen = async (page, t) => { for (let i = 0; i < 3 && await page.isVisi
   await archOpen(page, 'Gardırop'); await page.waitForTimeout(300);
   { const secs = await page.$$eval('#wd-closet .wd-sec', (x) => x.map((e) => e.dataset.layer)); ok(secs.join() === 'acc,top,shoes', 'v0.88.2: dolap bölümleri üstten alta: ' + secs.join()); }
   ok(await page.isVisible('#wd-closet') && (await page.$$('#wd-closet .wd-hang')).length === 2 && (await page.$$('#wd-closet .wd-floor .wd-shelf-it')).length === 2, 'v0.88.1: dolap görünümü (askıda 2, alt rafta 2 ayakkabı)');
-  ok(await page.evaluate(() => [...document.querySelectorAll('#wd-closet .wd-hang path')].some((p) => p.getAttribute('fill') === '#1e3a8a')), 'lacivert kazak laciverte boyalı');
+  ok(await page.evaluate(() => !!document.querySelector('#wd-closet .wd-hang [fill="#1e3a8a"]')), 'lacivert kazak laciverte boyalı');
+  ok(await page.evaluate(() => !!document.querySelector('#wd-closet pattern') && [...document.querySelectorAll('#wd-closet .wd-print')].some((t) => t.textContent === '10') && [...document.querySelectorAll('#wd-closet .wd-logo')].some((t) => t.textContent === '🐊')), 'v0.88.3: desen + logo + numara çizimde');
   await page.screenshot({ path: S + 'g-closet.png' });
   await page.locator('#wd-closet').screenshot({ path: S + 'g-closet-only.png' });
   await page.click('#wd-view .chip:has-text("Ayrıntılı")'); await page.waitForTimeout(200);
@@ -77,6 +78,13 @@ const archOpen = async (page, t) => { for (let i = 0; i < 3 && await page.isVisi
   ok((await db()).activities.find((a) => a.id === 's2').values.products.find((l) => l.id === 'l4').gone === true, 'alışverişten gelen tişört: Artık yok');
   ok(/Gardıropta\s*4 parça/.test(await all()), 'gardıropta 4 parça');
   await page.screenshot({ path: S + 'g-wardrobe.png', fullPage: true });
+  // v0.88.3: giysi formunda canlı önizleme
+  await page.click('#wd-add'); await page.waitForTimeout(300);
+  ok(await page.isVisible('#wd-preview'), 'formda dolap önizlemesi');
+  await page.selectOption('#f-pattern', 'Kareli'); await page.waitForTimeout(150);
+  ok(await page.evaluate(() => !!document.querySelector('#wd-preview pattern')), 'önizleme desenle güncellendi');
+  await page.screenshot({ path: S + 'g-preview.png' });
+  await page.evaluate(() => Nav.pop()); await page.waitForTimeout(200);
   // Eşyalar
   await archOpen(page, 'Eşyalar'); await page.waitForTimeout(300);
   const hl = await tx('#home-list');
