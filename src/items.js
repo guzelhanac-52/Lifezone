@@ -7,9 +7,14 @@ const statusLabel = (k, t) => (statusesOf(t).find((x) => x[0] === k) || [null, '
 const END_REASONS = ['Ömrünü tamamladı', 'Bozuldu', 'Kırıldı', 'Kayboldu', 'Kullanılmaz hale geldi'];
 const ymd = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 /** v0.64: kullanımı sonlandır (neden + tarih). Bitmiş olanın nedenini/tarihini değiştirmek için de açılır. */
+// v0.88.4 (Ahmet): gardıroptan çıkarırken neden (yırtılma, eskime, başkasına verme…), tarih ve not.
+const WEAR_END = ['Yırtıldı', 'Eskidi', 'Küçük geldi / olmadı', 'Lekelendi', 'Başkasına verdim', 'Bağışladım', 'Sattım', 'Kayboldu', 'Attım', 'Diğer'];
+const isWear = (t) => !!(t && (t.wardrobe || t.id === 'i_cleats'));
 function EndItemSheet({ id }) {
   const it = Store.get('items', id);
+  const wear = isWear(it && Store.get('types', it.typeId));
   const [why, setWhy] = useState((it && it.endReason) || '');
+  const [note, setNote] = useState((it && it.endNote) || '');
   const [day, setDay] = useState(ymd((it && it.status === 'done' && it.finishedAt) || Date.now()));
   if (!it) return null;
   const since = Q.itemSince(it);
@@ -17,15 +22,16 @@ function EndItemSheet({ id }) {
     const at = new Date(day + 'T12:00:00').getTime();
     if (!day || isNaN(at)) return toast('Tarihi seç');
     if (since && at < new Date(ymd(since) + 'T00:00:00').getTime()) return toast('Kullanmaya başladığın günden önce olamaz');
-    Store.save('items', { ...it, status: 'done', finishedAt: at, endReason: why || null }); Nav.pop(); toast('Kullanım sonlandı');
+    Store.save('items', { ...it, status: 'done', finishedAt: at, endReason: why || null, ...(wear ? { endNote: note.trim() || null } : {}) }); Nav.pop(); toast(wear ? 'Gardıroptan çıkarıldı' : 'Kullanım sonlandı');
   };
-  return html`<${Sheet} title="Kullanımı sonlandır" left=${html`<${Back} />`} right=${html`<button class="linkbtn" id="end-save" onClick=${save}>Kaydet</button>`}>
+  return html`<${Sheet} title=${wear ? 'Gardıroptan çıkar' : 'Kullanımı sonlandır'} left=${html`<${Back} />`} right=${html`<button class="linkbtn" id="end-save" onClick=${save}>Kaydet</button>`}>
     <div class="muted" style=${{ margin: '4px 2px 10px' }}>${it.title || 'Adsız'}${since ? ' · ' + F.shortDate(since) + ' tarihinden beri' : ''}</div>
     <div class="section-h">Neden?</div>
-    <div class="chips" id="end-why" style=${{ flexWrap: 'wrap', overflow: 'visible' }}>${END_REASONS.map((r) => html`<button class=${'chip' + (why === r ? ' on' : '')} onClick=${() => setWhy(why === r ? '' : r)}>${r}</button>`)}</div>
+    <div class="chips" id="end-why" style=${{ flexWrap: 'wrap', overflow: 'visible' }}>${(wear ? WEAR_END : END_REASONS).map((r) => html`<button class=${'chip' + (why === r ? ' on' : '')} onClick=${() => setWhy(why === r ? '' : r)}>${r}</button>`)}</div>
     <div class="section-h">Hangi gün?</div>
     <div class="group"><div class="field"><span class="lbl">Tarih</span><input class="in" type="date" id="end-date" value=${day} max=${ymd(Date.now())} onInput=${(e) => setDay(e.target.value)} /></div></div>
-    <button class="btn primary block" style=${{ marginTop: '16px' }} onClick=${save}>Sonlandır</button>
+    ${wear && html`<div class="section-h">Not</div><div class="group"><div class="field"><label for="end-note">Kime / not</label><div class="ctl"><input class="in" id="end-note" value=${note} placeholder="ör. Kardeşime verdim" autocomplete="off" onInput=${(e) => setNote(e.target.value)} /></div></div></div>`}
+    <button class="btn primary block" style=${{ marginTop: '16px' }} onClick=${save}>${wear ? 'Gardıroptan çıkar' : 'Sonlandır'}</button>
   <//>`;
 }
 
@@ -430,10 +436,17 @@ function ItemDetail({ id }) {
   const repD = Q.replaceDays(it), due = Q.replaceDue(it);
   const worn = repD && it.status === 'active' && age >= repD;
   const del = () => askConfirm(`“${it.title}” arşivden silinsin mi? ${uses.length ? 'Kullanım kayıtları kalır ama bu öğeye bağlantıları kopar.' : ''}`, 'Sil', () => { Nav.pop(); Store.remove('items', id); toast('Silindi'); });
-  const setStatus = (v) => Store.save('items', { ...it, status: v, finishedAt: v === 'done' ? it.finishedAt || Date.now() : null, startedAt: it.startedAt || (v === 'active' ? Date.now() : null) });
+  const setStatus = (v) => (v === 'done' && isWear(t) && it.status !== 'done' ? Nav.push(EndItemSheet, { id }) : Store.save('items', { ...it, status: v, finishedAt: v === 'done' ? it.finishedAt || Date.now() : null, startedAt: it.startedAt || (v === 'active' ? Date.now() : null) }));
   return html`<${Sheet} title=${t ? t.name : 'Arşiv'} right=${html`<button class="linkbtn" onClick=${() => Nav.push(ItemEditor, { id })}>Düzenle</button>`}>
     <div class="hero"><${Badge} emoji=${t && t.emoji} color=${t && t.color} size="lg" /><div><h2>${it.title || 'Adsız'}</h2><div class="muted">${t ? t.name : ''}</div></div></div>
     ${!(t && t.instant) && html`<div style=${{ marginTop: '12px' }}><${Seg} value=${it.status || 'queue'} options=${statusesOf(t)} onChange=${setStatus} /></div>`}
+    ${isWear(t) && !t.single && it.status === 'done' && html`<div class="group" id="wear-end" style=${{ marginTop: '12px' }}>
+      ${Q.itemGot(it) && html`<div class="field"><span class="lbl">Gardıroba girdi</span><div class="ctl">${F.shortDate(Q.itemGot(it))}</div></div>`}
+      ${it.finishedAt && html`<div class="field"><span class="lbl">Çıkardım</span><div class="ctl">${F.shortDate(it.finishedAt)}</div></div>`}
+      ${Q.itemGot(it) && it.finishedAt && html`<div class="field"><span class="lbl">Kullandım</span><div class="ctl num">${F.age(Math.max(0, Math.floor((it.finishedAt - Q.itemGot(it)) / 86400000)))}</div></div>`}
+      <div class="field"><span class="lbl">Neden</span><div class="ctl" id="item-why">${it.endReason || '–'}</div></div>
+      ${it.endNote && html`<div class="field"><span class="lbl">Not</span><div class="ctl">${it.endNote}</div></div>`}
+    </div><button class="btn block" id="wear-end-edit" style=${{ marginTop: '10px' }} onClick=${() => Nav.push(EndItemSheet, { id })}>✏️ Çıkarma nedenini / gününü düzenle</button>`}
     ${!!worn && html`<div class="banner warn">⚠️ ${F.age(age)} oldu. ${Math.round(repD / 30)} ayı geçti, değiştirme zamanı.</div>`}
     ${t && (t.replaceDays || t.single) && since && it.status !== 'queue' && html`<div class="group" style=${{ marginTop: '12px' }}>
       <div class="field"><span class="lbl">Ne zamandan beri</span><div class="ctl">${F.shortDate(since)}</div></div>

@@ -524,7 +524,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.88.3';
+const APP_VERSION = 'v0.88.4';
 const SEED_VERSION = 89;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -2951,9 +2951,14 @@ const statusLabel = (k, t) => (statusesOf(t).find((x) => x[0] === k) || [null, '
 const END_REASONS = ['Ömrünü tamamladı', 'Bozuldu', 'Kırıldı', 'Kayboldu', 'Kullanılmaz hale geldi'];
 const ymd = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 /** v0.64: kullanımı sonlandır (neden + tarih). Bitmiş olanın nedenini/tarihini değiştirmek için de açılır. */
+// v0.88.4 (Ahmet): gardıroptan çıkarırken neden (yırtılma, eskime, başkasına verme…), tarih ve not.
+const WEAR_END = ['Yırtıldı', 'Eskidi', 'Küçük geldi / olmadı', 'Lekelendi', 'Başkasına verdim', 'Bağışladım', 'Sattım', 'Kayboldu', 'Attım', 'Diğer'];
+const isWear = (t) => !!(t && (t.wardrobe || t.id === 'i_cleats'));
 function EndItemSheet({ id }) {
   const it = Store.get('items', id);
+  const wear = isWear(it && Store.get('types', it.typeId));
   const [why, setWhy] = useState((it && it.endReason) || '');
+  const [note, setNote] = useState((it && it.endNote) || '');
   const [day, setDay] = useState(ymd((it && it.status === 'done' && it.finishedAt) || Date.now()));
   if (!it) return null;
   const since = Q.itemSince(it);
@@ -2961,15 +2966,16 @@ function EndItemSheet({ id }) {
     const at = new Date(day + 'T12:00:00').getTime();
     if (!day || isNaN(at)) return toast('Tarihi seç');
     if (since && at < new Date(ymd(since) + 'T00:00:00').getTime()) return toast('Kullanmaya başladığın günden önce olamaz');
-    Store.save('items', { ...it, status: 'done', finishedAt: at, endReason: why || null }); Nav.pop(); toast('Kullanım sonlandı');
+    Store.save('items', { ...it, status: 'done', finishedAt: at, endReason: why || null, ...(wear ? { endNote: note.trim() || null } : {}) }); Nav.pop(); toast(wear ? 'Gardıroptan çıkarıldı' : 'Kullanım sonlandı');
   };
-  return html`<${Sheet} title="Kullanımı sonlandır" left=${html`<${Back} />`} right=${html`<button class="linkbtn" id="end-save" onClick=${save}>Kaydet</button>`}>
+  return html`<${Sheet} title=${wear ? 'Gardıroptan çıkar' : 'Kullanımı sonlandır'} left=${html`<${Back} />`} right=${html`<button class="linkbtn" id="end-save" onClick=${save}>Kaydet</button>`}>
     <div class="muted" style=${{ margin: '4px 2px 10px' }}>${it.title || 'Adsız'}${since ? ' · ' + F.shortDate(since) + ' tarihinden beri' : ''}</div>
     <div class="section-h">Neden?</div>
-    <div class="chips" id="end-why" style=${{ flexWrap: 'wrap', overflow: 'visible' }}>${END_REASONS.map((r) => html`<button class=${'chip' + (why === r ? ' on' : '')} onClick=${() => setWhy(why === r ? '' : r)}>${r}</button>`)}</div>
+    <div class="chips" id="end-why" style=${{ flexWrap: 'wrap', overflow: 'visible' }}>${(wear ? WEAR_END : END_REASONS).map((r) => html`<button class=${'chip' + (why === r ? ' on' : '')} onClick=${() => setWhy(why === r ? '' : r)}>${r}</button>`)}</div>
     <div class="section-h">Hangi gün?</div>
     <div class="group"><div class="field"><span class="lbl">Tarih</span><input class="in" type="date" id="end-date" value=${day} max=${ymd(Date.now())} onInput=${(e) => setDay(e.target.value)} /></div></div>
-    <button class="btn primary block" style=${{ marginTop: '16px' }} onClick=${save}>Sonlandır</button>
+    ${wear && html`<div class="section-h">Not</div><div class="group"><div class="field"><label for="end-note">Kime / not</label><div class="ctl"><input class="in" id="end-note" value=${note} placeholder="ör. Kardeşime verdim" autocomplete="off" onInput=${(e) => setNote(e.target.value)} /></div></div></div>`}
+    <button class="btn primary block" style=${{ marginTop: '16px' }} onClick=${save}>${wear ? 'Gardıroptan çıkar' : 'Sonlandır'}</button>
   <//>`;
 }
 
@@ -3374,10 +3380,17 @@ function ItemDetail({ id }) {
   const repD = Q.replaceDays(it), due = Q.replaceDue(it);
   const worn = repD && it.status === 'active' && age >= repD;
   const del = () => askConfirm(`“${it.title}” arşivden silinsin mi? ${uses.length ? 'Kullanım kayıtları kalır ama bu öğeye bağlantıları kopar.' : ''}`, 'Sil', () => { Nav.pop(); Store.remove('items', id); toast('Silindi'); });
-  const setStatus = (v) => Store.save('items', { ...it, status: v, finishedAt: v === 'done' ? it.finishedAt || Date.now() : null, startedAt: it.startedAt || (v === 'active' ? Date.now() : null) });
+  const setStatus = (v) => (v === 'done' && isWear(t) && it.status !== 'done' ? Nav.push(EndItemSheet, { id }) : Store.save('items', { ...it, status: v, finishedAt: v === 'done' ? it.finishedAt || Date.now() : null, startedAt: it.startedAt || (v === 'active' ? Date.now() : null) }));
   return html`<${Sheet} title=${t ? t.name : 'Arşiv'} right=${html`<button class="linkbtn" onClick=${() => Nav.push(ItemEditor, { id })}>Düzenle</button>`}>
     <div class="hero"><${Badge} emoji=${t && t.emoji} color=${t && t.color} size="lg" /><div><h2>${it.title || 'Adsız'}</h2><div class="muted">${t ? t.name : ''}</div></div></div>
     ${!(t && t.instant) && html`<div style=${{ marginTop: '12px' }}><${Seg} value=${it.status || 'queue'} options=${statusesOf(t)} onChange=${setStatus} /></div>`}
+    ${isWear(t) && !t.single && it.status === 'done' && html`<div class="group" id="wear-end" style=${{ marginTop: '12px' }}>
+      ${Q.itemGot(it) && html`<div class="field"><span class="lbl">Gardıroba girdi</span><div class="ctl">${F.shortDate(Q.itemGot(it))}</div></div>`}
+      ${it.finishedAt && html`<div class="field"><span class="lbl">Çıkardım</span><div class="ctl">${F.shortDate(it.finishedAt)}</div></div>`}
+      ${Q.itemGot(it) && it.finishedAt && html`<div class="field"><span class="lbl">Kullandım</span><div class="ctl num">${F.age(Math.max(0, Math.floor((it.finishedAt - Q.itemGot(it)) / 86400000)))}</div></div>`}
+      <div class="field"><span class="lbl">Neden</span><div class="ctl" id="item-why">${it.endReason || '–'}</div></div>
+      ${it.endNote && html`<div class="field"><span class="lbl">Not</span><div class="ctl">${it.endNote}</div></div>`}
+    </div><button class="btn block" id="wear-end-edit" style=${{ marginTop: '10px' }} onClick=${() => Nav.push(EndItemSheet, { id })}>✏️ Çıkarma nedenini / gününü düzenle</button>`}
     ${!!worn && html`<div class="banner warn">⚠️ ${F.age(age)} oldu. ${Math.round(repD / 30)} ayı geçti, değiştirme zamanı.</div>`}
     ${t && (t.replaceDays || t.single) && since && it.status !== 'queue' && html`<div class="group" style=${{ marginTop: '12px' }}>
       <div class="field"><span class="lbl">Ne zamandan beri</span><div class="ctl">${F.shortDate(since)}</div></div>
@@ -7308,10 +7321,10 @@ function wardrobeAll() {
     return Object.keys(CLOTHES_KINDS).find((k) => pNorm(k) === pNorm(l.kind)) || (w && w[1]) || WEAR_SUB[catSubName(l.catId)] || capTR(l.kind) || 'Diğer'; };
   for (const i of Store.list('items')) {
     const v = i.values || {};
-    if (i.typeId === 'i_clothes') out.push({ key: 'i' + i.id, it: i, title: i.title || 'Adsız', kind: v.kind || 'Diğer', brand: v.brand, model: v.model, color: v.color, color2: v.color2, pattern: v.pattern, logo: v.logo, print: v.print, size: v.size, season: v.season, got: Q.itemGot(i), price: itemPrice(i), gone: i.status === 'done', gift: i.acq === 'gift', where: itemWhere(i) });
-    else if (i.typeId === 'i_cleats') out.push({ key: 'i' + i.id, it: i, title: i.title || 'Krampon', kind: 'Ayakkabı', brand: v.brand, model: v.model, size: v.size, got: Q.itemGot(i), price: itemPrice(i), gone: i.status === 'done', gift: i.acq === 'gift', cleats: true, where: itemWhere(i) });
+    if (i.typeId === 'i_clothes') out.push({ key: 'i' + i.id, it: i, title: i.title || 'Adsız', kind: v.kind || 'Diğer', brand: v.brand, model: v.model, color: v.color, color2: v.color2, pattern: v.pattern, logo: v.logo, print: v.print, size: v.size, season: v.season, got: Q.itemGot(i), price: itemPrice(i), gone: i.status === 'done', gift: i.acq === 'gift', where: itemWhere(i), why: i.endReason, goneAt: i.status === 'done' ? i.finishedAt : null, endNote: i.endNote });
+    else if (i.typeId === 'i_cleats') out.push({ key: 'i' + i.id, it: i, title: i.title || 'Krampon', kind: 'Ayakkabı', brand: v.brand, model: v.model, size: v.size, got: Q.itemGot(i), price: itemPrice(i), gone: i.status === 'done', gift: i.acq === 'gift', cleats: true, where: itemWhere(i), why: i.endReason, goneAt: i.status === 'done' ? i.finishedAt : null });
   }
-  for (const { l, a } of allProdLines()) if (lineNature(l) === 'wear') out.push({ key: 'l' + l.id, l, a, title: prodName(l), kind: kindOf(l), brand: l.brand, model: l.model, size: l.qty, got: a.start, price: l.price > 0 ? l.price : 0, gone: !!l.gone, where: placeOrSite(a) });
+  for (const { l, a } of allProdLines()) if (lineNature(l) === 'wear') out.push({ key: 'l' + l.id, l, a, title: prodName(l), kind: kindOf(l), brand: l.brand, model: l.model, size: l.qty, got: a.start, price: l.price > 0 ? l.price : 0, gone: !!l.gone, where: placeOrSite(a), why: l.goneWhy, goneAt: l.goneAt });
   return out.sort((x, y) => (y.got || 0) - (x.got || 0));
 }
 function Wardrobe() {
@@ -7321,6 +7334,7 @@ function Wardrobe() {
   const [gone, setGone] = useState(false);
   const [open, setOpen] = useState(null);
   const [view, setView] = useState('closet');
+  const [ending, setEnding] = useState(null);
   const all = wardrobeAll();
   const have = all.filter((i) => !i.gone);
   const inGrp = (i) => !grp || wearLayer(i.kind) === grp;
@@ -7357,23 +7371,28 @@ function Wardrobe() {
     ${view === 'closet' && list.length > 0 && html`<${WardrobeCloset} list=${list} onPick=${(it) => { if (it.it) Nav.push(ItemDetail, { id: it.it.id }); else { setView('detail'); setOpen(it.key); } }} />`}
     ${view !== 'closet' && list.length > 0 ? html`<div class="group" id="wd-list">${list.map((it, ix) => html`${!grp && (ix === 0 || wearLayer(list[ix - 1].kind) !== wearLayer(it.kind)) && html`<div class="row wd-layer-h">${WEAR_LAYERS[LAYER_ORDER[wearLayer(it.kind)]][2]} ${WEAR_LAYERS[LAYER_ORDER[wearLayer(it.kind)]][1]}</div>`}<button class="row tap" onClick=${() => tap(it)}>
         <span class="badge" style=${{ '--c': wearColor(it.color, it.title), border: '1px solid rgba(0,0,0,.12)' }}>${wearEmoji(it.kind)}</span>
-        <div class="main"><div class="title">${it.title}</div><div class="sub">${[it.cleats ? 'Krampon' : it.kind, it.brand, it.model, it.color].filter(Boolean).join(' · ')}</div>
-          ${view === 'detail' && html`<div class="sub wd-detail">${[it.price > 0 ? F.money(it.price) : null, it.where ? '📍 ' + it.where : null, it.got ? '📅 ' + F.shortDate(it.got) : null, it.size ? 'Beden ' + it.size : null, it.season, it.gift ? '🎁 hediye' : null].filter(Boolean).join(' · ') || 'Satın alma bilgisi yok'}</div>`}</div>
+        <div class="main"><div class="title">${it.title}</div><div class="sub">${[it.cleats ? 'Krampon' : it.kind, it.brand, it.model, it.color, view === 'list' && it.gone ? '🚪 ' + (it.why || 'çıkarıldı') : null].filter(Boolean).join(' · ')}</div>
+          ${view === 'detail' && html`<div class="sub wd-detail">${[it.gone ? '🚪 ' + [it.why || 'Çıkarıldı', it.goneAt ? F.shortDate(it.goneAt) : null, it.endNote].filter(Boolean).join(', ') : null, it.price > 0 ? F.money(it.price) : null, it.where ? '📍 ' + it.where : null, it.got ? '📅 ' + F.shortDate(it.got) : null, it.size ? 'Beden ' + it.size : null, it.season, it.gift ? '🎁 hediye' : null].filter(Boolean).join(' · ') || 'Satın alma bilgisi yok'}</div>`}</div>
         ${view === 'list' && it.price > 0 && html`<div class="end expense">${F.money(it.price)}</div>`}</button>
       ${open === it.key && it.l && html`<div class="row" style=${{ gap: '14px' }}>
-        <button class="linkbtn small" id="wd-line-gone" onClick=${() => setProdLine(it.a, it.l.id, { gone: !it.gone })}>${it.gone ? 'Hâlâ gardıropta' : 'Artık yok'}</button>
-        <button class="linkbtn small" onClick=${() => Nav.push(ActivityDetail, { id: it.a.id })}>Alışverişi aç</button></div>`}`)}</div>`
+        <button class="linkbtn small" id="wd-line-gone" onClick=${() => (it.gone ? setProdLine(it.a, it.l.id, { gone: false, goneWhy: null, goneAt: null }) : setEnding(ending === it.key ? null : it.key))}>${it.gone ? 'Hâlâ gardıropta' : 'Artık yok'}</button>
+        <button class="linkbtn small" onClick=${() => Nav.push(ActivityDetail, { id: it.a.id })}>Alışverişi aç</button></div>
+      ${(it.gone || ending === it.key) && html`<div class="row" style=${{ display: 'block' }}><div class="muted small">Neden çıkardın?</div><div class="chips" id="wd-line-why" style=${{ flexWrap: 'wrap', overflow: 'visible', marginTop: '6px' }}>${WEAR_END.map((r) => html`<button class=${'chip' + (it.why === r ? ' on' : '')} onClick=${() => { setProdLine(it.a, it.l.id, it.gone ? { goneWhy: it.why === r ? null : r } : { gone: true, goneWhy: r, goneAt: Date.now() }); setEnding(null); }}>${r}</button>`)}</div></div>`}`}`)}</div>`
       : list.length ? '' : html`<div class="group"><div class="row muted">${gone ? 'Elden çıkardığın giysi yok.' : 'Bu türde giysi yok.'}</div></div>`}
     ${all.some((i) => i.price) && html`<${TheatreCount} all=${asSpend(all)} u="parça" w=${['giyim harcaması', 'alınan parça']} idp="wd" defUnit="year" whatL=${['Parça sayısı', 'Harcama']} />
       <p class="note">Yılda ortalama ${F.money(sumP(all) / years)} · ${Math.round((all.length / years) * 10) / 10} parça.</p>`}
     ${priced.length > 0 && html`<div class="section-h">En pahalı parçalar</div><div id="wd-exp"><${HBars} rows=${priced.map((i) => ({ name: i.title, value: i.price }))} fmt=${F.money} tone="expense" /></div>`}
     ${oldest.length > 0 && html`<div class="section-h">En eski parçalar</div><div class="group">${oldest.map((i) => html`<div class="field"><span class="lbl">${i.title}</span><div class="ctl num">${ageText(i.got)}</div></div>`)}</div>`}
+    ${all.some((i) => i.gone) && (() => { const g = all.filter((i) => i.gone), o = {}; for (const i of g) { const k = i.why || 'Nedeni yazılmamış'; o[k] = (o[k] || 0) + 1; }
+      const life = g.filter((i) => i.got && i.goneAt && i.goneAt >= i.got).map((i) => (i.goneAt - i.got) / 86400000);
+      return html`<div class="section-h">Gardıroptan çıkanlar <span class="right muted">${g.length} parça</span></div><div id="wd-why"><${HBars} rows=${Object.entries(o).sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value }))} fmt=${(v) => v + ' parça'} /></div>
+        ${life.length > 0 && html`<p class="note">Bir parçayı ortalama ${F.age(Math.round(life.reduce((t, x) => t + x, 0) / life.length))} kullanıyorsun.</p>`}`; })()}
     ${Object.keys(spendKind).length > 0 && html`<div class="section-h">Türlere göre harcama</div><${HBars} rows=${Object.entries(spendKind).sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value }))} fmt=${F.money} tone="expense" />`}
     ${brands.length > 1 && html`<div class="section-h">Markalar</div><${HBars} rows=${brands.slice(0, 8)} fmt=${(v) => v + ' parça'} />`}
     ${colors.length > 1 && html`<div class="section-h">Renkler</div><${HBars} rows=${colors.slice(0, 8)} fmt=${(v) => v + ' parça'} />`}
     ${seasons.length > 0 && html`<div class="section-h">Mevsim</div><${HBars} rows=${seasons} fmt=${(v) => v + ' parça'} />`}
     ${Object.keys(where).length > 0 && html`<div class="section-h">Nereden aldım</div><${HBars} rows=${Object.entries(where).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, value]) => ({ name, value }))} fmt=${F.money} tone="expense" />`}
-    <p class="note">Bir giysiyi artık kullanmıyorsan sayfasında “Artık yok” seç; geçmiş harcaması kalır, gardırop sayısından düşer. Alışverişte Giyim kategorisiyle aldığın ürünler ve kramponların da burada.</p>
+    <p class="note">Bir giysiyi artık kullanmıyorsan sayfasında “Artık yok” seç; nedenini (yırtıldı, eskidi, başkasına verdim…) ve gününü sorar. Geçmiş harcaması kalır, gardırop sayısından düşer. Alışverişte Giyim kategorisiyle aldığın ürünler ve kramponların da burada.</p>
   `;
 }
 

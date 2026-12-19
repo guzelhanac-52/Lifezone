@@ -32,6 +32,10 @@ const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri d
   await page.screenshot({ path: S + 'wd2.png', fullPage: true });
   await page.click('.row:has-text("Beyaz sneaker")'); await page.waitForTimeout(300); await page.screenshot({ path: S + 'wd3.png', fullPage: true });
   await page.click('.sheet:last-child .seg button:has-text("Artık yok")'); await page.waitForTimeout(200);
+  // v0.88.4: neden + not sorulur
+  await page.click('#end-why .chip:has-text("Başkasına verdim")'); await page.fill('#end-note', 'Kardeşime'); await page.click('#end-save'); await page.waitForTimeout(300);
+  { const x = (await db()).items.find((i) => i.title === 'Beyaz sneaker'); console.log((x.endReason === 'Başkasına verdim' && x.endNote === 'Kardeşime' && x.finishedAt ? 'OK' : 'FAIL') + ' çıkarma nedeni/not: ' + x.endReason + ' / ' + x.endNote); }
+  console.log(((await page.textContent('#item-why')) === 'Başkasına verdim' ? 'OK' : 'FAIL') + ' detayda neden');
   console.log('gone status:', (await db()).items.find((i) => i.title === 'Beyaz sneaker').status);
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();
 })();

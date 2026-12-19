@@ -74,8 +74,10 @@ const archOpen = async (page, t) => { for (let i = 0; i < 3 && await page.isVisi
   await page.click('#wd-view .chip:has-text("Liste")'); await page.waitForTimeout(200);
   { const h = await page.$$eval('#wd-list .wd-layer-h', (x) => x.map((e) => e.textContent.trim())); ok(h.join('|') === '🧢 Aksesuar|👕 Üst giyim|👟 Ayakkabı', 'v0.88.2: liste kategori kategori: ' + h.join('|')); }
   ok(/3\.000/.test(await tx('#wd-exp')), 'en pahalı parçalar');
-  await page.click('#wd-list .row:has-text("Tişört")'); await page.waitForTimeout(200); await page.click('#wd-line-gone'); await page.waitForTimeout(200);
+  await page.click('#wd-list .row:has-text("Tişört")'); await page.waitForTimeout(200); await page.click('#wd-line-gone'); await page.waitForTimeout(200); await page.click('#wd-line-why .chip:has-text("Yırtıldı")'); await page.waitForTimeout(200);
   ok((await db()).activities.find((a) => a.id === 's2').values.products.find((l) => l.id === 'l4').gone === true, 'alışverişten gelen tişört: Artık yok');
+  ok((await db()).activities.find((a) => a.id === 's2').values.products.find((l) => l.id === 'l4').goneWhy === 'Yırtıldı', 'v0.88.4: çıkarma nedeni Yırtıldı');
+  ok(/Yırtıldı\s*1 parça/.test(await tx('#wd-why')), 'gardıroptan çıkanlar nedenleri: ' + await tx('#wd-why'));
   ok(/Gardıropta\s*4 parça/.test(await all()), 'gardıropta 4 parça');
   await page.screenshot({ path: S + 'g-wardrobe.png', fullPage: true });
   // v0.88.3: giysi formunda canlı önizleme
