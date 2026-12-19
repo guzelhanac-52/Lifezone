@@ -712,3 +712,5 @@ select.in option { color: initial; }
 .wd-lbl { font-size: 10px; color: #57534e; max-width: 62px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wd-empty { color: #a8a29e; font-size: 13px; padding: 40px 10px; }
 .wd-detail { margin-top: 2px; }
+.wd-sec-h { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #f3ece2; margin: 2px 4px 4px; }
+.wd-layer-h { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #64748b); background: rgba(0,0,0,.03); padding-top: 6px; padding-bottom: 6px; }

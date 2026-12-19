@@ -51,6 +51,7 @@ const archOpen = async (page, t) => { for (let i = 0; i < 3 && await page.isVisi
   await page.screenshot({ path: S + 'g-genel.png', fullPage: true });
   // Gardırop
   await archOpen(page, 'Gardırop'); await page.waitForTimeout(300);
+  { const secs = await page.$$eval('#wd-closet .wd-sec', (x) => x.map((e) => e.dataset.layer)); ok(secs.join() === 'acc,top,shoes', 'v0.88.2: dolap bölümleri üstten alta: ' + secs.join()); }
   ok(await page.isVisible('#wd-closet') && (await page.$$('#wd-closet .wd-hang')).length === 2 && (await page.$$('#wd-closet .wd-floor .wd-shelf-it')).length === 2, 'v0.88.1: dolap görünümü (askıda 2, alt rafta 2 ayakkabı)');
   ok(await page.evaluate(() => [...document.querySelectorAll('#wd-closet .wd-hang path')].some((p) => p.getAttribute('fill') === '#1e3a8a')), 'lacivert kazak laciverte boyalı');
   await page.screenshot({ path: S + 'g-closet.png' });
@@ -63,11 +64,14 @@ const archOpen = async (page, t) => { for (let i = 0; i < 3 && await page.isVisi
   ok(/Lacivert kazak/.test(wl) && /Nike Phantom/.test(wl) && /Tişört/.test(wl) && /Ayakkabı · Nike/.test(wl), 'gardırop: giysi + krampon + alışverişten tişört/ayakkabı: ' + wl.slice(0, 200));
   ok(!/Televizyon|Süt/.test(wl), 'gardıropta ev eşyası/gıda yok');
   ok(/Gardıropta\s*5 parça/.test(await all()), 'gardıropta 5 parça');
-  await page.click('#wd-grp .chip:has-text("Ayakkabılar")'); await page.waitForTimeout(200);
+  await page.click('#wd-grp .chip:has-text("Ayakkabı")'); await page.waitForTimeout(200);
   ok((await page.$$('#wd-list > .row')).length === 2, 'Ayakkabılar: 2 (krampon + Nike)');
-  await page.click('#wd-grp .chip:has-text("Aksesuarlar")'); await page.waitForTimeout(200);
+  await page.click('#wd-grp .chip:has-text("Aksesuar")'); await page.waitForTimeout(200);
   ok(/Şapka/.test(await tx('#wd-list')) && (await page.$$('#wd-list > .row')).length === 1, 'Aksesuarlar: şapka');
   await page.click('#wd-grp .chip:has-text("Hepsi")'); await page.waitForTimeout(200);
+  { const secs = await page.$$eval('#wd-closet .wd-sec', (x) => x.map((e) => e.dataset.layer)); }
+  await page.click('#wd-view .chip:has-text("Liste")'); await page.waitForTimeout(200);
+  { const h = await page.$$eval('#wd-list .wd-layer-h', (x) => x.map((e) => e.textContent.trim())); ok(h.join('|') === '🧢 Aksesuar|👕 Üst giyim|👟 Ayakkabı', 'v0.88.2: liste kategori kategori: ' + h.join('|')); }
   ok(/3\.000/.test(await tx('#wd-exp')), 'en pahalı parçalar');
   await page.click('#wd-list .row:has-text("Tişört")'); await page.waitForTimeout(200); await page.click('#wd-line-gone'); await page.waitForTimeout(200);
   ok((await db()).activities.find((a) => a.id === 's2').values.products.find((l) => l.id === 'l4').gone === true, 'alışverişten gelen tişört: Artık yok');

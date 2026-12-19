@@ -420,12 +420,15 @@ const ADD_ORDER = [['sleep'], ['brush'], ['shower'],
   ['travel', { label: 'Şehirlerarası seyahat', pin: true }], ['shopping', { pin: true }], ['visit', { pin: true }]];
 // Gardırop: satın alınca (ya da hediye gelince) eklenir; durum "Gardıropta" / "Artık yok". Gider kategorisi giysi türüne göre.
 const CLOTHES_KINDS = { 'Tişört': 'Üst Giyim', 'Gömlek': 'Üst Giyim', 'Kazak': 'Üst Giyim', 'Sweatshirt': 'Üst Giyim', 'Mont / Ceket': 'Üst Giyim', 'Takım elbise': 'Üst Giyim', 'Spor forması': 'Üst Giyim',
-  'Pantolon': 'Alt Giyim', 'Şort': 'Alt Giyim', 'Eşofman': 'Alt Giyim', 'Ayakkabı': 'Ayakkabı', 'İç giyim / Çorap': 'İç Giyim', 'Aksesuar': 'Aksesuar', 'Diğer': null };
+  'Pantolon': 'Alt Giyim', 'Şort': 'Alt Giyim', 'Eşofman': 'Alt Giyim', 'Atlet / İç tişört': 'İç Giyim', 'Boxer / Külot': 'İç Giyim', 'Çorap': 'İç Giyim', 'Ayakkabı': 'Ayakkabı',
+  'İç giyim / Çorap': 'İç Giyim', 'Aksesuar': 'Aksesuar', 'Diğer': null };
+// v0.88.2 (Ahmet): Gardırop kategorileri; eski 'İç giyim / Çorap' seçilmez (eski kayıtlarda durur, Çorap rafına düşer).
+const CLOTHES_OPTS = Object.keys(CLOTHES_KINDS).filter((k) => k !== 'İç giyim / Çorap');
 // v0.88.1 (Ahmet): giysiye Model; Renk hazır liste (Gardırop'taki dolap görünümünde parça bu renge boyanır).
 const CLOTHES_COLORS = ['Siyah', 'Beyaz', 'Gri', 'Lacivert', 'Mavi', 'Açık mavi', 'Kırmızı', 'Bordo', 'Yeşil', 'Haki', 'Sarı', 'Turuncu', 'Mor', 'Pembe', 'Kahverengi', 'Bej', 'Krem'];
 const CLOTHES = { name: 'Giysi', emoji: '👕', color: '#0369a1', acquire: true, wardrobe: true, defaultStatus: 'active', statuses: [['active', 'Gardıropta'], ['done', 'Artık yok']], category: 'Giyim',
   catBy: ['kind', Object.fromEntries(Object.entries(CLOTHES_KINDS).filter((x) => x[1]).map(([k, v]) => [k, ['Giyim', v]])), ['Giyim']],
-  fields: [fld('kind', 'Tür', 'choice', { options: Object.keys(CLOTHES_KINDS) }), fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text'), fld('color', 'Renk', 'text', { suggest: CLOTHES_COLORS }), fld('size', 'Beden / numara', 'text'),
+  fields: [fld('kind', 'Tür', 'choice', { options: CLOTHES_OPTS }), fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text'), fld('color', 'Renk', 'text', { suggest: CLOTHES_COLORS }), fld('size', 'Beden / numara', 'text'),
     fld('season', 'Mevsim', 'choice', { options: ['Yazlık', 'Kışlık', 'Mevsimlik'], seg: true })] };
 // v0.88 (Ahmet): Arşiv › Eşyalar: evdeki kalıcı eşyalar (alışverişte alınmamış eskiler de elle eklenir). Durum "Evde" / "Artık yok".
 const HOME_KINDS = ['Elektronik', 'Beyaz eşya', 'Küçük ev aleti', 'Mobilya', 'Mutfak eşyası', 'Ev tekstili', 'Aydınlatma', 'Dekorasyon', 'Banyo', 'Alet / hırdavat', 'Diğer'];
@@ -516,8 +519,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.88.1';
-const SEED_VERSION = 87;
+const APP_VERSION = 'v0.88.2';
+const SEED_VERSION = 88;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1362,6 +1365,10 @@ const Store = {
       if (ct) { let fl = (ct.fields || []).map((f) => (f && f.id === 'color' && !f.suggest ? { ...f, suggest: CLOTHES_COLORS } : f));
         if (!fl.some((f) => f && f.id === 'model')) { const i = fl.findIndex((f) => f && f.id === 'brand'); fl.splice(i >= 0 ? i + 1 : fl.length, 0, fld('model', 'Model', 'text')); }
         this.save('types', { ...ct, fields: fl }); }
+    }
+    if (v < 88 && v > 0) { // v0.88.2: giysi türlerine Atlet / İç tişört, Boxer / Külot, Çorap
+      const ct = this.get('types', 'i_clothes');
+      if (ct) this.save('types', { ...ct, fields: (ct.fields || []).map((f) => (f && f.id === 'kind' ? { ...f, options: CLOTHES_OPTS } : f)) });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -7178,9 +7185,17 @@ function AllergyList() {
 // ---------- Gardırop ----------
 // v0.88 (Ahmet): satın aldığım giysiler, ayakkabılar, giyim aksesuarları: elle eklenen giysiler + kramponlar + alışverişte Giyim kategorisindeki ürünler.
 const WEAR_SUB = { 'Ayakkabı': 'Ayakkabı', 'Aksesuar': 'Aksesuar', 'İç Giyim': 'İç giyim / Çorap' };
-const WEAR_GROUPS = [['', 'Hepsi'], ['clothes', 'Giysiler'], ['shoes', 'Ayakkabılar'], ['acc', 'Aksesuarlar']];
+// v0.88.2 (Ahmet): kategori kategori; dolapta alttan üste: ayakkabı, çorap, alt iç giyim, üst iç giyim, alt giyim, üst giyim, dış giyim (aksesuar en üst rafta).
+const WEAR_LAYERS = [['acc', 'Aksesuar', '🧢'], ['outer', 'Dış giyim', '🧥'], ['top', 'Üst giyim', '👕'], ['bottom', 'Alt giyim', '👖'], ['utop', 'Üst iç giyim', '🎽'], ['ubot', 'Alt iç giyim', '🩲'], ['socks', 'Çorap', '🧦'], ['shoes', 'Ayakkabı', '👟']];
+const KIND_LAYER = { 'Mont / Ceket': 'outer', 'Takım elbise': 'outer', 'Pantolon': 'bottom', 'Şort': 'bottom', 'Eşofman': 'bottom', 'Atlet / İç tişört': 'utop', 'Boxer / Külot': 'ubot', 'Çorap': 'socks', 'İç giyim / Çorap': 'socks', 'Ayakkabı': 'shoes', 'Aksesuar': 'acc' };
+const wearLayer = (k) => KIND_LAYER[k] || 'top';
+const LAYER_ORDER = Object.fromEntries(WEAR_LAYERS.map((x, i) => [x[0], i]));
+// Alışverişteki ürün cinsinden tür tahmini
+const WEAR_WORDS = [['çorap', 'Çorap'], ['boxer', 'Boxer / Külot'], ['külot', 'Boxer / Külot'], ['slip', 'Boxer / Külot'], ['atlet', 'Atlet / İç tişört'], ['fanila', 'Atlet / İç tişört'], ['iç tişört', 'Atlet / İç tişört'], ['mont', 'Mont / Ceket'], ['ceket', 'Mont / Ceket'],
+  ['kaban', 'Mont / Ceket'], ['yağmurluk', 'Mont / Ceket'], ['pantolon', 'Pantolon'], ['jean', 'Pantolon'], ['şort', 'Şort'], ['eşofman', 'Eşofman'], ['tişört', 'Tişört'], ['gömlek', 'Gömlek'], ['kazak', 'Kazak'], ['hırka', 'Kazak'], ['sweat', 'Sweatshirt'], ['forma', 'Spor forması'],
+  ['ayakkabı', 'Ayakkabı'], ['sneaker', 'Ayakkabı'], ['terlik', 'Ayakkabı'], ['çizme', 'Ayakkabı'], ['şapka', 'Aksesuar'], ['bere', 'Aksesuar'], ['kemer', 'Aksesuar'], ['atkı', 'Aksesuar'], ['eldiven', 'Aksesuar']];
 const wearGroup = (k) => (k === 'Ayakkabı' ? 'shoes' : k === 'Aksesuar' ? 'acc' : 'clothes');
-const wearEmoji = (k) => (k === 'Ayakkabı' ? '👟' : k === 'Pantolon' || k === 'Şort' || k === 'Eşofman' ? '👖' : k === 'Mont / Ceket' ? '🧥' : k === 'Aksesuar' ? '🧢' : k === 'İç giyim / Çorap' ? '🧦' : '👕');
+const wearEmoji = (k) => (k === 'Atlet / İç tişört' ? '🎽' : k === 'Boxer / Külot' ? '🩲' : k === 'Çorap' ? '🧦' : 0) || (k === 'Ayakkabı' ? '👟' : k === 'Pantolon' || k === 'Şort' || k === 'Eşofman' ? '👖' : k === 'Mont / Ceket' ? '🧥' : k === 'Aksesuar' ? '🧢' : k === 'İç giyim / Çorap' ? '🧦' : '👕');
 /** Eşyanın fiyatı: kendi alış tutarı, yoksa bağlı alışverişin ürün satırından. */
 function itemPrice(i) {
   if (i.buy && i.buy.amount > 0) return i.buy.amount;
@@ -7227,26 +7242,27 @@ function HangItem({ it, onPick }) {
     </svg><span class="wd-lbl">${it.brand || it.kind}</span></button>`;
 }
 function ShelfItem({ it, onPick }) {
-  const c = wearColor(it.color, it.title), shoe = it.kind === 'Ayakkabı', sock = it.kind === 'İç giyim / Çorap';
+  const c = wearColor(it.color, it.title), L = wearLayer(it.kind), shoe = L === 'shoes', sock = L === 'socks';
   return html`<button class="wd-shelf-it" title=${it.title} onClick=${() => onPick(it)}>
     <svg viewBox="0 0 80 44" width="58" height="32" aria-hidden="true">${shoe
       ? html`<path d="M6 30 Q6 14 16 12 L30 12 Q36 22 52 24 Q72 26 74 34 L74 38 L6 38 Z" fill=${c} stroke="rgba(0,0,0,.3)" stroke-width="1.2" /><path d="M6 36 L74 36" stroke=${it.cleats ? '#111' : '#f1f1f1'} stroke-width="3" />${it.cleats ? html`<path d="M14 40 v3 M28 40 v3 M50 40 v3 M64 40 v3" stroke="#111" stroke-width="2.5" />` : ''}`
       : sock ? html`<path d="M30 4 L46 4 L46 26 Q46 36 36 38 L20 40 Q12 40 12 34 Q12 28 22 27 L30 26 Z" fill=${c} stroke="rgba(0,0,0,.3)" stroke-width="1.2" />`
+      : L === 'utop' ? html`<path d="M26 4 L32 4 Q40 12 48 4 L54 4 L56 16 L58 42 L22 42 L24 16 Z" fill=${c} stroke="rgba(0,0,0,.3)" stroke-width="1.2" />`
+      : L === 'ubot' ? html`<path d="M14 8 L66 8 L68 20 L66 36 L46 36 L40 24 L34 36 L14 36 L12 20 Z" fill=${c} stroke="rgba(0,0,0,.3)" stroke-width="1.2" /><path d="M14 13 L66 13" stroke=${shade(c)} stroke-width="3" />`
       : html`<path d="M14 32 Q14 8 40 8 Q66 8 66 32 Z" fill=${c} stroke="rgba(0,0,0,.3)" stroke-width="1.2" /><path d="M10 32 L74 32 Q74 38 60 38 L10 38 Z" fill=${c} stroke="rgba(0,0,0,.3)" stroke-width="1.2" />`}
     </svg><span class="wd-lbl">${it.brand || it.kind}</span></button>`;
 }
-/** Gardırop dolabı: üst raf aksesuar, askıda giysiler, alt raf ayakkabılar (çorap/iç giyim üst rafta). */
+/** Gardırop dolabı (v0.88.2): üstten alta aksesuar rafı, dış giyim / üst giyim / alt giyim askıları, üst iç giyim / alt iç giyim / çorap rafları, en altta ayakkabılar. */
+const HANG_LAYERS = new Set(['outer', 'top', 'bottom']);
 function WardrobeCloset({ list, onPick }) {
-  const top = list.filter((i) => i.kind === 'Aksesuar' || i.kind === 'İç giyim / Çorap'), shoes = list.filter((i) => i.kind === 'Ayakkabı'), hang = list.filter((i) => !top.includes(i) && !shoes.includes(i));
-  return html`<div class="wd-closet" id="wd-closet">
-    ${top.length > 0 && html`<div class="wd-shelf">${top.map((it) => html`<${ShelfItem} it=${it} onPick=${onPick} />`)}</div>`}
-    ${hang.length ? Array.from({ length: Math.ceil(hang.length / 5) }, (_, r) => html`<div class="wd-rail-wrap"><div class="wd-rail"></div><div class="wd-hangs">${hang.slice(r * 5, r * 5 + 5).map((it) => html`<${HangItem} it=${it} onPick=${onPick} />`)}</div></div>`)
-      : html`<div class="wd-rail-wrap"><div class="wd-rail"></div><span class="wd-empty">Askıda giysi yok</span></div>`}
-    ${shoes.length > 0 && html`<div class="wd-shelf wd-floor">${shoes.map((it) => html`<${ShelfItem} it=${it} onPick=${onPick} />`)}</div>`}
-  </div>`;
+  const secs = WEAR_LAYERS.map(([k, n]) => [k, n, list.filter((i) => wearLayer(i.kind) === k)]).filter((x) => x[2].length);
+  return html`<div class="wd-closet" id="wd-closet">${secs.map(([k, n, arr]) => html`<div class="wd-sec" data-layer=${k}><div class="wd-sec-h">${n}</div>${HANG_LAYERS.has(k)
+    ? Array.from({ length: Math.ceil(arr.length / 5) }, (_, r) => html`<div class="wd-rail-wrap"><div class="wd-rail"></div><div class="wd-hangs">${arr.slice(r * 5, r * 5 + 5).map((it) => html`<${HangItem} it=${it} onPick=${onPick} />`)}</div></div>`)
+    : html`<div class=${'wd-shelf' + (k === 'shoes' ? ' wd-floor' : '')}>${arr.map((it) => html`<${ShelfItem} it=${it} onPick=${onPick} />`)}</div>`}</div>`)}</div>`;
 }
 function wardrobeAll() {
-  const out = [], kindOf = (l) => Object.keys(CLOTHES_KINDS).find((k) => pNorm(k) === pNorm(l.kind)) || WEAR_SUB[catSubName(l.catId)] || capTR(l.kind) || 'Diğer';
+  const out = [], kindOf = (l) => { const low = String(l.kind || '').toLocaleLowerCase(TR), w = low && WEAR_WORDS.find(([x]) => low.includes(x));
+    return Object.keys(CLOTHES_KINDS).find((k) => pNorm(k) === pNorm(l.kind)) || (w && w[1]) || WEAR_SUB[catSubName(l.catId)] || capTR(l.kind) || 'Diğer'; };
   for (const i of Store.list('items')) {
     const v = i.values || {};
     if (i.typeId === 'i_clothes') out.push({ key: 'i' + i.id, it: i, title: i.title || 'Adsız', kind: v.kind || 'Diğer', brand: v.brand, model: v.model, color: v.color, size: v.size, season: v.season, got: Q.itemGot(i), price: itemPrice(i), gone: i.status === 'done', gift: i.acq === 'gift', where: itemWhere(i) });
@@ -7264,8 +7280,9 @@ function Wardrobe() {
   const [view, setView] = useState('closet');
   const all = wardrobeAll();
   const have = all.filter((i) => !i.gone);
-  const inGrp = (i) => !grp || wearGroup(i.kind) === grp;
-  const list = (gone ? all.filter((i) => i.gone) : have).filter(inGrp).filter((i) => !kf || i.kind === kf);
+  const inGrp = (i) => !grp || wearLayer(i.kind) === grp;
+  const list = (gone ? all.filter((i) => i.gone) : have).filter(inGrp).filter((i) => !kf || i.kind === kf).sort((a, b) => LAYER_ORDER[wearLayer(a.kind)] - LAYER_ORDER[wearLayer(b.kind)] || (b.got || 0) - (a.got || 0));
+  const lc = (g) => have.filter((i) => !g || wearLayer(i.kind) === g).length;
   const y0 = new Date(new Date().getFullYear(), 0, 1).getTime();
   const thisYear = all.filter((i) => i.got >= y0);
   const sumP = (arr) => arr.reduce((t, i) => t + i.price, 0);
@@ -7289,13 +7306,13 @@ function Wardrobe() {
       <${Tile} k="Giysi" v=${gc('clothes')} /><${Tile} k="Ayakkabı" v=${gc('shoes')} /><${Tile} k="Aksesuar" v=${gc('acc')} />
     </div>`}
     <div style=${{ marginTop: '10px' }}><button class="btn primary block" id="wd-add" onClick=${() => Nav.push(ItemEditor, { typeId: 'i_clothes' })}>+ Giysi ekle</button></div>
-    <div class="chips" id="wd-grp" style=${{ marginTop: '10px' }}>${WEAR_GROUPS.map(([g, l]) => html`<button class=${'chip' + (grp === g ? ' on' : '')} onClick=${() => { setGrp(g); setKf(''); }}>${l} ${gc(g)}</button>`)}</div>
+    <div class="chips" id="wd-grp" style=${{ marginTop: '10px' }}><button class=${'chip' + (!grp ? ' on' : '')} onClick=${() => { setGrp(''); setKf(''); }}>Hepsi ${lc('')}</button>${WEAR_LAYERS.filter(([g]) => lc(g) || grp === g).map(([g, l, e]) => html`<button class=${'chip' + (grp === g ? ' on' : '')} onClick=${() => { setGrp(g); setKf(''); }}>${e} ${l} ${lc(g)}</button>`)}</div>
     ${kinds.length > 1 && html`<div class="section-h">Türlere göre</div>
       <div class="chips"><button class=${'chip' + (!kf ? ' on' : '')} onClick=${() => setKf('')}>Hepsi ${have.filter(inGrp).length}</button>${kinds.map((k) => html`<button class=${'chip' + (kf === k.name ? ' on' : '')} onClick=${() => setKf(kf === k.name ? '' : k.name)}>${k.name} ${k.value}</button>`)}</div>`}
-    <div class="section-h"><span>${gone ? 'Artık olmayanlar' : kf || (grp ? WEAR_GROUPS.find((x) => x[0] === grp)[1] : 'Giysilerim')}</span><span class="right"><button class="linkbtn small" onClick=${() => setGone(!gone)}>${gone ? 'Gardıroptakiler' : 'Artık olmayanlar'}</button></span></div>
+    <div class="section-h"><span>${gone ? 'Artık olmayanlar' : kf || (grp ? WEAR_LAYERS.find((x) => x[0] === grp)[1] : 'Giysilerim')}</span><span class="right"><button class="linkbtn small" onClick=${() => setGone(!gone)}>${gone ? 'Gardıroptakiler' : 'Artık olmayanlar'}</button></span></div>
     <div class="chips" id="wd-view" style=${{ marginBottom: '8px' }}>${[['closet', '🚪 Dolap'], ['list', '☰ Liste'], ['detail', '📋 Ayrıntılı']].map(([k, l]) => html`<button class=${'chip' + (view === k ? ' on' : '')} onClick=${() => setView(k)}>${l}</button>`)}</div>
     ${view === 'closet' && list.length > 0 && html`<${WardrobeCloset} list=${list} onPick=${(it) => { if (it.it) Nav.push(ItemDetail, { id: it.it.id }); else { setView('detail'); setOpen(it.key); } }} />`}
-    ${view !== 'closet' && list.length > 0 ? html`<div class="group" id="wd-list">${list.map((it) => html`<button class="row tap" onClick=${() => tap(it)}>
+    ${view !== 'closet' && list.length > 0 ? html`<div class="group" id="wd-list">${list.map((it, ix) => html`${!grp && (ix === 0 || wearLayer(list[ix - 1].kind) !== wearLayer(it.kind)) && html`<div class="row wd-layer-h">${WEAR_LAYERS[LAYER_ORDER[wearLayer(it.kind)]][2]} ${WEAR_LAYERS[LAYER_ORDER[wearLayer(it.kind)]][1]}</div>`}<button class="row tap" onClick=${() => tap(it)}>
         <span class="badge" style=${{ '--c': wearColor(it.color, it.title), border: '1px solid rgba(0,0,0,.12)' }}>${wearEmoji(it.kind)}</span>
         <div class="main"><div class="title">${it.title}</div><div class="sub">${[it.cleats ? 'Krampon' : it.kind, it.brand, it.model, it.color].filter(Boolean).join(' · ')}</div>
           ${view === 'detail' && html`<div class="sub wd-detail">${[it.price > 0 ? F.money(it.price) : null, it.where ? '📍 ' + it.where : null, it.got ? '📅 ' + F.shortDate(it.got) : null, it.size ? 'Beden ' + it.size : null, it.season, it.gift ? '🎁 hediye' : null].filter(Boolean).join(' · ') || 'Satın alma bilgisi yok'}</div>`}</div>
