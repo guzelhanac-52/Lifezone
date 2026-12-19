@@ -73,7 +73,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await page.click('#pr-done'); await page.waitForTimeout(200);
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(300);
   // Arşiv › Ürünler
-  await page.evaluate(() => Nav.push(StatsScreen, { section: 'products' })); await page.waitForTimeout(300);
+  await page.evaluate(() => Nav.push(StatsScreen, { section: 'consum' })); await page.waitForTimeout(300);
   ok(await page.locator('#skt-list .row').count() >= 1 && await page.locator('#stock-list .row').count() === 1, 'SKT ve stok listesi');
   await page.click('#stock-list button:has-text("1 tane bitti")'); await page.waitForTimeout(200);
   ok((await page.textContent('#stock-list')).includes('1 / 2'), 'stoktan 1 düştü');

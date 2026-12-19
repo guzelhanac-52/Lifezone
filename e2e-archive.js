@@ -19,12 +19,12 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); 
   // v0.59: Arşiv liste: üstte Genel/Para/Arşiv/Gardırop/Ürünler, sonra + ekranının temel sırası; Sağlık tek satır.
   const rows = await page.$$eval('.archlist .row', (x) => x.map((e) => e.dataset.sec));
   console.log('bölümler:', rows.join(' | '));
-  ok(rows.slice(-3).join() === 'acts,wardrobe,products' && !rows.includes('money') && !rows.includes('items'), 'v0.88: Genel, Gardırop, Eşyalar en altta');
+  ok(rows.slice(-4).join() === 'acts,wardrobe,products,consum' && !rows.includes('money') && !rows.includes('items'), 'v0.88: Genel, Gardırop, Eşyalar en altta');
   ok(rows.slice(0, 9).join() === 'sleep,brush,shower,beard,hair,intimacy,breakfast,lunch,dinner', '+ ekranı sırası (Uyku, Diş, Duş, Sakal tıraşı, Saç tıraşı, Cinsel, Kahvaltı, Öğle, Akşam)');
   ok(!rows.includes('food') && !rows.includes('snack'), 'v0.69: tek Yemek bölümü yok; ara öğün kaydı yokken Ara öğün yok');
   ok(!rows.includes('haircut'), 'v0.67: tek Tıraş bölümü yok, Sakal ve Saç ayrı');
-  ok(rows.length === 29 && rows.slice(-7, -3).join() === 'visit,magazine,newspaper,games', 'v0.73.1: veri yokken 29 satır; Dergi ve Gazete ayrı, + ekranında olmadıkları için en altta (Ziyaret\'ten sonra)');
-  ok(rows.indexOf('games') === rows.length - 4, 'v0.73.2: Oyunlar da en altta (Gazete\'den sonra)');
+  ok(rows.length === 30 && rows.slice(-8, -4).join() === 'visit,magazine,newspaper,games', 'v0.73.1: veri yokken 30 satır; Dergi ve Gazete ayrı, + ekranında olmadıkları için en altta (Ziyaret\'ten sonra)');
+  ok(rows.indexOf('games') === rows.length - 5, 'v0.73.2: Oyunlar da en altta (Gazete\'den sonra)');
   await page.screenshot({ path: S + 'arch1-empty.png' });
   for (const k of rows) {
     const before = errs.length;

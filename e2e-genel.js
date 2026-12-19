@@ -37,8 +37,8 @@ const archOpen = async (page, t) => { for (let i = 0; i < 3 && await page.isVisi
   ok(d0.types.some((t) => t.id === 'i_home') && d0.cats.some((c) => c.id === 'ce-ev--temizlik-urunleri'), 'seed 86: Ev eşyası türü + Temizlik Ürünleri kategorisi');
   await page.click('.tab:has-text("Arşiv")'); await page.waitForTimeout(300);
   const rows = await page.$$eval('.archlist .row', (x) => x.map((e) => e.dataset.sec));
-  ok(rows.slice(-3).join() === 'acts,wardrobe,products', 'en altta Genel, Gardırop, Eşyalar: ' + rows.slice(-4).join());
-  ok(/Eşyalar/.test(await tx('.archlist .row[data-sec="products"]')), 'Ürünler → Eşyalar: ' + await tx('.archlist .row[data-sec="products"]'));
+  ok(rows.slice(-4).join() === 'acts,wardrobe,products,consum', 'en altta Genel, Gardırop, Ev eşyaları, Tüketilebilirler: ' + rows.slice(-4).join());
+  ok(/Ev eşyaları/.test(await tx('.archlist .row[data-sec="products"]')) && /Tüketilebilirler/.test(await tx('.archlist .row[data-sec="consum"]')), 'v0.88.5: Eşyalar ikiye ayrıldı');
   await page.screenshot({ path: S + 'g-list.png', fullPage: true });
   // Genel
   await archOpen(page, 'Genel'); await page.waitForTimeout(300);
@@ -88,10 +88,10 @@ const archOpen = async (page, t) => { for (let i = 0; i < 3 && await page.isVisi
   await page.screenshot({ path: S + 'g-preview.png' });
   await page.evaluate(() => Nav.pop()); await page.waitForTimeout(200);
   // Eşyalar
-  await archOpen(page, 'Eşyalar'); await page.waitForTimeout(300);
+  await archOpen(page, 'Ev eşyaları'); await page.waitForTimeout(300);
   const hl = await tx('#home-list');
   ok(/Televizyon/.test(hl) && !/Süt|Deterjan|Tişört/.test(hl), 'kalıcı eşyalar: TV var, gıda/temizlik/giysi yok: ' + hl);
-  ok(/Son kullanma, stok, fiyatlar/.test(await all()) && await page.isVisible('#prod-stats'), 'eski Ürünler (SKT/stok/fiyat) duruyor');
+  ok(!/Son kullanma, stok, fiyatlar/.test(await all()), 'Ev eşyalarında SKT/stok yok');
   await page.screenshot({ path: S + 'g-esya1.png', fullPage: true });
   await page.click('#home-add'); await page.waitForTimeout(300);
   await page.fill('#item-title', 'Koltuk takımı'); await page.fill('#buy-amount', '20000'); await page.waitForTimeout(100);
@@ -102,14 +102,15 @@ const archOpen = async (page, t) => { for (let i = 0; i < 3 && await page.isVisi
   await page.waitForTimeout(200);
   ok(/Koltuk takımı/.test(await tx('#home-list')), 'listede Koltuk takımı');
   ok(/Evdeki eşya\s*2/.test(await all()), 'evdeki eşya 2');
-  await page.click('#home-tab .chip:has-text("Tüketilebilir")'); await page.waitForTimeout(300);
+  await archOpen(page, 'Tüketilebilirler'); await page.waitForTimeout(300);
+  ok(/Son kullanma, stok, fiyatlar/.test(await all()) && await page.isVisible('#prod-stats'), 'eski Ürünler (SKT/stok/fiyat) Tüketilebilirler\'de duruyor');
   ok(/Ev › Temizlik Ürünleri/.test(await tx('#cons-cats')) && /Yeme-İçme › Mutfak Alışverişi/.test(await tx('#cons-cats')), 'kategoriler: ' + await tx('#cons-cats'));
   ok(/Süt · Pınar\s*3 adet/.test(await tx('#cons-top')), 'en çok aldıklarım: ' + await tx('#cons-top'));
   await page.screenshot({ path: S + 'g-esya2.png', fullPage: true });
   // tüketilebilir ↔ kalıcı elle
   await page.click('#prod-stats .row:has-text("Deterjan")'); await page.waitForTimeout(200);
   await page.click('#prod-nature'); await page.waitForTimeout(200);
-  await page.click('#home-tab .chip:has-text("Kalıcı")'); await page.waitForTimeout(200);
+  await archOpen(page, 'Ev eşyaları'); await page.waitForTimeout(300);
   ok(/Deterjan/.test(await tx('#home-list')), 'Kalıcı eşya say → Deterjan kalıcıda');
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();
 })();

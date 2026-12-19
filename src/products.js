@@ -202,9 +202,10 @@ const setProdLine = (a, id, p) => Store.save('activities', { ...a, values: { ...
 const asSpend = (arr) => arr.filter((x) => x.got).map((x) => ({ start: x.got, cost: { amount: x.price } }));
 const ageText = (t) => { const d = Math.floor((Date.now() - t) / 86400000); return d >= 365 ? Math.floor(d / 365) + ' yıl' + (d % 365 >= 30 ? ' ' + Math.floor((d % 365) / 30) + ' ay' : '') : d >= 30 ? Math.floor(d / 30) + ' ay' : d + ' gün'; };
 
-function HomeStats() {
+// v0.88.5 (Ahmet): Ev eşyaları ve Tüketilebilirler Arşiv'de AYRI bölüm (mode); sekmeler kalktı.
+function HomeStats({ mode = 'durable' }) {
   useStore();
-  const [tab, setTab] = useState('durable');
+  const tab = mode;
   const [gone, setGone] = useState(false);
   const [kf, setKf] = useState('');
   const [open, setOpen] = useState(null);
@@ -219,11 +220,15 @@ function HomeStats() {
   const now = new Date(), m0 = new Date(now.getFullYear(), now.getMonth(), 1).getTime(), y0 = new Date(now.getFullYear(), 0, 1).getTime();
   const sum = (arr) => arr.reduce((t, x) => t + (x.price || 0), 0);
   const consMonth = sum(cons.filter((x) => x.got >= m0)), consYear = sum(cons.filter((x) => x.got >= y0));
-  const tabs = html`<div class="chips" id="home-tab" style=${{ marginTop: '12px' }}>${[['durable', '🛋️ Kalıcı eşyalar'], ['cons', '🧴 Tüketilebilir']].map(([k, l]) => html`<button class=${'chip' + (tab === k ? ' on' : '')} onClick=${() => { setTab(k); setOpen(null); }}>${l}</button>`)}</div>`;
-  const tiles = html`<div class="tiles" style=${{ marginTop: '12px' }}>
+  const tabs = null;
+  const tiles = tab === 'cons' ? html`<div class="tiles" style=${{ marginTop: '12px' }}>
+      <${Tile} k="Bu ay" v=${F.money(consMonth)} cls=${consMonth ? 'expense' : ''} />
+      <${Tile} k="Toplam harcanan" v=${F.money(sum(cons))} cls=${sum(cons) ? 'expense' : ''} />
+      <${Tile} k="Alışveriş" v=${new Set(cons.map((x) => x.a.id)).size} />
+    </div>` : html`<div class="tiles" style=${{ marginTop: '12px' }}>
       <${Tile} k="Evdeki eşya" v=${have.length} />
       <${Tile} k="Eşyalara harcanan" v=${F.money(sum(dur))} cls=${sum(dur) ? 'expense' : ''} />
-      <${Tile} k="Tüketilebilir bu ay" v=${F.money(consMonth)} cls=${consMonth ? 'expense' : ''} />
+      <${Tile} k=${now.getFullYear() + ' alınan'} v=${dur.filter((x) => x.got >= y0).length} />
     </div>`;
   if (tab === 'cons') {
     const months = cons.length ? Math.max(1, Math.round((Date.now() - Math.min(...cons.map((x) => x.got))) / (30.44 * 86400000))) : 1;
@@ -244,7 +249,7 @@ function HomeStats() {
         ${Object.keys(byCat).length > 0 && html`<div class="section-h">Kategorilere göre harcama</div><div id="cons-cats"><${HBars} rows=${rows(byCat)} fmt=${F.money} tone="expense" /></div>`}
         <div class="section-h">En çok aldıklarım</div><div id="cons-top"><${HBars} rows=${[...byProd.values()].sort((a, b) => b.value - a.value).slice(0, 10)} fmt=${(v) => v + ' adet'} /></div>
         ${Object.keys(byWhere).length > 0 && html`<div class="section-h">Nereden aldım</div><${HBars} rows=${rows(byWhere).slice(0, 8)} fmt=${F.money} tone="expense" />`}
-        <p class="note">Yiyecek, içecek, temizlik ve bakım ürünleri, son kullanma tarihi ya da stok takibi olanlar burada sayılır. Bir ürünü kalıcı eşya saymak için aşağıda Ürünler listesinde ona dokun.</p>`
+        <p class="note">Yiyecek, içecek, temizlik ve bakım ürünleri, son kullanma tarihi ya da stok takibi olanlar burada sayılır. Bir ürünü ev eşyası saymak için aşağıda Ürünler listesinde ona dokun; Ev eşyaları bölümüne geçer.</p>`
       : html`<${Empty} title="Henüz tüketilebilir ürün yok">Alışveriş kaydında "+ Ürün ekle" ile gıda, temizlik ya da bakım ürünü girince burada görünür.<//>`}`;
   }
   const kinds = {}; for (const x of have) kinds[x.kind] = (kinds[x.kind] || 0) + 1;
@@ -278,5 +283,5 @@ function HomeStats() {
     ${kindRows.length > 0 && html`<div class="section-h">Türlere göre</div><${HBars} rows=${kindRows.map(([name, value]) => ({ name, value }))} fmt=${(v) => v + ' eşya'} />`}
     ${Object.keys(rooms).length > 0 && html`<div class="section-h">Odalara göre</div><${HBars} rows=${rowsOf(rooms)} fmt=${(v) => v + ' eşya'} />`}
     ${Object.keys(brands).length > 1 && html`<div class="section-h">Markalar</div><${HBars} rows=${rowsOf(brands).slice(0, 8)} fmt=${(v) => v + ' eşya'} />`}
-    <p class="note">Bir eşyayı artık kullanmıyorsan "Artık yok" seç; harcaması kalır, evdeki sayıdan düşer. Giysiler Gardırop'ta, kitap/oyun/krampon gibi arşive girenler kendi bölümlerinde.</p>`;
+    <p class="note">Bir eşyayı artık kullanmıyorsan "Artık yok" seç; harcaması kalır, evdeki sayıdan düşer. Giysiler Gardırop'ta, gıda/temizlik/bakım ürünleri Tüketilebilirler'de, kitap/oyun/krampon gibi arşive girenler kendi bölümlerinde.</p>`;
 }

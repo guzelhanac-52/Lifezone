@@ -524,7 +524,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.88.4';
+const APP_VERSION = 'v0.88.5';
 const SEED_VERSION = 89;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -3663,9 +3663,10 @@ const setProdLine = (a, id, p) => Store.save('activities', { ...a, values: { ...
 const asSpend = (arr) => arr.filter((x) => x.got).map((x) => ({ start: x.got, cost: { amount: x.price } }));
 const ageText = (t) => { const d = Math.floor((Date.now() - t) / 86400000); return d >= 365 ? Math.floor(d / 365) + ' yıl' + (d % 365 >= 30 ? ' ' + Math.floor((d % 365) / 30) + ' ay' : '') : d >= 30 ? Math.floor(d / 30) + ' ay' : d + ' gün'; };
 
-function HomeStats() {
+// v0.88.5 (Ahmet): Ev eşyaları ve Tüketilebilirler Arşiv'de AYRI bölüm (mode); sekmeler kalktı.
+function HomeStats({ mode = 'durable' }) {
   useStore();
-  const [tab, setTab] = useState('durable');
+  const tab = mode;
   const [gone, setGone] = useState(false);
   const [kf, setKf] = useState('');
   const [open, setOpen] = useState(null);
@@ -3680,11 +3681,15 @@ function HomeStats() {
   const now = new Date(), m0 = new Date(now.getFullYear(), now.getMonth(), 1).getTime(), y0 = new Date(now.getFullYear(), 0, 1).getTime();
   const sum = (arr) => arr.reduce((t, x) => t + (x.price || 0), 0);
   const consMonth = sum(cons.filter((x) => x.got >= m0)), consYear = sum(cons.filter((x) => x.got >= y0));
-  const tabs = html`<div class="chips" id="home-tab" style=${{ marginTop: '12px' }}>${[['durable', '🛋️ Kalıcı eşyalar'], ['cons', '🧴 Tüketilebilir']].map(([k, l]) => html`<button class=${'chip' + (tab === k ? ' on' : '')} onClick=${() => { setTab(k); setOpen(null); }}>${l}</button>`)}</div>`;
-  const tiles = html`<div class="tiles" style=${{ marginTop: '12px' }}>
+  const tabs = null;
+  const tiles = tab === 'cons' ? html`<div class="tiles" style=${{ marginTop: '12px' }}>
+      <${Tile} k="Bu ay" v=${F.money(consMonth)} cls=${consMonth ? 'expense' : ''} />
+      <${Tile} k="Toplam harcanan" v=${F.money(sum(cons))} cls=${sum(cons) ? 'expense' : ''} />
+      <${Tile} k="Alışveriş" v=${new Set(cons.map((x) => x.a.id)).size} />
+    </div>` : html`<div class="tiles" style=${{ marginTop: '12px' }}>
       <${Tile} k="Evdeki eşya" v=${have.length} />
       <${Tile} k="Eşyalara harcanan" v=${F.money(sum(dur))} cls=${sum(dur) ? 'expense' : ''} />
-      <${Tile} k="Tüketilebilir bu ay" v=${F.money(consMonth)} cls=${consMonth ? 'expense' : ''} />
+      <${Tile} k=${now.getFullYear() + ' alınan'} v=${dur.filter((x) => x.got >= y0).length} />
     </div>`;
   if (tab === 'cons') {
     const months = cons.length ? Math.max(1, Math.round((Date.now() - Math.min(...cons.map((x) => x.got))) / (30.44 * 86400000))) : 1;
@@ -3705,7 +3710,7 @@ function HomeStats() {
         ${Object.keys(byCat).length > 0 && html`<div class="section-h">Kategorilere göre harcama</div><div id="cons-cats"><${HBars} rows=${rows(byCat)} fmt=${F.money} tone="expense" /></div>`}
         <div class="section-h">En çok aldıklarım</div><div id="cons-top"><${HBars} rows=${[...byProd.values()].sort((a, b) => b.value - a.value).slice(0, 10)} fmt=${(v) => v + ' adet'} /></div>
         ${Object.keys(byWhere).length > 0 && html`<div class="section-h">Nereden aldım</div><${HBars} rows=${rows(byWhere).slice(0, 8)} fmt=${F.money} tone="expense" />`}
-        <p class="note">Yiyecek, içecek, temizlik ve bakım ürünleri, son kullanma tarihi ya da stok takibi olanlar burada sayılır. Bir ürünü kalıcı eşya saymak için aşağıda Ürünler listesinde ona dokun.</p>`
+        <p class="note">Yiyecek, içecek, temizlik ve bakım ürünleri, son kullanma tarihi ya da stok takibi olanlar burada sayılır. Bir ürünü ev eşyası saymak için aşağıda Ürünler listesinde ona dokun; Ev eşyaları bölümüne geçer.</p>`
       : html`<${Empty} title="Henüz tüketilebilir ürün yok">Alışveriş kaydında "+ Ürün ekle" ile gıda, temizlik ya da bakım ürünü girince burada görünür.<//>`}`;
   }
   const kinds = {}; for (const x of have) kinds[x.kind] = (kinds[x.kind] || 0) + 1;
@@ -3739,7 +3744,7 @@ function HomeStats() {
     ${kindRows.length > 0 && html`<div class="section-h">Türlere göre</div><${HBars} rows=${kindRows.map(([name, value]) => ({ name, value }))} fmt=${(v) => v + ' eşya'} />`}
     ${Object.keys(rooms).length > 0 && html`<div class="section-h">Odalara göre</div><${HBars} rows=${rowsOf(rooms)} fmt=${(v) => v + ' eşya'} />`}
     ${Object.keys(brands).length > 1 && html`<div class="section-h">Markalar</div><${HBars} rows=${rowsOf(brands).slice(0, 8)} fmt=${(v) => v + ' eşya'} />`}
-    <p class="note">Bir eşyayı artık kullanmıyorsan "Artık yok" seç; harcaması kalır, evdeki sayıdan düşer. Giysiler Gardırop'ta, kitap/oyun/krampon gibi arşive girenler kendi bölümlerinde.</p>`;
+    <p class="note">Bir eşyayı artık kullanmıyorsan "Artık yok" seç; harcaması kalır, evdeki sayıdan düşer. Giysiler Gardırop'ta, gıda/temizlik/bakım ürünleri Tüketilebilirler'de, kitap/oyun/krampon gibi arşive girenler kendi bölümlerinde.</p>`;
 }
 
 /* Gelir-gider: hesaplar, iki seviyeli kategoriler, hareketler, transferler. */
@@ -4287,7 +4292,8 @@ const actSpent = (a) => (a.cost && !a.cost.income ? a.cost.amount : 0);
 // v0.59.1 (Ahmet): Para Arşiv'den çıktı, Gelir-gider sekmesinde (MoneyStatsSheet).
 // v0.61 (Ahmet): Arşiv içindeki 'Arşiv' bölümü KALKTI; her şey kendi adının içinde (film Film'de, dizi Dizi'de, fırça Diş fırçalama'da...).
 // v0.88 (Ahmet): Genel, Gardırop, Eşyalar (eski Ürünler) Arşiv'in EN ALTINDA.
-const ARCH_TOP = [['acts', '📊', 'Genel'], ['wardrobe', '👕', 'Gardırop'], ['products', '🏠', 'Eşyalar']];
+// v0.88.5 (Ahmet): Eşyalar ikiye ayrıldı: Ev eşyaları (kalıcı) ve Tüketilebilirler (gıda, temizlik, bakım + SKT, stok, fiyat geçmişi).
+const ARCH_TOP = [['acts', '📊', 'Genel'], ['wardrobe', '👕', 'Gardırop'], ['products', '🛋️', 'Ev eşyaları'], ['consum', '🧺', 'Tüketilebilirler']];
 const ARCH_HEALTH = [['health', '⚖️', 'Boy-kilo'], ['labs', '🧪', 'Tahliller'], ['imaging', '🩻', 'Görüntüleme'], ['treats', '🩹', 'Tedavi / işlem'], ['drugs', '💊', 'İlaçlar'], ['reports', '📄', 'Raporlar'], ['vaccines', '💉', 'Aşılar'], ['allergies', '⚠️', 'Alerjiler']];
 // tür → [bölüm, emoji, ad, türler]
 const ARCH_BY_TYPE = { sleep: ['sleep', '😴', 'Uyku'], brush: ['brush', '🪥', 'Diş fırçalama'], shower: ['shower', '🚿', 'Duş'], haircut: ['haircut', '💈', 'Tıraş'],
@@ -4340,7 +4346,8 @@ function archSummary(key, tid) {
   const IT = { magazine: ['i_magazine'], newspaper: ['i_newspaper'], games: ['i_ps5', 'i_pc'] }[key];
   if (IT) { const n = Store.list('items').filter((i) => IT.includes(i.typeId)).length; return n ? n + ' öğe' : 'Henüz eklenmedi'; }
   if (key === 'wardrobe') { const n = wardrobeAll().filter((x) => !x.gone).length; return n ? n + ' parça' : 'Giysi, ayakkabı, aksesuar'; }
-  if (key === 'products') { const n = Store.list('items').filter((i) => i.typeId === 'i_home' && i.status !== 'done').length + allProdLines().filter((x) => lineNature(x.l) === 'durable' && !x.l.gone).length; return (n ? n + ' eşya · ' : '') + 'gıda, temizlik, SKT, stok'; }
+  if (key === 'products') { const n = Store.list('items').filter((i) => i.typeId === 'i_home' && i.status !== 'done').length + allProdLines().filter((x) => lineNature(x.l) === 'durable' && !x.l.gone).length; return n ? n + ' eşya' : 'Evindeki eşyalar'; }
+  if (key === 'consum') { const n = allProdLines().filter((x) => lineNature(x.l) === 'cons').length; return (n ? n + ' ürün · ' : '') + 'gıda, temizlik, SKT, stok'; }
   if (key === 'saglik') return 'Boy-kilo, tahlil, ilaç, aşı…';
   if (ARCH_PARENT[key]) return '';
   if (key === 'visit') { const h = homeId(), n = new Set(Q.feedActivities().filter((a) => !Q.planned(a) && a.start <= Date.now()).map(actPlaceId).filter((x) => x && x !== h)).size; if (n) return n + ' farklı mekân'; } // v0.85: bütün mekânlar
@@ -4388,7 +4395,7 @@ function StatsScreen({ section = null, asTab = false }) {
   const S = {
     sleep: SleepStats, brush: () => html`<${BrushStats} /><${ItemShelf} types=${['i_toothbrush', 'i_brushhead']} title="Tüm fırça ve başlıklar" quiet=${true} />`, shower: ShowerStats, intimacy: IntimacyStats, haircut: HaircutStats,
     beard: () => html`<${RhythmStats} typeId="haircut" what="Sakal" />`, hair: () => html`<${RhythmStats} typeId="haircut" what="Saç" />`, football: FootballStats, basketball: BasketballStats, travel: TravelStats,
-    book: BookStats, series: SeriesStats, health: HealthStats, labs: LabStats, imaging: ImagingStats, drugs: DrugStats, allergies: AllergyList, wardrobe: Wardrobe, products: () => html`<${HomeStats} /><${ProductStats} />`,
+    book: BookStats, series: SeriesStats, health: HealthStats, labs: LabStats, imaging: ImagingStats, drugs: DrugStats, allergies: AllergyList, wardrobe: Wardrobe, products: () => html`<${HomeStats} mode="durable" />`, consum: () => html`<${HomeStats} mode="cons" /><${ProductStats} />`,
     treats: () => html`<${ImagingStats} fid="treats" />`, reports: () => html`<${ImagingStats} fid="reports" />`, vaccines: () => html`<${ImagingStats} fid="vaccines" />`,
     food: () => html`<${EventStats} typeId="food" />`, breakfast: () => html`<${MealStats} meal="Kahvaltı" />`, lunch: () => html`<${MealStats} meal="Öğle yemeği" />`,
     dinner: () => html`<${MealStats} meal="Akşam yemeği" />`, snack: () => html`<${MealStats} meal="Ara öğün" />`, film: () => html`<${FilmStats} /><${ItemShelf} types=${['i_film']} title="Bütün filmlerim" quiet=${true} /><div class="section-h">İzlemeler</div><${EventStats} typeId="film" />`, theatre: () => html`<${TheatreStats} /><div class="section-h">Gidişler</div><${EventStats} typeId="theatre" />`,
