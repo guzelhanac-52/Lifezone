@@ -9,7 +9,7 @@ const archOpen = async (page, t) => { for (let i = 0; i < 3 && await page.isVisi
   const now = Date.now(), D = 86400e3, acts = [];
   const cat = (a, b2) => 'ce-' + a + (b2 ? '--' + b2 : '');
   const sh = (id, ago, place, products) => acts.push({ id, typeId: 'shopping', start: now - ago * D, end: now - ago * D + 30 * 60e3, placeId: place, values: { where: 'Mağazada', products }, cost: { amount: products.reduce((t, l) => t + (l.price || 0), 0), income: false } });
-  sh('s1', 2, 'p1', [{ id: 'l1', kind: 'Süt', brand: 'Pınar', count: 2, price: 80, catId: cat('yeme-icme', 'mutfak-alisverisi') }, { id: 'l2', kind: 'Deterjan', brand: 'Ariel', count: 1, price: 300, catId: cat('ev', 'temizlik-urunleri') }]);
+  sh('s1', 2, 'p1', [{ id: 'l1', kind: 'Süt', brand: 'Pınar', model: 'Tam yağlı', qty: '1 lt', exp: now + 5 * D, count: 2, price: 80, catId: cat('yeme-icme', 'mutfak-alisverisi') }, { id: 'l2', kind: 'Deterjan', brand: 'Ariel', count: 1, price: 300, catId: cat('ev', 'temizlik-urunleri') }]);
   sh('s2', 30, 'p2', [{ id: 'l3', kind: 'Televizyon', brand: 'Samsung', model: 'QN70F', count: 1, price: 30000, catId: cat('ev', 'ev-esyasi') }, { id: 'l4', kind: 'Tişört', brand: 'Mavi', count: 1, price: 400, catId: cat('giyim', 'ust-giyim') }]);
   sh('s3', 400, 'p2', [{ id: 'l5', kind: 'Ayakkabı', brand: 'Nike', count: 1, price: 3000, catId: cat('giyim', 'ayakkabi') }, { id: 'l6', kind: 'Süt', brand: 'Pınar', count: 1, price: 30, catId: cat('yeme-icme', 'mutfak-alisverisi') }]);
   for (let i = 0; i < 5; i++) acts.push({ id: 'sl' + i, typeId: 'sleep', start: now - (i + 1) * D - 8 * 3600e3, end: now - (i + 1) * D, placeId: 'ph' });
@@ -105,7 +105,13 @@ const archOpen = async (page, t) => { for (let i = 0; i < 3 && await page.isVisi
   await archOpen(page, 'Tüketilebilirler'); await page.waitForTimeout(300);
   ok(/Son kullanma, stok, fiyatlar/.test(await all()) && await page.isVisible('#prod-stats'), 'eski Ürünler (SKT/stok/fiyat) Tüketilebilirler\'de duruyor');
   ok(/Ev › Temizlik Ürünleri/.test(await tx('#cons-cats')) && /Yeme-İçme › Mutfak Alışverişi/.test(await tx('#cons-cats')), 'kategoriler: ' + await tx('#cons-cats'));
-  ok(/Süt · Pınar\s*3 adet/.test(await tx('#cons-top')), 'en çok aldıklarım: ' + await tx('#cons-top'));
+  { const t = await tx('#cons-list'); ok(/Süt\s*Pınar · Tam yağlı · 1 lt · 2 adet · SKT/.test(t) && /Deterjan/.test(t), 'v0.88.6: aldıklarım listesi: ' + t.slice(0, 120)); }
+  await page.click('#cons-view .chip:has-text("Ayrıntılı")'); await page.waitForTimeout(150);
+  ok(/₺80 \(₺40\/adet\) · 📅 .* · 📍 Migros/.test(await tx('#cons-list')), 'ayrıntılı: fiyat, tarih, nereden: ' + (await tx('#cons-list')).slice(0, 160));
+  await page.click('#cons-grp .chip:has-text("Temizlik")'); await page.waitForTimeout(150);
+  ok((await page.$$('#cons-list .row')).length === 1, 'Temizlik süzgeci');
+  await page.screenshot({ path: S + 'g-cons.png' });
+  ok(/Süt · Pınar · Tam yağlı\s*2 adet/.test(await tx('#cons-top')), 'en çok aldıklarım: ' + await tx('#cons-top'));
   await page.screenshot({ path: S + 'g-esya2.png', fullPage: true });
   // tüketilebilir ↔ kalıcı elle
   await page.click('#prod-stats .row:has-text("Deterjan")'); await page.waitForTimeout(200);

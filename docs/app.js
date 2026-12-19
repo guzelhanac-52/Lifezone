@@ -524,7 +524,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.88.5';
+const APP_VERSION = 'v0.88.6';
 const SEED_VERSION = 89;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -3663,6 +3663,28 @@ const setProdLine = (a, id, p) => Store.save('activities', { ...a, values: { ...
 const asSpend = (arr) => arr.filter((x) => x.got).map((x) => ({ start: x.got, cost: { amount: x.price } }));
 const ageText = (t) => { const d = Math.floor((Date.now() - t) / 86400000); return d >= 365 ? Math.floor(d / 365) + ' yıl' + (d % 365 >= 30 ? ' ' + Math.floor((d % 365) / 30) + ' ay' : '') : d >= 30 ? Math.floor(d / 30) + ' ay' : d + ' gün'; };
 
+// v0.88.6 (Ahmet): tüketilebilir ürünler ürün ürün: Tür · Marka · Model · Miktar · SKT; ayrıntıda fiyat, tarih, nereden.
+const CONS_GROUPS = [['', 'Hepsi'], ['food', '🍎 Yiyecek-içecek'], ['clean', '🧽 Temizlik'], ['care', '🧴 Bakım'], ['other', '📦 Diğer']];
+const consGroup = (l) => { const r = catRootName(l.catId), sub = catSubName(l.catId); return sub === 'Temizlik Ürünleri' ? 'clean' : r === 'Yeme-İçme' ? 'food' : r === 'Kişisel Bakım' || r === 'Sağlık' ? 'care' : 'other'; };
+function ConsList({ cons }) {
+  const [g, setG] = useState('');
+  const [view, setView] = useState('list');
+  const [n, setN] = useState(30);
+  const cnt = (k) => cons.filter((x) => !k || consGroup(x.l) === k).length;
+  const list = cons.filter((x) => !g || consGroup(x.l) === g).sort((a, b) => b.got - a.got);
+  const now = Date.now();
+  return html`<div class="section-h">Aldıklarım <span class="right muted">${cons.length} ürün</span></div>
+    <div class="chips" id="cons-grp">${CONS_GROUPS.filter(([k]) => !k || cnt(k)).map(([k, l]) => html`<button class=${'chip' + (g === k ? ' on' : '')} onClick=${() => { setG(k); setN(30); }}>${l} ${cnt(k)}</button>`)}</div>
+    <div class="chips" id="cons-view" style=${{ marginTop: '6px' }}>${[['list', '☰ Liste'], ['detail', '📋 Ayrıntılı']].map(([k, l]) => html`<button class=${'chip' + (view === k ? ' on' : '')} onClick=${() => setView(k)}>${l}</button>`)}</div>
+    <div class="group" id="cons-list" style=${{ marginTop: '8px' }}>${list.slice(0, n).map(({ l, a, price }) => { const d = l.exp ? Math.ceil((l.exp - now) / 86400000) : null;
+      return html`<button class="row tap" onClick=${() => Nav.push(ActivityDetail, { id: a.id })}>
+        <span class="badge sm" style=${{ '--c': '#059669' }}>${({ food: '🍎', clean: '🧽', care: '🧴' })[consGroup(l)] || '🛒'}</span>
+        <div class="main"><div class="title">${capTR(l.kind) || prodName(l)}</div>
+          <div class="sub" style=${{ whiteSpace: 'normal' }}>${[l.brand, l.model, l.qty, l.count > 1 ? l.count + ' adet' : null].filter(Boolean).join(' · ')}${l.exp ? html`${l.brand || l.model || l.qty ? ' · ' : ''}<span class=${d < 0 ? 'expense' : d <= 7 ? 'warn' : ''}>SKT ${F.shortDate(l.exp)}</span>` : ''}</div>
+          ${view === 'detail' && html`<div class="sub wd-detail">${[price ? F.money(price) + (l.count > 1 ? ' (' + F.money(unitPrice(l)) + '/adet)' : '') : null, '📅 ' + F.shortDate(a.start), placeOrSite(a) ? '📍 ' + placeOrSite(a) : null, l.catId ? M.path(l.catId) : null].filter(Boolean).join(' · ')}</div>`}</div>
+        ${view === 'list' && price > 0 && html`<div class="end expense">${F.money(price)}</div>`}</button>`; })}</div>
+    ${list.length > n && html`<button class="btn block" style=${{ marginTop: '8px' }} onClick=${() => setN(n + 30)}>Daha fazla (${list.length - n})</button>`}`;
+}
 // v0.88.5 (Ahmet): Ev eşyaları ve Tüketilebilirler Arşiv'de AYRI bölüm (mode); sekmeler kalktı.
 function HomeStats({ mode = 'durable' }) {
   useStore();
@@ -3706,6 +3728,7 @@ function HomeStats({ mode = 'durable' }) {
           <${Tile} k="Aylık ortalama" v=${F.money(sum(cons) / months)} />
           <${Tile} k="Farklı ürün" v=${byProd.size} />
         </div>
+        <${ConsList} cons=${cons} />
         <${TheatreCount} all=${asSpend(cons)} u="ürün" w=${['tüketilebilir harcaması', 'alınan ürün']} idp="cs" whatL=${['Ürün sayısı', 'Harcama']} />
         ${Object.keys(byCat).length > 0 && html`<div class="section-h">Kategorilere göre harcama</div><div id="cons-cats"><${HBars} rows=${rows(byCat)} fmt=${F.money} tone="expense" /></div>`}
         <div class="section-h">En çok aldıklarım</div><div id="cons-top"><${HBars} rows=${[...byProd.values()].sort((a, b) => b.value - a.value).slice(0, 10)} fmt=${(v) => v + ' adet'} /></div>
