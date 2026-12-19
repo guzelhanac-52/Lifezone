@@ -3038,14 +3038,71 @@ function itemPrice(i) {
   const l = a && a.values && Array.isArray(a.values.products) && a.values.products.find((x) => x.itemId === i.id);
   return l && l.price > 0 ? l.price : 0;
 }
+/** Satın alma yeri: elle yazılan, yoksa bağlı alışverişin mağazası/sitesi. */
+function itemWhere(i) {
+  if (i.buy && i.buy.seller) return i.buy.seller;
+  const a = i.buy && i.buy.shopId && Store.get('activities', i.buy.shopId);
+  return a ? placeOrSite(a) : '';
+}
+// v0.88.1 (Ahmet: 'renkli, gerçekçi, güzel bir şey'): DOLAP görünümü. Parçalar askıda/rafta, kaydın rengine boyalı.
+const WEAR_COLORS = [['açık mavi', '#7cb7f0'], ['lacivert', '#1e3a8a'], ['bordo', '#7f1d1d'], ['haki', '#6b7a3a'], ['kahverengi', '#7c4a1e'], ['kahve', '#7c4a1e'], ['siyah', '#1f2328'], ['beyaz', '#f7f7f2'],
+  ['gri', '#9ca3af'], ['füme', '#4b5563'], ['antrasit', '#374151'], ['mavi', '#2563eb'], ['kot', '#3b5b8c'], ['kırmızı', '#dc2626'], ['yeşil', '#16a34a'], ['sarı', '#facc15'], ['turuncu', '#f97316'],
+  ['mor', '#7c3aed'], ['pembe', '#ec4899'], ['bej', '#d6c3a0'], ['krem', '#efe4cc'], ['ekru', '#ece3cf'], ['camel', '#c19a6b'], ['vizon', '#a8937c'], ['turkuaz', '#14b8a6'], ['altın', '#d4a017'], ['gümüş', '#c0c0c0']];
+function wearColor(c, key) {
+  const t = String(c || '').toLocaleLowerCase(TR);
+  const m = t && WEAR_COLORS.find(([n]) => t.includes(n));
+  if (m) return m[1];
+  if (!t) return '#cbd5e1';
+  let h = 0; for (const ch of String(key || t)) h = (h * 31 + ch.charCodeAt(0)) % 360; return `hsl(${h} 45% 60%)`;
+}
+const shade = (hex) => (hex.startsWith('#') && ['#1f2328', '#1e3a8a', '#374151', '#4b5563', '#7f1d1d'].includes(hex) ? 'rgba(255,255,255,.18)' : 'rgba(0,0,0,.14)');
+// Silüetler (80×110 askı alanında; askı kancası ayrı çizilir)
+const WEAR_SHAPE = {
+  tee: 'M22 18 L32 12 Q40 18 48 12 L58 18 L72 34 L62 42 L58 38 L58 96 L22 96 L22 38 L18 42 L8 34 Z',
+  shirt: 'M24 16 L33 11 L40 22 L47 11 L56 16 L70 40 L70 92 L62 92 L60 46 L58 100 L22 100 L20 46 L18 92 L10 92 L10 40 Z',
+  sweater: 'M22 16 L33 11 Q40 17 47 11 L58 16 L70 38 L71 94 L62 94 L59 46 L59 98 L21 98 L21 46 L18 94 L9 94 L10 38 Z',
+  coat: 'M22 14 L33 9 L40 20 L47 9 L58 14 L72 40 L72 102 L62 102 L60 48 L61 108 L19 108 L20 48 L18 102 L8 102 L8 40 Z',
+  pants: 'M20 16 L60 16 L62 106 L46 106 L40 46 L34 106 L18 106 Z',
+  shorts: 'M20 16 L60 16 L63 66 L45 66 L40 40 L35 66 L17 66 Z',
+};
+const shapeOf = (k) => ({ 'Tişört': 'tee', 'Spor forması': 'tee', 'Gömlek': 'shirt', 'Kazak': 'sweater', 'Sweatshirt': 'sweater', 'Mont / Ceket': 'coat', 'Takım elbise': 'coat', 'Pantolon': 'pants', 'Eşofman': 'pants', 'Şort': 'shorts' }[k] || 'tee');
+function HangItem({ it, onPick }) {
+  const c = wearColor(it.color, it.title), sh = shapeOf(it.kind);
+  return html`<button class="wd-hang" title=${it.title} onClick=${() => onPick(it)}>
+    <svg viewBox="0 0 80 112" width="62" height="88" aria-hidden="true">
+      <path d="M40 2 q5 0 5 5 q0 4 -5 6 L40 14 M18 18 L40 13 L62 18" fill="none" stroke="#6b5a45" stroke-width="2.2" stroke-linecap="round" />
+      <path d=${WEAR_SHAPE[sh]} fill=${c} stroke="rgba(0,0,0,.28)" stroke-width="1.2" stroke-linejoin="round" />
+      ${sh === 'shirt' || sh === 'coat' ? html`<path d="M40 22 L40 ${sh === 'coat' ? 106 : 98}" stroke=${shade(c)} stroke-width="1.6" />` : ''}
+      ${sh === 'pants' || sh === 'shorts' ? html`<path d="M20 22 L60 22" stroke=${shade(c)} stroke-width="2" />` : html`<path d="M24 60 L56 60" stroke=${shade(c)} stroke-width="0" />`}
+    </svg><span class="wd-lbl">${it.brand || it.kind}</span></button>`;
+}
+function ShelfItem({ it, onPick }) {
+  const c = wearColor(it.color, it.title), shoe = it.kind === 'Ayakkabı', sock = it.kind === 'İç giyim / Çorap';
+  return html`<button class="wd-shelf-it" title=${it.title} onClick=${() => onPick(it)}>
+    <svg viewBox="0 0 80 44" width="58" height="32" aria-hidden="true">${shoe
+      ? html`<path d="M6 30 Q6 14 16 12 L30 12 Q36 22 52 24 Q72 26 74 34 L74 38 L6 38 Z" fill=${c} stroke="rgba(0,0,0,.3)" stroke-width="1.2" /><path d="M6 36 L74 36" stroke=${it.cleats ? '#111' : '#f1f1f1'} stroke-width="3" />${it.cleats ? html`<path d="M14 40 v3 M28 40 v3 M50 40 v3 M64 40 v3" stroke="#111" stroke-width="2.5" />` : ''}`
+      : sock ? html`<path d="M30 4 L46 4 L46 26 Q46 36 36 38 L20 40 Q12 40 12 34 Q12 28 22 27 L30 26 Z" fill=${c} stroke="rgba(0,0,0,.3)" stroke-width="1.2" />`
+      : html`<path d="M14 32 Q14 8 40 8 Q66 8 66 32 Z" fill=${c} stroke="rgba(0,0,0,.3)" stroke-width="1.2" /><path d="M10 32 L74 32 Q74 38 60 38 L10 38 Z" fill=${c} stroke="rgba(0,0,0,.3)" stroke-width="1.2" />`}
+    </svg><span class="wd-lbl">${it.brand || it.kind}</span></button>`;
+}
+/** Gardırop dolabı: üst raf aksesuar, askıda giysiler, alt raf ayakkabılar (çorap/iç giyim üst rafta). */
+function WardrobeCloset({ list, onPick }) {
+  const top = list.filter((i) => i.kind === 'Aksesuar' || i.kind === 'İç giyim / Çorap'), shoes = list.filter((i) => i.kind === 'Ayakkabı'), hang = list.filter((i) => !top.includes(i) && !shoes.includes(i));
+  return html`<div class="wd-closet" id="wd-closet">
+    ${top.length > 0 && html`<div class="wd-shelf">${top.map((it) => html`<${ShelfItem} it=${it} onPick=${onPick} />`)}</div>`}
+    ${hang.length ? Array.from({ length: Math.ceil(hang.length / 5) }, (_, r) => html`<div class="wd-rail-wrap"><div class="wd-rail"></div><div class="wd-hangs">${hang.slice(r * 5, r * 5 + 5).map((it) => html`<${HangItem} it=${it} onPick=${onPick} />`)}</div></div>`)
+      : html`<div class="wd-rail-wrap"><div class="wd-rail"></div><span class="wd-empty">Askıda giysi yok</span></div>`}
+    ${shoes.length > 0 && html`<div class="wd-shelf wd-floor">${shoes.map((it) => html`<${ShelfItem} it=${it} onPick=${onPick} />`)}</div>`}
+  </div>`;
+}
 function wardrobeAll() {
   const out = [], kindOf = (l) => Object.keys(CLOTHES_KINDS).find((k) => pNorm(k) === pNorm(l.kind)) || WEAR_SUB[catSubName(l.catId)] || capTR(l.kind) || 'Diğer';
   for (const i of Store.list('items')) {
     const v = i.values || {};
-    if (i.typeId === 'i_clothes') out.push({ key: 'i' + i.id, it: i, title: i.title || 'Adsız', kind: v.kind || 'Diğer', brand: v.brand, color: v.color, size: v.size, season: v.season, got: Q.itemGot(i), price: itemPrice(i), gone: i.status === 'done', gift: i.acq === 'gift' });
-    else if (i.typeId === 'i_cleats') out.push({ key: 'i' + i.id, it: i, title: i.title || 'Krampon', kind: 'Ayakkabı', brand: v.brand, size: v.size, got: Q.itemGot(i), price: itemPrice(i), gone: i.status === 'done', gift: i.acq === 'gift', cleats: true });
+    if (i.typeId === 'i_clothes') out.push({ key: 'i' + i.id, it: i, title: i.title || 'Adsız', kind: v.kind || 'Diğer', brand: v.brand, model: v.model, color: v.color, size: v.size, season: v.season, got: Q.itemGot(i), price: itemPrice(i), gone: i.status === 'done', gift: i.acq === 'gift', where: itemWhere(i) });
+    else if (i.typeId === 'i_cleats') out.push({ key: 'i' + i.id, it: i, title: i.title || 'Krampon', kind: 'Ayakkabı', brand: v.brand, model: v.model, size: v.size, got: Q.itemGot(i), price: itemPrice(i), gone: i.status === 'done', gift: i.acq === 'gift', cleats: true, where: itemWhere(i) });
   }
-  for (const { l, a } of allProdLines()) if (lineNature(l) === 'wear') out.push({ key: 'l' + l.id, l, a, title: prodName(l), kind: kindOf(l), brand: l.brand, size: l.qty, got: a.start, price: l.price > 0 ? l.price : 0, gone: !!l.gone, where: placeOrSite(a) });
+  for (const { l, a } of allProdLines()) if (lineNature(l) === 'wear') out.push({ key: 'l' + l.id, l, a, title: prodName(l), kind: kindOf(l), brand: l.brand, model: l.model, size: l.qty, got: a.start, price: l.price > 0 ? l.price : 0, gone: !!l.gone, where: placeOrSite(a) });
   return out.sort((x, y) => (y.got || 0) - (x.got || 0));
 }
 function Wardrobe() {
@@ -3054,6 +3111,7 @@ function Wardrobe() {
   const [grp, setGrp] = useState('');
   const [gone, setGone] = useState(false);
   const [open, setOpen] = useState(null);
+  const [view, setView] = useState('closet');
   const all = wardrobeAll();
   const have = all.filter((i) => !i.gone);
   const inGrp = (i) => !grp || wearGroup(i.kind) === grp;
@@ -3085,14 +3143,17 @@ function Wardrobe() {
     ${kinds.length > 1 && html`<div class="section-h">Türlere göre</div>
       <div class="chips"><button class=${'chip' + (!kf ? ' on' : '')} onClick=${() => setKf('')}>Hepsi ${have.filter(inGrp).length}</button>${kinds.map((k) => html`<button class=${'chip' + (kf === k.name ? ' on' : '')} onClick=${() => setKf(kf === k.name ? '' : k.name)}>${k.name} ${k.value}</button>`)}</div>`}
     <div class="section-h"><span>${gone ? 'Artık olmayanlar' : kf || (grp ? WEAR_GROUPS.find((x) => x[0] === grp)[1] : 'Giysilerim')}</span><span class="right"><button class="linkbtn small" onClick=${() => setGone(!gone)}>${gone ? 'Gardıroptakiler' : 'Artık olmayanlar'}</button></span></div>
-    ${list.length > 0 ? html`<div class="group" id="wd-list">${list.map((it) => html`<button class="row tap" onClick=${() => tap(it)}>
-        <${Badge} emoji=${wearEmoji(it.kind)} color="#0369a1" />
-        <div class="main"><div class="title">${it.title}</div><div class="sub">${[it.cleats ? 'Krampon' : it.kind, it.brand, it.color, it.size, it.gift ? 'hediye' : null, it.got ? F.shortDate(it.got) : null, it.where].filter(Boolean).join(' · ')}</div></div>
-        ${it.price > 0 && html`<div class="end expense">${F.money(it.price)}</div>`}</button>
+    <div class="chips" id="wd-view" style=${{ marginBottom: '8px' }}>${[['closet', '🚪 Dolap'], ['list', '☰ Liste'], ['detail', '📋 Ayrıntılı']].map(([k, l]) => html`<button class=${'chip' + (view === k ? ' on' : '')} onClick=${() => setView(k)}>${l}</button>`)}</div>
+    ${view === 'closet' && list.length > 0 && html`<${WardrobeCloset} list=${list} onPick=${(it) => { if (it.it) Nav.push(ItemDetail, { id: it.it.id }); else { setView('detail'); setOpen(it.key); } }} />`}
+    ${view !== 'closet' && list.length > 0 ? html`<div class="group" id="wd-list">${list.map((it) => html`<button class="row tap" onClick=${() => tap(it)}>
+        <span class="badge" style=${{ '--c': wearColor(it.color, it.title), border: '1px solid rgba(0,0,0,.12)' }}>${wearEmoji(it.kind)}</span>
+        <div class="main"><div class="title">${it.title}</div><div class="sub">${[it.cleats ? 'Krampon' : it.kind, it.brand, it.model, it.color].filter(Boolean).join(' · ')}</div>
+          ${view === 'detail' && html`<div class="sub wd-detail">${[it.price > 0 ? F.money(it.price) : null, it.where ? '📍 ' + it.where : null, it.got ? '📅 ' + F.shortDate(it.got) : null, it.size ? 'Beden ' + it.size : null, it.season, it.gift ? '🎁 hediye' : null].filter(Boolean).join(' · ') || 'Satın alma bilgisi yok'}</div>`}</div>
+        ${view === 'list' && it.price > 0 && html`<div class="end expense">${F.money(it.price)}</div>`}</button>
       ${open === it.key && it.l && html`<div class="row" style=${{ gap: '14px' }}>
         <button class="linkbtn small" id="wd-line-gone" onClick=${() => setProdLine(it.a, it.l.id, { gone: !it.gone })}>${it.gone ? 'Hâlâ gardıropta' : 'Artık yok'}</button>
         <button class="linkbtn small" onClick=${() => Nav.push(ActivityDetail, { id: it.a.id })}>Alışverişi aç</button></div>`}`)}</div>`
-      : html`<div class="group"><div class="row muted">${gone ? 'Elden çıkardığın giysi yok.' : 'Bu türde giysi yok.'}</div></div>`}
+      : list.length ? '' : html`<div class="group"><div class="row muted">${gone ? 'Elden çıkardığın giysi yok.' : 'Bu türde giysi yok.'}</div></div>`}
     ${all.some((i) => i.price) && html`<${TheatreCount} all=${asSpend(all)} u="parça" w=${['giyim harcaması', 'alınan parça']} idp="wd" defUnit="year" whatL=${['Parça sayısı', 'Harcama']} />
       <p class="note">Yılda ortalama ${F.money(sumP(all) / years)} · ${Math.round((all.length / years) * 10) / 10} parça.</p>`}
     ${priced.length > 0 && html`<div class="section-h">En pahalı parçalar</div><div id="wd-exp"><${HBars} rows=${priced.map((i) => ({ name: i.title, value: i.price }))} fmt=${F.money} tone="expense" /></div>`}

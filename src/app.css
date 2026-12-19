@@ -700,3 +700,15 @@ select.in option { color: initial; }
 .edu-course .tag { white-space: nowrap; font-size: 11px; }
 .sch-row .title, .sch-row .sub, .edu-course .title, .edu-course .sub { white-space: normal; overflow: visible; text-overflow: clip; }
 .lab-line select.in, .field.pair .ctl > select.in { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8f98' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 9l5-5 5 5M7 15l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 8px center / 15px 15px; padding-right: 28px; text-align-last: left; }
+/* v0.88.1 Gardırop dolap görünümü */
+.wd-closet { background: linear-gradient(#8a6a4a, #6e5238); border-radius: 14px; padding: 10px; box-shadow: inset 0 0 0 3px #5a4330, 0 2px 8px rgba(0,0,0,.15); }
+.wd-shelf { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; background: #f3ece2; border-radius: 6px; padding: 8px 6px 4px; border-bottom: 6px solid #c9b296; margin-bottom: 8px; }
+.wd-floor { margin: 8px 0 0; }
+.wd-rail-wrap { position: relative; background: #fbf8f3; border-radius: 6px; padding: 14px 4px 6px; min-height: 120px; margin-bottom: 8px; }
+.wd-rail { position: absolute; left: 6px; right: 6px; top: 10px; height: 5px; border-radius: 3px; background: linear-gradient(#d9d9d9, #8f8f8f); }
+.wd-hangs { display: flex; gap: 0; position: relative; }
+.wd-hang, .wd-shelf-it { background: none; border: 0; padding: 0 1px; display: flex; flex-direction: column; align-items: center; cursor: pointer; flex: 0 0 auto; }
+.wd-hang:active, .wd-shelf-it:active { transform: scale(.96); }
+.wd-lbl { font-size: 10px; color: #57534e; max-width: 62px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wd-empty { color: #a8a29e; font-size: 13px; padding: 40px 10px; }
+.wd-detail { margin-top: 2px; }

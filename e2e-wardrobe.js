@@ -28,7 +28,7 @@ const archOpen = async (page, t) => { // v0.59: Arşiv liste; gerekiyorsa geri d
     await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(300);
   }
   const its = (await db()).items; console.log('items:', JSON.stringify(its.map((i) => [i.title, i.status, i.buy.category])));
-  await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Gardırop"); await page.waitForTimeout(300);
+  await page.click('.tab:has-text("Arşiv")'); await archOpen(page, "Gardırop"); await page.waitForTimeout(300); await page.click('#wd-view .chip:has-text("Liste")'); await page.waitForTimeout(200);
   await page.screenshot({ path: S + 'wd2.png', fullPage: true });
   await page.click('.row:has-text("Beyaz sneaker")'); await page.waitForTimeout(300); await page.screenshot({ path: S + 'wd3.png', fullPage: true });
   await page.click('.sheet:last-child .seg button:has-text("Artık yok")'); await page.waitForTimeout(200);

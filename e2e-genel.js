@@ -51,6 +51,14 @@ const archOpen = async (page, t) => { for (let i = 0; i < 3 && await page.isVisi
   await page.screenshot({ path: S + 'g-genel.png', fullPage: true });
   // Gardırop
   await archOpen(page, 'Gardırop'); await page.waitForTimeout(300);
+  ok(await page.isVisible('#wd-closet') && (await page.$$('#wd-closet .wd-hang')).length === 2 && (await page.$$('#wd-closet .wd-floor .wd-shelf-it')).length === 2, 'v0.88.1: dolap görünümü (askıda 2, alt rafta 2 ayakkabı)');
+  ok(await page.evaluate(() => [...document.querySelectorAll('#wd-closet .wd-hang path')].some((p) => p.getAttribute('fill') === '#1e3a8a')), 'lacivert kazak laciverte boyalı');
+  await page.screenshot({ path: S + 'g-closet.png' });
+  await page.locator('#wd-closet').screenshot({ path: S + 'g-closet-only.png' });
+  await page.click('#wd-view .chip:has-text("Ayrıntılı")'); await page.waitForTimeout(200);
+  { const t = await tx('#wd-list'); ok(/Kazak · Mavi · Lacivert/.test(t) && /₺1\.200/.test(t) && /📅/.test(t) && /📍 MediaMarkt/.test(t), 'ayrıntılı: tür/marka/renk + fiyat/yer/tarih: ' + t.slice(0, 160)); }
+  await page.screenshot({ path: S + 'g-detail.png' });
+  await page.click('#wd-view .chip:has-text("Liste")'); await page.waitForTimeout(200);
   const wl = await tx('#wd-list');
   ok(/Lacivert kazak/.test(wl) && /Nike Phantom/.test(wl) && /Tişört/.test(wl) && /Ayakkabı · Nike/.test(wl), 'gardırop: giysi + krampon + alışverişten tişört/ayakkabı: ' + wl.slice(0, 200));
   ok(!/Televizyon|Süt/.test(wl), 'gardıropta ev eşyası/gıda yok');
