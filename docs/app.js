@@ -524,7 +524,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.88.6';
+const APP_VERSION = 'v0.88.7';
 const SEED_VERSION = 89;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -3490,6 +3490,25 @@ function rememberProdCats(lines) {
   const map = { ...prodCats() }; let ch = false;
   for (const l of lines) if (l.kind && l.catId && map[pNorm(l.kind)] !== l.catId) { map[pNorm(l.kind)] = l.catId; ch = true; }
   if (ch) Store.save('meta', { id: 'prodcats', map });
+  // v0.88.7: cinsin nereye gittiği (Gardırop / Ev eşyaları / Tüketilebilirler) de hatırlanır
+  const dm = { ...prodDests() }; let dc = false;
+  for (const l of lines) if (l.kind && l.dest && !l.itemId && !l.typeId && dm[pNorm(l.kind)] !== l.dest) { dm[pNorm(l.kind)] = l.dest; dc = true; }
+  if (dc) Store.save('meta', { id: 'proddest', map: dm });
+}
+// v0.88.7 (Ahmet: 'ürün cinsi giriyoruz ya, orada daha iyi olmaz mı'): ürün eklerken NEREYE gittiği seçilir; cinsten tahmin edilir, sonra hatırlanır.
+const DEST_OPTS = [['cons', '🧺 Tüketilebilir'], ['durable', '🛋️ Ev eşyası'], ['wear', '👕 Gardırop']];
+const prodDests = () => (Store.get('meta', 'proddest') || {}).map || {};
+const DURABLE_WORDS = ['televizyon', 'buzdolabı', 'makinesi', 'makine', 'süpürge', 'ütü', 'lamba', 'masa', 'sandalye', 'koltuk', 'kanepe', 'dolap', 'yatak', 'havlu', 'nevresim', 'yastık', 'battaniye', 'perde', 'halı',
+  'ısıtıcı', 'kettle', 'blender', 'mikser', 'fırın', 'klima', 'telefon', 'bilgisayar', 'laptop', 'tablet', 'kulaklık', 'şarj', 'kablo', 'monitör', 'klavye', 'mouse', 'tencere', 'tava', 'bardak', 'tabak', 'çatal', 'kaşık', 'bıçak', 'saat', 'ayna', 'raf'];
+function destGuess(kind, catId) {
+  const k = pNorm(kind); if (!k) return null;
+  const m = prodDests()[k]; if (m) return m;
+  const low = String(kind).toLocaleLowerCase(TR), has = (w) => low === w || low.includes(w);
+  if (DURABLE_WORDS.some(has)) return 'durable';
+  if (WEAR_WORDS.some(([w]) => has(w))) return 'wear';
+  for (const [path, words] of PROD_GUESS) if (words.some(has)) return path[0] === 'Giyim' ? 'wear' : path[1] === 'Ev Eşyası' ? 'durable' : 'cons';
+  if (!catId) return 'cons'; // bilinmeyen cins çoğunlukla market ürünü
+  const n = lineNature({ kind, catId }); return n === 'arch' ? null : n;
 }
 /** Ürün cinsi bir arşiv türünün adıysa (Kitap, Krampon, Diş fırçası…) o tür. */
 function prodArchType(kind) {
@@ -3522,7 +3541,7 @@ function PriceHint({ line, exceptId }) {
 }
 
 function ProductEditor({ line, exceptId, onSave, onDel }) {
-  const [l, setL] = useState(() => ({ count: 1, ...(line || {}), id: (line && line.id) || newId() }));
+  const [l, setL] = useState(() => { const x = { count: 1, ...(line || {}), id: (line && line.id) || newId() }; if (!x.dest && x.kind && !x.itemId && !x.typeId) x.dest = destGuess(x.kind, x.catId) || undefined; return x; });
   const up = (p) => setL((x) => ({ ...x, ...p }));
   const prev = allProdLines(exceptId);
   const uniq = (arr) => [...new Map(arr.filter(Boolean).map((x) => [pNorm(x), x])).values()];
@@ -3534,13 +3553,15 @@ function ProductEditor({ line, exceptId, onSave, onDel }) {
     const last = prev.find((p) => pNorm(p.l.kind) === pNorm(v) && pNorm(v));
     if (last) for (const k of ['brand', 'model', 'qty', 'catId']) if (!n[k] && last.l[k]) n[k] = last.l[k];
     if (!x.catTouched) n.catId = (last && last.l.catId) || prodCatFor(v) || n.catId || null;
+    if (!x.destTouched) n.dest = destGuess(v, n.catId) || (last && last.l.dest) || n.dest;
     return n;
   });
   const at = prodArchType(l.kind);
   function save() {
     if (!(l.kind || '').trim() && !l.title) { toast('Önce ürün cinsini yaz'); const el = document.getElementById('pr-kind'); if (el) el.focus(); return; }
     const out = { ...l, kind: (l.kind || '').trim(), brand: (l.brand || '').trim(), model: (l.model || '').trim(), qty: (l.qty || '').trim(), catId: l.catId || prodCatFor(l.kind) || null };
-    delete out.catTouched;
+    delete out.catTouched; delete out.destTouched;
+    if (prodArchType(out.kind) || out.itemId || out.typeId) delete out.dest; else out.dest = out.dest || destGuess(out.kind, out.catId) || 'cons';
     if (out.stock) out.left = typeof l.left === 'number' ? Math.min(l.left, out.count || 1) : out.count || 1; else delete out.left;
     onSave(out); Nav.pop();
   }
@@ -3558,6 +3579,8 @@ function ProductEditor({ line, exceptId, onSave, onDel }) {
     </div>
     ${dl('dl-kind', kinds)}${dl('dl-brand', brands)}${dl('dl-model', models)}
     <${PriceHint} line=${l} exceptId=${exceptId} />
+    ${!at && !l.itemId && html`<div class="section-h">Nereye gider</div><div id="pr-dest"><${Seg} value=${l.dest || 'cons'} options=${DEST_OPTS} onChange=${(v) => up({ dest: v, destTouched: true })} /></div>
+      <p class="note">Arşiv'de ${({ cons: 'Tüketilebilirler', durable: 'Ev eşyaları', wear: 'Gardırop' })[l.dest || 'cons']} bölümünde listelenir. Cinsten tahmin edilir, seçtiğin hatırlanır.</p>`}
     <div class="section-h">Gider kategorisi</div>
     <div class="group"><div class="field"><label for="pr-cat">Kategori</label><div class="ctl"><${CatButton} id="pr-cat" income=${false} value=${l.catId} onChange=${(v) => up({ catId: v, catTouched: true })} /></div></div></div>
     ${l.kind && !prodCatKnown(l.kind) && !at && html`<p class="note" id="pr-catnew">Bu cinsi ilk kez giriyorsun: kategorisini bir kez seç, sonra hatırlanır.</p>`}
@@ -3642,7 +3665,7 @@ function ProductStats() {
       <div class="main"><div class="title">${c.name}</div><div class="sub">${c.n} adet · ${c.list.length} alışveriş</div></div><div class="num expense">${c.sum ? F.money(c.sum) : ''}</div></button>
       ${sel === k && html`<div id="price-hist">${c.list.map(({ l, a }) => html`<div class="field"><span class="lbl small">${F.shortDate(a.start)}${placeOrSite(a) ? ' · ' + placeOrSite(a) : ''}</span><div class="ctl num">${l.price > 0 ? F.money(unitPrice(l)) + (l.count > 1 ? ' /adet' : '') : '–'}</div></div>`)}
         ${(() => { const nt = lineNature(c.list[0].l); if (nt !== 'durable' && nt !== 'cons') return null; // v0.88: Eşyalar'da kalıcı / tüketilebilir elle değiştirilir
-          return html`<div class="row"><button class="linkbtn small" id="prod-nature" onClick=${() => { for (const { l, a } of c.list) setProdLine(Store.get('activities', a.id) || a, l.id, { durable: nt !== 'durable' }); }}>${nt === 'durable' ? 'Tüketilebilir say' : 'Kalıcı eşya say'}</button><span class="muted small" style=${{ marginLeft: '8px' }}>Şimdi: ${nt === 'durable' ? 'kalıcı eşya' : 'tüketilebilir'}</span></div>`; })()}</div>`}`)}</div>`;
+          return html`<div class="row"><button class="linkbtn small" id="prod-nature" onClick=${() => { for (const { l, a } of c.list) setProdLine(Store.get('activities', a.id) || a, l.id, { durable: nt !== 'durable', dest: nt === 'durable' ? 'cons' : 'durable' }); }}>${nt === 'durable' ? 'Tüketilebilir say' : 'Kalıcı eşya say'}</button><span class="muted small" style=${{ marginLeft: '8px' }}>Şimdi: ${nt === 'durable' ? 'kalıcı eşya' : 'tüketilebilir'}</span></div>`; })()}</div>`}`)}</div>`;
 }
 
 // ---------- v0.88 Arşiv › Eşyalar (Ahmet): evdeki kalıcı eşyalar + tüketilebilir ürünler (gıda, temizlik, bakım…) ----------
@@ -3652,6 +3675,7 @@ const CONS_ROOTS = ['Yeme-İçme', 'Kişisel Bakım', 'Sağlık'];
 /** Ürün satırının yeri: arch (arşive girdi: kitap, krampon…), wear (Gardırop), durable (kalıcı eşya), cons (tüketilebilir). Elle seçilen (l.durable) önce gelir. */
 function lineNature(l) {
   if (l.itemId || l.typeId) return 'arch';
+  if (l.dest === 'wear' || l.dest === 'durable' || l.dest === 'cons') return l.dest;
   if (catRootName(l.catId) === 'Giyim') return 'wear';
   if (l.durable === true) return 'durable';
   if (l.durable === false) return 'cons';
@@ -3756,7 +3780,7 @@ function HomeStats({ mode = 'durable' }) {
         ${x.price > 0 && html`<div class="end expense">${F.money(x.price)}</div>`}</button>
       ${open === x.key && x.l && html`<div class="row" id="home-line-acts" style=${{ gap: '14px', flexWrap: 'wrap' }}>
         <button class="linkbtn small" onClick=${() => setProdLine(x.a, x.l.id, { gone: !x.gone })}>${x.gone ? 'Hâlâ evde' : 'Artık yok'}</button>
-        <button class="linkbtn small" onClick=${() => { setProdLine(x.a, x.l.id, { durable: false }); setOpen(null); }}>Tüketilebilir say</button>
+        <button class="linkbtn small" onClick=${() => { setProdLine(x.a, x.l.id, { durable: false, dest: 'cons' }); setOpen(null); }}>Tüketilebilir say</button>
         <button class="linkbtn small" onClick=${() => Nav.push(ActivityDetail, { id: x.a.id })}>Alışverişi aç</button></div>`}`)}</div>`
       : html`<div class="group"><div class="row muted">${gone ? 'Elden çıkardığın eşya yok.' : dur.length ? 'Bu türde eşya yok.' : 'Henüz eşya yok. "+ Eşya ekle" ile evindekileri gir; alışverişte aldığın kalıcı ürünler de buraya kendiliğinden gelir.'}</div></div>`}
     ${dur.length > 0 && html`<${TheatreCount} all=${asSpend(dur)} u="eşya" w=${['eşya harcaması', 'alınan eşya']} idp="hm" defUnit="year" whatL=${['Eşya sayısı', 'Harcama']} />`}

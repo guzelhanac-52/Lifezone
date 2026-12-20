@@ -118,5 +118,16 @@ const archOpen = async (page, t) => { for (let i = 0; i < 3 && await page.isVisi
   await page.click('#prod-nature'); await page.waitForTimeout(200);
   await archOpen(page, 'Ev eşyaları'); await page.waitForTimeout(300);
   ok(/Deterjan/.test(await tx('#home-list')), 'Kalıcı eşya say → Deterjan kalıcıda');
+  // v0.88.7: ürün eklerken 'Nereye gider' (cinsten tahmin)
+  await page.evaluate(() => Nav.push(ProductEditor, { line: null, onSave: (l) => { window.__pl = l; } })); await page.waitForTimeout(300);
+  const dest = async (k) => { await page.fill('#pr-kind', k); await page.waitForTimeout(150); return (await tx('#pr-dest .seg button.on, #pr-dest .on')) || ''; };
+  ok(/Gardırop/.test(await dest('Tişört')), 'Tişört → Gardırop');
+  ok(/Ev eşyası/.test(await dest('Televizyon')), 'Televizyon → Ev eşyası');
+  ok(/Tüketilebilir/.test(await dest('Bulaşık deterjanı')), 'Deterjan → Tüketilebilir');
+  ok(/Tüketilebilir/.test(await dest('Fındık kreması')), 'bilinmeyen cins → Tüketilebilir');
+  await page.click('#pr-dest button:has-text("Ev eşyası")'); await page.click('#pr-done'); await page.waitForTimeout(200);
+  ok(await page.evaluate(() => window.__pl && window.__pl.dest === 'durable'), 'seçilen yer kaydedildi');
+  ok(await page.evaluate(() => lineNature({ kind: 'X', catId: 'ce-yeme-icme', dest: 'wear' }) === 'wear'), 'lineNature seçilen yere uyar');
+  await page.screenshot({ path: S + 'g-dest.png' });
   console.log(errs.join('\n') || 'NO PAGE ERRORS'); await b.close();
 })();
