@@ -524,7 +524,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.88.7';
+const APP_VERSION = 'v0.88.8';
 const SEED_VERSION = 89;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -2468,6 +2468,13 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     // v0.55: gider ürün cinsine göre kategori kategori bölünür.
     if (rec.cost && !rec.cost.income && lines.length) { const sp = prodSplit(lines, rec.cost.amount, rec.cost.catId); if (sp && sp.length > 1) rec.cost.split = sp.map((p) => ({ ...p, category: M.path(p.catId) })); }
     if (lines.length) rememberProdCats(lines);
+    // v0.88.8 (Ahmet: 'ayakkabı aldığımda otomatik oluşturmuyor mu'): Gardırop'a / Ev eşyalarına giden ürün, kaydedince o bölümde kendi kaydıyla oluşur (sonra renk, desen, oda… eklenir).
+    for (const l of lines) if (!l.itemId && !l.draft && !l.typeId && (l.dest === 'wear' || l.dest === 'durable')) {
+      const tid = l.dest === 'wear' ? 'i_clothes' : 'i_home'; if (!Store.get('types', tid)) continue;
+      const kind = capTR(l.kind), title = l.model ? [l.brand, l.model].filter(Boolean).join(' ') : [kind, l.brand].filter(Boolean).join(' ') || 'Adsız';
+      l.draft = { typeId: tid, title, status: 'active', values: Object.fromEntries(Object.entries(tid === 'i_clothes' ? { kind: wearKindOf(l), brand: l.brand, model: l.model } : { brand: l.brand, model: l.model }).filter((x) => x[1])), note: '' };
+      l.typeId = tid; l.title = title;
+    }
     const aid = Store.save('activities', rec);
     // v0.52/v0.55 Alışveriş: arşive giden ürünler (fırça, krampon, kitap, film…) bilgileriyle arşive yazılır; satın alma bu alışverişe bağlı, kendi ücreti yok.
     const drafts = lines.filter((l) => l.draft && !l.itemId);
@@ -7370,9 +7377,11 @@ function WearPreview({ title, values }) {
   return html`<div class="wd-closet wd-preview" id="wd-preview"><div class=${hang ? 'wd-rail-wrap' : 'wd-shelf'} style=${{ display: 'flex', justifyContent: 'center', marginBottom: 0 }}>${hang && html`<div class="wd-rail"></div>`}
     ${hang ? html`<${HangItem} it=${it} onPick=${() => {}} />` : html`<${ShelfItem} it=${it} onPick=${() => {}} />`}</div></div>`;
 }
+/** Alışverişteki ürün satırının giysi türü (Tişört, Ayakkabı…): addan tahmin, yoksa gider alt kategorisi. */
+function wearKindOf(l) { const low = String(l.kind || '').toLocaleLowerCase(TR), w = low && WEAR_WORDS.find(([x]) => low.includes(x));
+  return Object.keys(CLOTHES_KINDS).find((k) => pNorm(k) === pNorm(l.kind)) || (w && w[1]) || WEAR_SUB[catSubName(l.catId)] || capTR(l.kind) || 'Diğer'; }
 function wardrobeAll() {
-  const out = [], kindOf = (l) => { const low = String(l.kind || '').toLocaleLowerCase(TR), w = low && WEAR_WORDS.find(([x]) => low.includes(x));
-    return Object.keys(CLOTHES_KINDS).find((k) => pNorm(k) === pNorm(l.kind)) || (w && w[1]) || WEAR_SUB[catSubName(l.catId)] || capTR(l.kind) || 'Diğer'; };
+  const out = [], kindOf = wearKindOf;
   for (const i of Store.list('items')) {
     const v = i.values || {};
     if (i.typeId === 'i_clothes') out.push({ key: 'i' + i.id, it: i, title: i.title || 'Adsız', kind: v.kind || 'Diğer', brand: v.brand, model: v.model, color: v.color, color2: v.color2, pattern: v.pattern, logo: v.logo, print: v.print, size: v.size, season: v.season, got: Q.itemGot(i), price: itemPrice(i), gone: i.status === 'done', gift: i.acq === 'gift', where: itemWhere(i), why: i.endReason, goneAt: i.status === 'done' ? i.finishedAt : null, endNote: i.endNote });

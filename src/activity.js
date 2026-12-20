@@ -274,6 +274,13 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     // v0.55: gider ürün cinsine göre kategori kategori bölünür.
     if (rec.cost && !rec.cost.income && lines.length) { const sp = prodSplit(lines, rec.cost.amount, rec.cost.catId); if (sp && sp.length > 1) rec.cost.split = sp.map((p) => ({ ...p, category: M.path(p.catId) })); }
     if (lines.length) rememberProdCats(lines);
+    // v0.88.8 (Ahmet: 'ayakkabı aldığımda otomatik oluşturmuyor mu'): Gardırop'a / Ev eşyalarına giden ürün, kaydedince o bölümde kendi kaydıyla oluşur (sonra renk, desen, oda… eklenir).
+    for (const l of lines) if (!l.itemId && !l.draft && !l.typeId && (l.dest === 'wear' || l.dest === 'durable')) {
+      const tid = l.dest === 'wear' ? 'i_clothes' : 'i_home'; if (!Store.get('types', tid)) continue;
+      const kind = capTR(l.kind), title = l.model ? [l.brand, l.model].filter(Boolean).join(' ') : [kind, l.brand].filter(Boolean).join(' ') || 'Adsız';
+      l.draft = { typeId: tid, title, status: 'active', values: Object.fromEntries(Object.entries(tid === 'i_clothes' ? { kind: wearKindOf(l), brand: l.brand, model: l.model } : { brand: l.brand, model: l.model }).filter((x) => x[1])), note: '' };
+      l.typeId = tid; l.title = title;
+    }
     const aid = Store.save('activities', rec);
     // v0.52/v0.55 Alışveriş: arşive giden ürünler (fırça, krampon, kitap, film…) bilgileriyle arşive yazılır; satın alma bu alışverişe bağlı, kendi ücreti yok.
     const drafts = lines.filter((l) => l.draft && !l.itemId);

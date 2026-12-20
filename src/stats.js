@@ -3137,9 +3137,11 @@ function WearPreview({ title, values }) {
   return html`<div class="wd-closet wd-preview" id="wd-preview"><div class=${hang ? 'wd-rail-wrap' : 'wd-shelf'} style=${{ display: 'flex', justifyContent: 'center', marginBottom: 0 }}>${hang && html`<div class="wd-rail"></div>`}
     ${hang ? html`<${HangItem} it=${it} onPick=${() => {}} />` : html`<${ShelfItem} it=${it} onPick=${() => {}} />`}</div></div>`;
 }
+/** Alışverişteki ürün satırının giysi türü (Tişört, Ayakkabı…): addan tahmin, yoksa gider alt kategorisi. */
+function wearKindOf(l) { const low = String(l.kind || '').toLocaleLowerCase(TR), w = low && WEAR_WORDS.find(([x]) => low.includes(x));
+  return Object.keys(CLOTHES_KINDS).find((k) => pNorm(k) === pNorm(l.kind)) || (w && w[1]) || WEAR_SUB[catSubName(l.catId)] || capTR(l.kind) || 'Diğer'; }
 function wardrobeAll() {
-  const out = [], kindOf = (l) => { const low = String(l.kind || '').toLocaleLowerCase(TR), w = low && WEAR_WORDS.find(([x]) => low.includes(x));
-    return Object.keys(CLOTHES_KINDS).find((k) => pNorm(k) === pNorm(l.kind)) || (w && w[1]) || WEAR_SUB[catSubName(l.catId)] || capTR(l.kind) || 'Diğer'; };
+  const out = [], kindOf = wearKindOf;
   for (const i of Store.list('items')) {
     const v = i.values || {};
     if (i.typeId === 'i_clothes') out.push({ key: 'i' + i.id, it: i, title: i.title || 'Adsız', kind: v.kind || 'Diğer', brand: v.brand, model: v.model, color: v.color, color2: v.color2, pattern: v.pattern, logo: v.logo, print: v.print, size: v.size, season: v.season, got: Q.itemGot(i), price: itemPrice(i), gone: i.status === 'done', gift: i.acq === 'gift', where: itemWhere(i), why: i.endReason, goneAt: i.status === 'done' ? i.finishedAt : null, endNote: i.endNote });
