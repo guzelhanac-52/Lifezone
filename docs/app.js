@@ -426,14 +426,39 @@ const CLOTHES_KINDS = { 'Tişört': 'Üst Giyim', 'Gömlek': 'Üst Giyim', 'Kaza
 const CLOTHES_OPTS = Object.keys(CLOTHES_KINDS).filter((k) => k !== 'İç giyim / Çorap');
 // v0.88.1 (Ahmet): giysiye Model; Renk hazır liste (Gardırop'taki dolap görünümünde parça bu renge boyanır).
 const CLOTHES_COLORS = ['Siyah', 'Beyaz', 'Gri', 'Lacivert', 'Mavi', 'Açık mavi', 'Kırmızı', 'Bordo', 'Yeşil', 'Haki', 'Sarı', 'Turuncu', 'Mor', 'Pembe', 'Kahverengi', 'Bej', 'Krem'];
+// v0.88.9 (Ahmet'in listesi): giysi türleri gruplu hazır liste. [ad, dolap katmanı]. Katmanlar: shoes, socks, ubot, utop, bottom, top, outer, acc.
+const WEAR_CATALOG = [
+  ['Ayakkabı', [['Klasik Ayakkabı', 'shoes'], ['Casual Ayakkabı', 'shoes'], ['Koşu Ayakkabısı', 'shoes'], ['Outdoor Ayakkabı', 'shoes'], ['Futbol Ayakkabısı (Halısaha)', 'shoes'], ['Futbol Ayakkabısı (Çim Saha)', 'shoes'], ['Terlik', 'shoes'], ['Plaj Terliği', 'shoes']]],
+  ['Ev terliği ve çorap', [['Ev Terliği', 'shoes'], ['Panduf', 'shoes'], ['Çorap', 'socks'], ['Kısa Çorap', 'socks'], ['Futbol Çorabı (Kısa)', 'socks'], ['Futbol Çorabı (Uzun)', 'socks'], ['Futbol Tekmeliği', 'socks']]],
+  ['Alt giyim', [['Boxer', 'ubot'], ['Deniz Şortu', 'bottom'], ['Spor Şort', 'bottom'], ['Kısa Kot Şort', 'bottom'], ['Kısa Pijama Altı', 'bottom'], ['Uzun Pijama Altı', 'bottom'], ['Kot Pantolon', 'bottom'], ['Casual Pantalon', 'bottom'], ['Eşofman (Alt)', 'bottom'], ['Kar Pantalonu', 'bottom']]],
+  ['Üst giyim', [['Atlet', 'utop'], ['Kısa Pijama Üstü', 'top'], ['Uzun Pijama Üstü', 'top'], ['Tişört', 'top'], ['Sweatshirt', 'top'], ['Kazak', 'top'], ['Gömlek', 'top'], ['Hırka', 'top'], ['Mont', 'outer'], ['Takım Elbise', 'outer'], ['Klasik Gömlek', 'top'], ['Kravat', 'acc'], ['Palto', 'outer'], ['Trençkot', 'outer'],
+    ['Beşiktaş Forması', 'top'], ['Türkiye Forması', 'top'], ['Orduspor Forması', 'top'], ['Chelsea Forması', 'top']]],
+  ['Aksesuar', [['Kaşkol', 'acc'], ['Kemer', 'acc'], ['Saat', 'acc'], ['Akıllı Saat', 'acc'], ['Cüzdan', 'acc'], ['Şapka', 'acc'], ['Bere', 'acc'], ['Outdoor Bere', 'acc'], ['Eldiven', 'acc'], ['Yarım Parmak Eldiven', 'acc'], ['Deri Eldiven', 'acc'], ['Kar Eldiveni', 'acc'],
+    ['Yüzme Bonesi', 'acc'], ['Kulak Koruyucu', 'acc'], ['Papyon', 'acc'], ['Güneş Gözlüğü', 'acc']]],
+];
+const WEAR_CAT_LAYER = Object.fromEntries(WEAR_CATALOG.flatMap(([, l]) => l));
+const WEAR_CAT_GROUPS = WEAR_CATALOG.map(([g, l]) => [g, l.map((x) => x[0])]);
+const LAYER_SUB = { shoes: 'Ayakkabı', socks: 'İç Giyim', ubot: 'İç Giyim', utop: 'İç Giyim', bottom: 'Alt Giyim', top: 'Üst Giyim', outer: 'Üst Giyim', acc: 'Aksesuar' };
+// Ev eşyası cinsleri (hazır liste) → Ev eşyası 'Tür'ü
+const HOME_CATALOG = [
+  ['Elektronik', ['Televizyon', 'Telefon', 'Bilgisayar', 'Laptop', 'Tablet', 'Monitör', 'Kulaklık', 'Hoparlör', 'Oyun konsolu', 'Modem']],
+  ['Beyaz eşya', ['Buzdolabı', 'Çamaşır makinesi', 'Bulaşık makinesi', 'Kurutma makinesi', 'Fırın', 'Ocak', 'Klima']],
+  ['Küçük ev aleti', ['Süpürge', 'Robot süpürge', 'Ütü', 'Kettle', 'Çay makinesi', 'Kahve makinesi', 'Tost makinesi', 'Blender', 'Mikser', 'Saç kurutma makinesi', 'Tıraş makinesi']],
+  ['Mobilya', ['Koltuk', 'Kanepe', 'Masa', 'Sandalye', 'Yatak', 'Dolap', 'Kitaplık', 'Sehpa', 'TV ünitesi']],
+  ['Mutfak eşyası', ['Tencere', 'Tava', 'Tabak', 'Bardak', 'Çatal-bıçak', 'Saklama kabı']],
+  ['Ev tekstili', ['Nevresim', 'Yastık', 'Yorgan', 'Battaniye', 'Havlu', 'Perde', 'Halı']],
+  ['Aydınlatma', ['Lamba', 'Avize']],
+  ['Alet / hırdavat', ['Alet çantası', 'Matkap']],
+  ['Dekorasyon', ['Ayna', 'Duvar saati', 'Tablo']],
+];
 // v0.88.3 (Ahmet seçti): dolaptaki çizimi özelleştirme: desen, ikinci renk, logo (emoji ya da kısa yazı), yazı / numara.
 const CLOTHES_PATTERNS = ['Düz', 'Yatay çizgili', 'Dikey çizgili', 'Kareli', 'Puantiyeli', 'İki renkli'];
 const CLOTHES_LOGOS = ['✔️', '⭐', '❤️', '⚽', '🏀', '🐊', '🦅', '🐎', '👑', '🔥', '⚡', '🌙', '🇹🇷'];
 const CLOTHES_LOOK = () => [fld('pattern', 'Desen', 'choice', { options: CLOTHES_PATTERNS }), fld('color2', 'İkinci renk', 'text', { suggest: CLOTHES_COLORS }),
   fld('logo', 'Logo', 'text', { suggest: CLOTHES_LOGOS }), fld('print', 'Yazı / numara', 'text')];
 const CLOTHES = { name: 'Giysi', emoji: '👕', color: '#0369a1', acquire: true, wardrobe: true, defaultStatus: 'active', statuses: [['active', 'Gardıropta'], ['done', 'Artık yok']], category: 'Giyim',
-  catBy: ['kind', Object.fromEntries(Object.entries(CLOTHES_KINDS).filter((x) => x[1]).map(([k, v]) => [k, ['Giyim', v]])), ['Giyim']],
-  fields: [fld('kind', 'Tür', 'choice', { options: CLOTHES_OPTS }), fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text'), fld('color', 'Renk', 'text', { suggest: CLOTHES_COLORS }), ...CLOTHES_LOOK(), fld('size', 'Beden / numara', 'text'),
+  catBy: ['kind', { ...Object.fromEntries(Object.entries(WEAR_CAT_LAYER).map(([k, l]) => [k, ['Giyim', LAYER_SUB[l]]])), ...Object.fromEntries(Object.entries(CLOTHES_KINDS).filter((x) => x[1]).map(([k, v]) => [k, ['Giyim', v]])) }, ['Giyim']],
+  fields: [fld('kind', 'Tür', 'text', { suggest: WEAR_CAT_GROUPS.flatMap((g) => g[1]), groups: WEAR_CAT_GROUPS }), fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text'), fld('color', 'Renk', 'text', { suggest: CLOTHES_COLORS }), ...CLOTHES_LOOK(), fld('size', 'Beden / numara', 'text'),
     fld('season', 'Mevsim', 'choice', { options: ['Yazlık', 'Kışlık', 'Mevsimlik'], seg: true })] };
 // v0.88 (Ahmet): Arşiv › Eşyalar: evdeki kalıcı eşyalar (alışverişte alınmamış eskiler de elle eklenir). Durum "Evde" / "Artık yok".
 const HOME_KINDS = ['Elektronik', 'Beyaz eşya', 'Küçük ev aleti', 'Mobilya', 'Mutfak eşyası', 'Ev tekstili', 'Aydınlatma', 'Dekorasyon', 'Banyo', 'Alet / hırdavat', 'Diğer'];
@@ -524,8 +549,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.88.8';
-const SEED_VERSION = 89;
+const APP_VERSION = 'v0.88.9';
+const SEED_VERSION = 90;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1379,6 +1404,10 @@ const Store = {
       const ct = this.get('types', 'i_clothes');
       if (ct && !(ct.fields || []).some((f) => f && f.id === 'pattern')) { const fl = [...(ct.fields || [])], i = fl.findIndex((f) => f && f.id === 'color');
         fl.splice(i >= 0 ? i + 1 : fl.length, 0, ...CLOTHES_LOOK()); this.save('types', { ...ct, fields: fl }); }
+    }
+    if (v < 90 && v > 0) { // v0.88.9: giysi Tür'ü Ahmet'in gruplu listesi (⇕ + Yeni tür ekle); eski türler kayıtlarda aynen durur
+      const ct = this.get('types', 'i_clothes'), def = DEFAULT_TYPES.find((t) => t.id === 'i_clothes');
+      if (ct && def) this.save('types', { ...ct, catBy: def.catBy, fields: (ct.fields || []).map((f) => (f && f.id === 'kind' ? def.fields.find((x) => x.id === 'kind') : f)) });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },
@@ -2470,9 +2499,12 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     if (lines.length) rememberProdCats(lines);
     // v0.88.8 (Ahmet: 'ayakkabı aldığımda otomatik oluşturmuyor mu'): Gardırop'a / Ev eşyalarına giden ürün, kaydedince o bölümde kendi kaydıyla oluşur (sonra renk, desen, oda… eklenir).
     for (const l of lines) if (!l.itemId && !l.draft && !l.typeId && (l.dest === 'wear' || l.dest === 'durable')) {
-      const tid = l.dest === 'wear' ? 'i_clothes' : 'i_home'; if (!Store.get('types', tid)) continue;
+      const wk = l.dest === 'wear' ? wearKindOf(l) : null, cleat = wk && /^Futbol Ayakkabısı/.test(wk); // v0.88.9: futbol ayakkabısı krampon olarak (Futbol'da seçilir)
+      const tid = cleat ? 'i_cleats' : l.dest === 'wear' ? 'i_clothes' : 'i_home'; if (!Store.get('types', tid)) continue;
       const kind = capTR(l.kind), title = l.model ? [l.brand, l.model].filter(Boolean).join(' ') : [kind, l.brand].filter(Boolean).join(' ') || 'Adsız';
-      l.draft = { typeId: tid, title, status: 'active', values: Object.fromEntries(Object.entries(tid === 'i_clothes' ? { kind: wearKindOf(l), brand: l.brand, model: l.model } : { brand: l.brand, model: l.model }).filter((x) => x[1])), note: '' };
+      const hk = Object.keys(HOME_CAT_KIND).find((x) => pNorm(x) === pNorm(l.kind));
+      const vals = cleat ? { brand: l.brand, model: l.model, kind: /Çim/.test(wk) ? 'Çim Saha' : 'Halı Saha' } : tid === 'i_clothes' ? { kind: wk, brand: l.brand, model: l.model } : { kind: hk && HOME_CAT_KIND[hk], brand: l.brand, model: l.model };
+      l.draft = { typeId: tid, title, status: 'active', ...(cleat ? { startedAt: rec.start } : {}), values: Object.fromEntries(Object.entries(vals).filter((x) => x[1])), note: '' };
       l.typeId = tid; l.title = title;
     }
     const aid = Store.save('activities', rec);
@@ -2786,7 +2818,7 @@ function flightSellers(by = 'Uçak') {
 // v0.87 (Ahmet): hazır/hatırlanan seçenekler açılır menü (⇕). '+ Yeni … ekle' seçilince aynı yerde yazı kutusu çıkar;
 // yazılan değer kaydedilir ve sonraki kayıtlarda listede görünür. Liste boşsa doğrudan yazı kutusu.
 const NEW_OPT = '__new__';
-function PickOrAdd({ id, name, value, options, onChange }) {
+function PickOrAdd({ id, name, value, options, onChange, groups = null }) {
   const v = value == null ? '' : String(value);
   const inList = !v || options.some((o) => suggestNorm(o) === suggestNorm(v));
   const [typing, setTyping] = useState(false);
@@ -2802,7 +2834,10 @@ function PickOrAdd({ id, name, value, options, onChange }) {
   return html`<div class="field"><label for=${id}>${name}</label><div class="ctl">
     <select class="in" id=${id} value=${cur} onChange=${(e) => { const x = e.target.value; if (x === NEW_OPT) { e.target.value = cur; setTyping(true); onChange(null); } else onChange(x || null); }}>
       <option value="">Seç</option><option value=${NEW_OPT}>+ Yeni ${name.toLocaleLowerCase(TR)} ekle</option>
-      ${opts.map((o) => html`<option value=${o}>${o}</option>`)}</select></div></div>`;
+      ${groups ? (() => { // v0.88.9: gruplu liste (giysi türleri); gruplarda olmayan (elle eklenenler) en sonda
+        const inG = new Set(groups.flatMap((g) => g[1]).map(suggestNorm)), rest = opts.filter((o) => !inG.has(suggestNorm(o)));
+        return html`${groups.map(([g, l]) => html`<optgroup label=${g}>${l.map((o) => html`<option value=${o}>${o}</option>`)}</optgroup>`)}${rest.length > 0 && html`<optgroup label="Eklediklerim">${rest.map((o) => html`<option value=${o}>${o}</option>`)}</optgroup>`}`; })()
+        : opts.map((o) => html`<option value=${o}>${o}</option>`)}</select></div></div>`;
 }
 
 function FieldInput({ f, value, onChange, typeId, values, setVal, type }) {
@@ -2853,7 +2888,7 @@ function FieldInput({ f, value, onChange, typeId, values, setVal, type }) {
     const all = [];
     for (const o of [...f.suggest, ...((f.suggestBy && f.suggestBy[1][by]) || []), ...seen]) if (o && String(o).trim() && !all.some((x) => suggestNorm(x) === suggestNorm(o))) all.push(String(o).trim());
     // v0.87 (Ahmet): seçilebilir listeler ⇕ açılır menü; en üstte '+ Yeni … ekle' seçilince elle yazılır.
-    return html`<${PickOrAdd} id=${id} name=${f.name} value=${value} options=${all} onChange=${onChange} />`;
+    return html`<${PickOrAdd} id=${id} name=${f.name} value=${value} options=${all} groups=${f.groups || null} onChange=${onChange} />`;
   }
   let ctl;
   // v0.42: dizi izlemede sezon ve bölüm, dizinin arşivdeki sezonlarından seçilir (elle yazılmaz).
@@ -3488,6 +3523,8 @@ function prodCatFor(kind) {
   const k = pNorm(kind); if (!k) return null;
   const m = prodCats()[k]; if (m && Store.get('cats', m)) return m;
   const t = prodArchType(kind); if (t) return M.typeCat(t);
+  const wl = Object.keys(WEAR_CAT_LAYER).find((x) => pNorm(x) === k); if (wl) return M.byPath(false, ['Giyim', LAYER_SUB[WEAR_CAT_LAYER[wl]]]);
+  if (Object.keys(HOME_CAT_KIND).some((x) => pNorm(x) === k)) return M.byPath(false, ['Ev', 'Ev Eşyası']);
   const low = String(kind).toLocaleLowerCase(TR);
   for (const [path, words] of PROD_GUESS) if (words.some((w) => low === w || low.startsWith(w + ' ') || low.includes(w))) return M.byPath(false, path);
   return null;
@@ -3504,12 +3541,15 @@ function rememberProdCats(lines) {
 }
 // v0.88.7 (Ahmet: 'ürün cinsi giriyoruz ya, orada daha iyi olmaz mı'): ürün eklerken NEREYE gittiği seçilir; cinsten tahmin edilir, sonra hatırlanır.
 const DEST_OPTS = [['cons', '🧺 Tüketilebilir'], ['durable', '🛋️ Ev eşyası'], ['wear', '👕 Gardırop']];
+const HOME_CAT_KIND = Object.fromEntries(HOME_CATALOG.flatMap(([g, l]) => l.map((x) => [x, g])));
 const prodDests = () => (Store.get('meta', 'proddest') || {}).map || {};
 const DURABLE_WORDS = ['televizyon', 'buzdolabı', 'makinesi', 'makine', 'süpürge', 'ütü', 'lamba', 'masa', 'sandalye', 'koltuk', 'kanepe', 'dolap', 'yatak', 'havlu', 'nevresim', 'yastık', 'battaniye', 'perde', 'halı',
   'ısıtıcı', 'kettle', 'blender', 'mikser', 'fırın', 'klima', 'telefon', 'bilgisayar', 'laptop', 'tablet', 'kulaklık', 'şarj', 'kablo', 'monitör', 'klavye', 'mouse', 'tencere', 'tava', 'bardak', 'tabak', 'çatal', 'kaşık', 'bıçak', 'saat', 'ayna', 'raf'];
 function destGuess(kind, catId) {
   const k = pNorm(kind); if (!k) return null;
   const m = prodDests()[k]; if (m) return m;
+  if (Object.keys(WEAR_CAT_LAYER).some((x) => pNorm(x) === k)) return 'wear';
+  if (Object.keys(HOME_CAT_KIND).some((x) => pNorm(x) === k)) return 'durable';
   const low = String(kind).toLocaleLowerCase(TR), has = (w) => low === w || low.includes(w);
   if (DURABLE_WORDS.some(has)) return 'durable';
   if (WEAR_WORDS.some(([w]) => has(w))) return 'wear';
@@ -3549,6 +3589,8 @@ function PriceHint({ line, exceptId }) {
 
 function ProductEditor({ line, exceptId, onSave, onDel }) {
   const [l, setL] = useState(() => { const x = { count: 1, ...(line || {}), id: (line && line.id) || newId() }; if (!x.dest && x.kind && !x.itemId && !x.typeId) x.dest = destGuess(x.kind, x.catId) || undefined; return x; });
+  // v0.88.9 (Ahmet): önce Nereye gider seçilir; Gardırop ve Ev eşyasında cins hazır listeden (⇕ + Yeni cins ekle), Tüketilebilirde yazılır (önceki cinsler önerilir).
+  const [picked, setPicked] = useState(!!(line && line.dest && line.dest !== 'cons'));
   const up = (p) => setL((x) => ({ ...x, ...p }));
   const prev = allProdLines(exceptId);
   const uniq = (arr) => [...new Map(arr.filter(Boolean).map((x) => [pNorm(x), x])).values()];
@@ -3575,22 +3617,26 @@ function ProductEditor({ line, exceptId, onSave, onDel }) {
   const dl = (id, arr) => html`<datalist id=${id}>${arr.map((x) => html`<option value=${x} />`)}</datalist>`;
   return html`<${Sheet} title=${line ? 'Ürün' : 'Ürün ekle'} left=${html`<button class="linkbtn" onClick=${() => Nav.pop()}>Vazgeç</button>`} right=${html`<button class="linkbtn" id="pr-done" onClick=${save}><b>Tamam</b></button>`}>
     ${l.title && html`<p class="note">🗄️ Arşive girecek: <b>${l.title}</b></p>`}
+    ${!at && !l.itemId && !l.typeId && html`<div class="section-h">Nereye gider</div><div id="pr-dest"><${Seg} value=${l.dest || 'cons'} options=${DEST_OPTS} onChange=${(v) => { setPicked(true); up({ dest: v, destTouched: true }); }} /></div>
+      <p class="note" style=${{ marginBottom: '8px' }}>Arşiv'de ${({ cons: 'Tüketilebilirler', durable: 'Ev eşyaları', wear: 'Gardırop' })[l.dest || 'cons']} bölümüne gider. ${picked && (l.dest === 'wear' || l.dest === 'durable') ? 'Cinsi listeden seç.' : 'Cinsi yaz; önceden aldıkların önerilir.'}</p>`}
     <div class="group">
-      <div class="field"><label for="pr-kind">Cins</label><div class="ctl"><input class="in" id="pr-kind" list="dl-kind" placeholder="ör. Kola, Televizyon" value=${l.kind || ''} autocomplete="off" onInput=${(e) => setKind(e.target.value)} /></div></div>
+      ${picked && (l.dest === 'wear' || l.dest === 'durable') ? (() => {
+        const groups = l.dest === 'wear' ? WEAR_CAT_GROUPS : HOME_CATALOG, inG = new Set(groups.flatMap((g) => g[1]).map(pNorm));
+        const mine = uniq(prev.filter((x) => lineNature(x.l) === l.dest).map((x) => x.l.kind)).filter((x) => !inG.has(pNorm(x)));
+        return html`<${PickOrAdd} id="pr-kind" name="Cins" value=${l.kind || ''} options=${[...groups.flatMap((g) => g[1]), ...mine]} groups=${groups} onChange=${(v) => setKind(v || '')} />`; })()
+      : html`<div class="field"><label for="pr-kind">Cins</label><div class="ctl"><input class="in" id="pr-kind" list="dl-kind" placeholder="ör. Fındık kreması, Deterjan" value=${l.kind || ''} autocomplete="off" onInput=${(e) => setKind(e.target.value)} /></div></div>`}
       <div class="field"><label for="pr-brand">Marka</label><div class="ctl"><input class="in" id="pr-brand" list="dl-brand" placeholder="ör. Coca Cola" value=${l.brand || ''} autocomplete="off" onInput=${(e) => up({ brand: e.target.value })} /></div></div>
       <div class="field"><label for="pr-model">Model</label><div class="ctl"><input class="in" id="pr-model" list="dl-model" placeholder="ör. QN70F" value=${l.model || ''} autocomplete="off" onInput=${(e) => up({ model: e.target.value })} /></div></div>
       <div class="field"><label for="pr-qty">Miktar</label><div class="ctl"><input class="in" id="pr-qty" placeholder="ör. 1 lt, 2 kg" value=${l.qty || ''} onInput=${(e) => up({ qty: e.target.value })} /></div></div>
       <div class="field"><label for="pr-count">Adet</label><div class="ctl"><${NumInput} id="pr-count" value=${l.count} onChange=${(v) => up({ count: v > 0 ? Math.round(v) : 1 })} /><span class="unit">adet</span></div></div>
       <div class="field"><label for="pr-price">Ücret</label><div class="ctl"><${NumInput} id="pr-price" value=${l.price} onChange=${(v) => up({ price: v })} /><span class="unit">₺</span></div></div>
-      <div class="field"><label for="pr-exp">Son kullanma tarihi</label><div class="ctl"><input class="in" id="pr-exp" type="date" value=${l.exp ? dayKey(l.exp) : ''} onChange=${(e) => up({ exp: e.target.value ? new Date(e.target.value + 'T12:00:00').getTime() : null })} /></div></div>
+      ${!(l.dest === 'wear' || l.dest === 'durable') || l.exp ? html`<div class="field"><label for="pr-exp">Son kullanma tarihi</label><div class="ctl"><input class="in" id="pr-exp" type="date" value=${l.exp ? dayKey(l.exp) : ''} onChange=${(e) => up({ exp: e.target.value ? new Date(e.target.value + 'T12:00:00').getTime() : null })} /></div></div>` : ''}
     </div>
     ${dl('dl-kind', kinds)}${dl('dl-brand', brands)}${dl('dl-model', models)}
     <${PriceHint} line=${l} exceptId=${exceptId} />
-    ${!at && !l.itemId && html`<div class="section-h">Nereye gider</div><div id="pr-dest"><${Seg} value=${l.dest || 'cons'} options=${DEST_OPTS} onChange=${(v) => up({ dest: v, destTouched: true })} /></div>
-      <p class="note">Arşiv'de ${({ cons: 'Tüketilebilirler', durable: 'Ev eşyaları', wear: 'Gardırop' })[l.dest || 'cons']} bölümünde listelenir. Cinsten tahmin edilir, seçtiğin hatırlanır.</p>`}
     <div class="section-h">Gider kategorisi</div>
     <div class="group"><div class="field"><label for="pr-cat">Kategori</label><div class="ctl"><${CatButton} id="pr-cat" income=${false} value=${l.catId} onChange=${(v) => up({ catId: v, catTouched: true })} /></div></div></div>
-    ${l.kind && !prodCatKnown(l.kind) && !at && html`<p class="note" id="pr-catnew">Bu cinsi ilk kez giriyorsun: kategorisini bir kez seç, sonra hatırlanır.</p>`}
+    ${l.kind && !prodCatKnown(l.kind) && !at && !WEAR_CAT_LAYER[l.kind] && !HOME_CAT_KIND[l.kind] && html`<p class="note" id="pr-catnew">Bu cinsi ilk kez giriyorsun: kategorisini bir kez seç, sonra hatırlanır.</p>`}
     <div class="group" style=${{ marginTop: '12px' }}><div class="field"><label for="pr-stock">Stok takibi</label><div class="ctl"><input type="checkbox" id="pr-stock" checked=${!!l.stock} onChange=${(e) => up({ stock: e.target.checked })} /></div></div></div>
     <p class="note">Stok takibinde aldığın adet stoğa eklenir; bittikçe Arşiv › Ürünler'den "1 tane bitti" dersin.</p>
     ${at && !l.itemId && html`<div class="group" style=${{ marginTop: '12px' }}><button class="row tap" id="pr-arch" onClick=${() => Nav.push(ItemEditor, { typeId: at.id, initialTitle: l.title || [l.brand, l.model].filter(Boolean).join(' '), onDraft: (rec) => up({ draft: rec, title: rec.title, typeId: at.id }) })}>
@@ -7273,14 +7319,14 @@ const WEAR_SUB = { 'Ayakkabı': 'Ayakkabı', 'Aksesuar': 'Aksesuar', 'İç Giyim
 // v0.88.2 (Ahmet): kategori kategori; dolapta alttan üste: ayakkabı, çorap, alt iç giyim, üst iç giyim, alt giyim, üst giyim, dış giyim (aksesuar en üst rafta).
 const WEAR_LAYERS = [['acc', 'Aksesuar', '🧢'], ['outer', 'Dış giyim', '🧥'], ['top', 'Üst giyim', '👕'], ['bottom', 'Alt giyim', '👖'], ['utop', 'Üst iç giyim', '🎽'], ['ubot', 'Alt iç giyim', '🩲'], ['socks', 'Çorap', '🧦'], ['shoes', 'Ayakkabı', '👟']];
 const KIND_LAYER = { 'Mont / Ceket': 'outer', 'Takım elbise': 'outer', 'Pantolon': 'bottom', 'Şort': 'bottom', 'Eşofman': 'bottom', 'Atlet / İç tişört': 'utop', 'Boxer / Külot': 'ubot', 'Çorap': 'socks', 'İç giyim / Çorap': 'socks', 'Ayakkabı': 'shoes', 'Aksesuar': 'acc' };
-const wearLayer = (k) => KIND_LAYER[k] || 'top';
+const wearLayer = (k) => KIND_LAYER[k] || WEAR_CAT_LAYER[k] || 'top';
 const LAYER_ORDER = Object.fromEntries(WEAR_LAYERS.map((x, i) => [x[0], i]));
 // Alışverişteki ürün cinsinden tür tahmini
 const WEAR_WORDS = [['çorap', 'Çorap'], ['boxer', 'Boxer / Külot'], ['külot', 'Boxer / Külot'], ['slip', 'Boxer / Külot'], ['atlet', 'Atlet / İç tişört'], ['fanila', 'Atlet / İç tişört'], ['iç tişört', 'Atlet / İç tişört'], ['mont', 'Mont / Ceket'], ['ceket', 'Mont / Ceket'],
   ['kaban', 'Mont / Ceket'], ['yağmurluk', 'Mont / Ceket'], ['pantolon', 'Pantolon'], ['jean', 'Pantolon'], ['şort', 'Şort'], ['eşofman', 'Eşofman'], ['tişört', 'Tişört'], ['gömlek', 'Gömlek'], ['kazak', 'Kazak'], ['hırka', 'Kazak'], ['sweat', 'Sweatshirt'], ['forma', 'Spor forması'],
   ['ayakkabı', 'Ayakkabı'], ['sneaker', 'Ayakkabı'], ['terlik', 'Ayakkabı'], ['çizme', 'Ayakkabı'], ['şapka', 'Aksesuar'], ['bere', 'Aksesuar'], ['kemer', 'Aksesuar'], ['atkı', 'Aksesuar'], ['eldiven', 'Aksesuar']];
-const wearGroup = (k) => (k === 'Ayakkabı' ? 'shoes' : k === 'Aksesuar' ? 'acc' : 'clothes');
-const wearEmoji = (k) => (k === 'Atlet / İç tişört' ? '🎽' : k === 'Boxer / Külot' ? '🩲' : k === 'Çorap' ? '🧦' : 0) || (k === 'Ayakkabı' ? '👟' : k === 'Pantolon' || k === 'Şort' || k === 'Eşofman' ? '👖' : k === 'Mont / Ceket' ? '🧥' : k === 'Aksesuar' ? '🧢' : k === 'İç giyim / Çorap' ? '🧦' : '👕');
+const wearGroup = (k) => { const L = wearLayer(k); return L === 'shoes' ? 'shoes' : L === 'acc' ? 'acc' : 'clothes'; };
+const wearEmoji = (k) => (!KIND_LAYER[k] && WEAR_CAT_LAYER[k] ? ({ shoes: /terlik|panduf/i.test(k) ? '🩴' : '👟', socks: '🧦', ubot: '🩲', utop: '🎽', bottom: /şort/i.test(k) ? '🩳' : '👖', top: '👕', outer: '🧥', acc: /saat/i.test(k) ? '⌚' : /gözlü/i.test(k) ? '🕶️' : /eldiven/i.test(k) ? '🧤' : /kravat|papyon/i.test(k) ? '👔' : /cüzdan/i.test(k) ? '👛' : /kaşkol/i.test(k) ? '🧣' : '🧢' })[WEAR_CAT_LAYER[k]] : 0) || (k === 'Atlet / İç tişört' ? '🎽' : k === 'Boxer / Külot' ? '🩲' : k === 'Çorap' ? '🧦' : 0) || (k === 'Ayakkabı' ? '👟' : k === 'Pantolon' || k === 'Şort' || k === 'Eşofman' ? '👖' : k === 'Mont / Ceket' ? '🧥' : k === 'Aksesuar' ? '🧢' : k === 'İç giyim / Çorap' ? '🧦' : '👕');
 /** Eşyanın fiyatı: kendi alış tutarı, yoksa bağlı alışverişin ürün satırından. */
 function itemPrice(i) {
   if (i.buy && i.buy.amount > 0) return i.buy.amount;
@@ -7338,7 +7384,9 @@ const WEAR_SHAPE = {
   pants: 'M20 16 L60 16 L62 106 L46 106 L40 46 L34 106 L18 106 Z',
   shorts: 'M20 16 L60 16 L63 66 L45 66 L40 40 L35 66 L17 66 Z',
 };
-const shapeOf = (k) => ({ 'Tişört': 'tee', 'Spor forması': 'tee', 'Gömlek': 'shirt', 'Kazak': 'sweater', 'Sweatshirt': 'sweater', 'Mont / Ceket': 'coat', 'Takım elbise': 'coat', 'Pantolon': 'pants', 'Eşofman': 'pants', 'Şort': 'shorts' }[k] || 'tee');
+const shapeOf = (k) => ({ 'Tişört': 'tee', 'Spor forması': 'tee', 'Gömlek': 'shirt', 'Kazak': 'sweater', 'Sweatshirt': 'sweater', 'Mont / Ceket': 'coat', 'Takım elbise': 'coat', 'Pantolon': 'pants', 'Eşofman': 'pants', 'Şort': 'shorts' }[k] || (() => {
+  const t = String(k || '').toLocaleLowerCase(TR); // v0.88.9: Ahmet'in listesindeki türler addan
+  return /şort|kısa pijama altı/.test(t) ? 'shorts' : /pantolon|pantalon|pijama altı|eşofman/.test(t) ? 'pants' : /mont|palto|trençkot|takım/.test(t) ? 'coat' : /gömlek/.test(t) ? 'shirt' : /kazak|sweat|hırka|uzun pijama üstü/.test(t) ? 'sweater' : 'tee'; })());
 function HangItem({ it, onPick }) {
   const sh = shapeOf(it.kind), F0 = wearFill(it), c = F0.c;
   const at = sh === 'pants' ? { lx: 28, ly: 32 } : sh === 'shorts' ? { lx: 28, ly: 32, px: 40, py: 30 } : { lx: 50, ly: 34, px: 40, py: 66 };
@@ -7379,7 +7427,7 @@ function WearPreview({ title, values }) {
 }
 /** Alışverişteki ürün satırının giysi türü (Tişört, Ayakkabı…): addan tahmin, yoksa gider alt kategorisi. */
 function wearKindOf(l) { const low = String(l.kind || '').toLocaleLowerCase(TR), w = low && WEAR_WORDS.find(([x]) => low.includes(x));
-  return Object.keys(CLOTHES_KINDS).find((k) => pNorm(k) === pNorm(l.kind)) || (w && w[1]) || WEAR_SUB[catSubName(l.catId)] || capTR(l.kind) || 'Diğer'; }
+  return Object.keys(WEAR_CAT_LAYER).find((k) => pNorm(k) === pNorm(l.kind)) || Object.keys(CLOTHES_KINDS).find((k) => pNorm(k) === pNorm(l.kind)) || (w && w[1]) || WEAR_SUB[catSubName(l.catId)] || capTR(l.kind) || 'Diğer'; }
 function wardrobeAll() {
   const out = [], kindOf = wearKindOf;
   for (const i of Store.list('items')) {

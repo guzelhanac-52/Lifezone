@@ -3033,14 +3033,14 @@ const WEAR_SUB = { 'Ayakkabı': 'Ayakkabı', 'Aksesuar': 'Aksesuar', 'İç Giyim
 // v0.88.2 (Ahmet): kategori kategori; dolapta alttan üste: ayakkabı, çorap, alt iç giyim, üst iç giyim, alt giyim, üst giyim, dış giyim (aksesuar en üst rafta).
 const WEAR_LAYERS = [['acc', 'Aksesuar', '🧢'], ['outer', 'Dış giyim', '🧥'], ['top', 'Üst giyim', '👕'], ['bottom', 'Alt giyim', '👖'], ['utop', 'Üst iç giyim', '🎽'], ['ubot', 'Alt iç giyim', '🩲'], ['socks', 'Çorap', '🧦'], ['shoes', 'Ayakkabı', '👟']];
 const KIND_LAYER = { 'Mont / Ceket': 'outer', 'Takım elbise': 'outer', 'Pantolon': 'bottom', 'Şort': 'bottom', 'Eşofman': 'bottom', 'Atlet / İç tişört': 'utop', 'Boxer / Külot': 'ubot', 'Çorap': 'socks', 'İç giyim / Çorap': 'socks', 'Ayakkabı': 'shoes', 'Aksesuar': 'acc' };
-const wearLayer = (k) => KIND_LAYER[k] || 'top';
+const wearLayer = (k) => KIND_LAYER[k] || WEAR_CAT_LAYER[k] || 'top';
 const LAYER_ORDER = Object.fromEntries(WEAR_LAYERS.map((x, i) => [x[0], i]));
 // Alışverişteki ürün cinsinden tür tahmini
 const WEAR_WORDS = [['çorap', 'Çorap'], ['boxer', 'Boxer / Külot'], ['külot', 'Boxer / Külot'], ['slip', 'Boxer / Külot'], ['atlet', 'Atlet / İç tişört'], ['fanila', 'Atlet / İç tişört'], ['iç tişört', 'Atlet / İç tişört'], ['mont', 'Mont / Ceket'], ['ceket', 'Mont / Ceket'],
   ['kaban', 'Mont / Ceket'], ['yağmurluk', 'Mont / Ceket'], ['pantolon', 'Pantolon'], ['jean', 'Pantolon'], ['şort', 'Şort'], ['eşofman', 'Eşofman'], ['tişört', 'Tişört'], ['gömlek', 'Gömlek'], ['kazak', 'Kazak'], ['hırka', 'Kazak'], ['sweat', 'Sweatshirt'], ['forma', 'Spor forması'],
   ['ayakkabı', 'Ayakkabı'], ['sneaker', 'Ayakkabı'], ['terlik', 'Ayakkabı'], ['çizme', 'Ayakkabı'], ['şapka', 'Aksesuar'], ['bere', 'Aksesuar'], ['kemer', 'Aksesuar'], ['atkı', 'Aksesuar'], ['eldiven', 'Aksesuar']];
-const wearGroup = (k) => (k === 'Ayakkabı' ? 'shoes' : k === 'Aksesuar' ? 'acc' : 'clothes');
-const wearEmoji = (k) => (k === 'Atlet / İç tişört' ? '🎽' : k === 'Boxer / Külot' ? '🩲' : k === 'Çorap' ? '🧦' : 0) || (k === 'Ayakkabı' ? '👟' : k === 'Pantolon' || k === 'Şort' || k === 'Eşofman' ? '👖' : k === 'Mont / Ceket' ? '🧥' : k === 'Aksesuar' ? '🧢' : k === 'İç giyim / Çorap' ? '🧦' : '👕');
+const wearGroup = (k) => { const L = wearLayer(k); return L === 'shoes' ? 'shoes' : L === 'acc' ? 'acc' : 'clothes'; };
+const wearEmoji = (k) => (!KIND_LAYER[k] && WEAR_CAT_LAYER[k] ? ({ shoes: /terlik|panduf/i.test(k) ? '🩴' : '👟', socks: '🧦', ubot: '🩲', utop: '🎽', bottom: /şort/i.test(k) ? '🩳' : '👖', top: '👕', outer: '🧥', acc: /saat/i.test(k) ? '⌚' : /gözlü/i.test(k) ? '🕶️' : /eldiven/i.test(k) ? '🧤' : /kravat|papyon/i.test(k) ? '👔' : /cüzdan/i.test(k) ? '👛' : /kaşkol/i.test(k) ? '🧣' : '🧢' })[WEAR_CAT_LAYER[k]] : 0) || (k === 'Atlet / İç tişört' ? '🎽' : k === 'Boxer / Külot' ? '🩲' : k === 'Çorap' ? '🧦' : 0) || (k === 'Ayakkabı' ? '👟' : k === 'Pantolon' || k === 'Şort' || k === 'Eşofman' ? '👖' : k === 'Mont / Ceket' ? '🧥' : k === 'Aksesuar' ? '🧢' : k === 'İç giyim / Çorap' ? '🧦' : '👕');
 /** Eşyanın fiyatı: kendi alış tutarı, yoksa bağlı alışverişin ürün satırından. */
 function itemPrice(i) {
   if (i.buy && i.buy.amount > 0) return i.buy.amount;
@@ -3098,7 +3098,9 @@ const WEAR_SHAPE = {
   pants: 'M20 16 L60 16 L62 106 L46 106 L40 46 L34 106 L18 106 Z',
   shorts: 'M20 16 L60 16 L63 66 L45 66 L40 40 L35 66 L17 66 Z',
 };
-const shapeOf = (k) => ({ 'Tişört': 'tee', 'Spor forması': 'tee', 'Gömlek': 'shirt', 'Kazak': 'sweater', 'Sweatshirt': 'sweater', 'Mont / Ceket': 'coat', 'Takım elbise': 'coat', 'Pantolon': 'pants', 'Eşofman': 'pants', 'Şort': 'shorts' }[k] || 'tee');
+const shapeOf = (k) => ({ 'Tişört': 'tee', 'Spor forması': 'tee', 'Gömlek': 'shirt', 'Kazak': 'sweater', 'Sweatshirt': 'sweater', 'Mont / Ceket': 'coat', 'Takım elbise': 'coat', 'Pantolon': 'pants', 'Eşofman': 'pants', 'Şort': 'shorts' }[k] || (() => {
+  const t = String(k || '').toLocaleLowerCase(TR); // v0.88.9: Ahmet'in listesindeki türler addan
+  return /şort|kısa pijama altı/.test(t) ? 'shorts' : /pantolon|pantalon|pijama altı|eşofman/.test(t) ? 'pants' : /mont|palto|trençkot|takım/.test(t) ? 'coat' : /gömlek/.test(t) ? 'shirt' : /kazak|sweat|hırka|uzun pijama üstü/.test(t) ? 'sweater' : 'tee'; })());
 function HangItem({ it, onPick }) {
   const sh = shapeOf(it.kind), F0 = wearFill(it), c = F0.c;
   const at = sh === 'pants' ? { lx: 28, ly: 32 } : sh === 'shorts' ? { lx: 28, ly: 32, px: 40, py: 30 } : { lx: 50, ly: 34, px: 40, py: 66 };
@@ -3139,7 +3141,7 @@ function WearPreview({ title, values }) {
 }
 /** Alışverişteki ürün satırının giysi türü (Tişört, Ayakkabı…): addan tahmin, yoksa gider alt kategorisi. */
 function wearKindOf(l) { const low = String(l.kind || '').toLocaleLowerCase(TR), w = low && WEAR_WORDS.find(([x]) => low.includes(x));
-  return Object.keys(CLOTHES_KINDS).find((k) => pNorm(k) === pNorm(l.kind)) || (w && w[1]) || WEAR_SUB[catSubName(l.catId)] || capTR(l.kind) || 'Diğer'; }
+  return Object.keys(WEAR_CAT_LAYER).find((k) => pNorm(k) === pNorm(l.kind)) || Object.keys(CLOTHES_KINDS).find((k) => pNorm(k) === pNorm(l.kind)) || (w && w[1]) || WEAR_SUB[catSubName(l.catId)] || capTR(l.kind) || 'Diğer'; }
 function wardrobeAll() {
   const out = [], kindOf = wearKindOf;
   for (const i of Store.list('items')) {

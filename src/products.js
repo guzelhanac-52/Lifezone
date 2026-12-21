@@ -20,6 +20,8 @@ function prodCatFor(kind) {
   const k = pNorm(kind); if (!k) return null;
   const m = prodCats()[k]; if (m && Store.get('cats', m)) return m;
   const t = prodArchType(kind); if (t) return M.typeCat(t);
+  const wl = Object.keys(WEAR_CAT_LAYER).find((x) => pNorm(x) === k); if (wl) return M.byPath(false, ['Giyim', LAYER_SUB[WEAR_CAT_LAYER[wl]]]);
+  if (Object.keys(HOME_CAT_KIND).some((x) => pNorm(x) === k)) return M.byPath(false, ['Ev', 'Ev Eşyası']);
   const low = String(kind).toLocaleLowerCase(TR);
   for (const [path, words] of PROD_GUESS) if (words.some((w) => low === w || low.startsWith(w + ' ') || low.includes(w))) return M.byPath(false, path);
   return null;
@@ -36,12 +38,15 @@ function rememberProdCats(lines) {
 }
 // v0.88.7 (Ahmet: 'ürün cinsi giriyoruz ya, orada daha iyi olmaz mı'): ürün eklerken NEREYE gittiği seçilir; cinsten tahmin edilir, sonra hatırlanır.
 const DEST_OPTS = [['cons', '🧺 Tüketilebilir'], ['durable', '🛋️ Ev eşyası'], ['wear', '👕 Gardırop']];
+const HOME_CAT_KIND = Object.fromEntries(HOME_CATALOG.flatMap(([g, l]) => l.map((x) => [x, g])));
 const prodDests = () => (Store.get('meta', 'proddest') || {}).map || {};
 const DURABLE_WORDS = ['televizyon', 'buzdolabı', 'makinesi', 'makine', 'süpürge', 'ütü', 'lamba', 'masa', 'sandalye', 'koltuk', 'kanepe', 'dolap', 'yatak', 'havlu', 'nevresim', 'yastık', 'battaniye', 'perde', 'halı',
   'ısıtıcı', 'kettle', 'blender', 'mikser', 'fırın', 'klima', 'telefon', 'bilgisayar', 'laptop', 'tablet', 'kulaklık', 'şarj', 'kablo', 'monitör', 'klavye', 'mouse', 'tencere', 'tava', 'bardak', 'tabak', 'çatal', 'kaşık', 'bıçak', 'saat', 'ayna', 'raf'];
 function destGuess(kind, catId) {
   const k = pNorm(kind); if (!k) return null;
   const m = prodDests()[k]; if (m) return m;
+  if (Object.keys(WEAR_CAT_LAYER).some((x) => pNorm(x) === k)) return 'wear';
+  if (Object.keys(HOME_CAT_KIND).some((x) => pNorm(x) === k)) return 'durable';
   const low = String(kind).toLocaleLowerCase(TR), has = (w) => low === w || low.includes(w);
   if (DURABLE_WORDS.some(has)) return 'durable';
   if (WEAR_WORDS.some(([w]) => has(w))) return 'wear';
@@ -81,6 +86,8 @@ function PriceHint({ line, exceptId }) {
 
 function ProductEditor({ line, exceptId, onSave, onDel }) {
   const [l, setL] = useState(() => { const x = { count: 1, ...(line || {}), id: (line && line.id) || newId() }; if (!x.dest && x.kind && !x.itemId && !x.typeId) x.dest = destGuess(x.kind, x.catId) || undefined; return x; });
+  // v0.88.9 (Ahmet): önce Nereye gider seçilir; Gardırop ve Ev eşyasında cins hazır listeden (⇕ + Yeni cins ekle), Tüketilebilirde yazılır (önceki cinsler önerilir).
+  const [picked, setPicked] = useState(!!(line && line.dest && line.dest !== 'cons'));
   const up = (p) => setL((x) => ({ ...x, ...p }));
   const prev = allProdLines(exceptId);
   const uniq = (arr) => [...new Map(arr.filter(Boolean).map((x) => [pNorm(x), x])).values()];
@@ -107,22 +114,26 @@ function ProductEditor({ line, exceptId, onSave, onDel }) {
   const dl = (id, arr) => html`<datalist id=${id}>${arr.map((x) => html`<option value=${x} />`)}</datalist>`;
   return html`<${Sheet} title=${line ? 'Ürün' : 'Ürün ekle'} left=${html`<button class="linkbtn" onClick=${() => Nav.pop()}>Vazgeç</button>`} right=${html`<button class="linkbtn" id="pr-done" onClick=${save}><b>Tamam</b></button>`}>
     ${l.title && html`<p class="note">🗄️ Arşive girecek: <b>${l.title}</b></p>`}
+    ${!at && !l.itemId && !l.typeId && html`<div class="section-h">Nereye gider</div><div id="pr-dest"><${Seg} value=${l.dest || 'cons'} options=${DEST_OPTS} onChange=${(v) => { setPicked(true); up({ dest: v, destTouched: true }); }} /></div>
+      <p class="note" style=${{ marginBottom: '8px' }}>Arşiv'de ${({ cons: 'Tüketilebilirler', durable: 'Ev eşyaları', wear: 'Gardırop' })[l.dest || 'cons']} bölümüne gider. ${picked && (l.dest === 'wear' || l.dest === 'durable') ? 'Cinsi listeden seç.' : 'Cinsi yaz; önceden aldıkların önerilir.'}</p>`}
     <div class="group">
-      <div class="field"><label for="pr-kind">Cins</label><div class="ctl"><input class="in" id="pr-kind" list="dl-kind" placeholder="ör. Kola, Televizyon" value=${l.kind || ''} autocomplete="off" onInput=${(e) => setKind(e.target.value)} /></div></div>
+      ${picked && (l.dest === 'wear' || l.dest === 'durable') ? (() => {
+        const groups = l.dest === 'wear' ? WEAR_CAT_GROUPS : HOME_CATALOG, inG = new Set(groups.flatMap((g) => g[1]).map(pNorm));
+        const mine = uniq(prev.filter((x) => lineNature(x.l) === l.dest).map((x) => x.l.kind)).filter((x) => !inG.has(pNorm(x)));
+        return html`<${PickOrAdd} id="pr-kind" name="Cins" value=${l.kind || ''} options=${[...groups.flatMap((g) => g[1]), ...mine]} groups=${groups} onChange=${(v) => setKind(v || '')} />`; })()
+      : html`<div class="field"><label for="pr-kind">Cins</label><div class="ctl"><input class="in" id="pr-kind" list="dl-kind" placeholder="ör. Fındık kreması, Deterjan" value=${l.kind || ''} autocomplete="off" onInput=${(e) => setKind(e.target.value)} /></div></div>`}
       <div class="field"><label for="pr-brand">Marka</label><div class="ctl"><input class="in" id="pr-brand" list="dl-brand" placeholder="ör. Coca Cola" value=${l.brand || ''} autocomplete="off" onInput=${(e) => up({ brand: e.target.value })} /></div></div>
       <div class="field"><label for="pr-model">Model</label><div class="ctl"><input class="in" id="pr-model" list="dl-model" placeholder="ör. QN70F" value=${l.model || ''} autocomplete="off" onInput=${(e) => up({ model: e.target.value })} /></div></div>
       <div class="field"><label for="pr-qty">Miktar</label><div class="ctl"><input class="in" id="pr-qty" placeholder="ör. 1 lt, 2 kg" value=${l.qty || ''} onInput=${(e) => up({ qty: e.target.value })} /></div></div>
       <div class="field"><label for="pr-count">Adet</label><div class="ctl"><${NumInput} id="pr-count" value=${l.count} onChange=${(v) => up({ count: v > 0 ? Math.round(v) : 1 })} /><span class="unit">adet</span></div></div>
       <div class="field"><label for="pr-price">Ücret</label><div class="ctl"><${NumInput} id="pr-price" value=${l.price} onChange=${(v) => up({ price: v })} /><span class="unit">₺</span></div></div>
-      <div class="field"><label for="pr-exp">Son kullanma tarihi</label><div class="ctl"><input class="in" id="pr-exp" type="date" value=${l.exp ? dayKey(l.exp) : ''} onChange=${(e) => up({ exp: e.target.value ? new Date(e.target.value + 'T12:00:00').getTime() : null })} /></div></div>
+      ${!(l.dest === 'wear' || l.dest === 'durable') || l.exp ? html`<div class="field"><label for="pr-exp">Son kullanma tarihi</label><div class="ctl"><input class="in" id="pr-exp" type="date" value=${l.exp ? dayKey(l.exp) : ''} onChange=${(e) => up({ exp: e.target.value ? new Date(e.target.value + 'T12:00:00').getTime() : null })} /></div></div>` : ''}
     </div>
     ${dl('dl-kind', kinds)}${dl('dl-brand', brands)}${dl('dl-model', models)}
     <${PriceHint} line=${l} exceptId=${exceptId} />
-    ${!at && !l.itemId && html`<div class="section-h">Nereye gider</div><div id="pr-dest"><${Seg} value=${l.dest || 'cons'} options=${DEST_OPTS} onChange=${(v) => up({ dest: v, destTouched: true })} /></div>
-      <p class="note">Arşiv'de ${({ cons: 'Tüketilebilirler', durable: 'Ev eşyaları', wear: 'Gardırop' })[l.dest || 'cons']} bölümünde listelenir. Cinsten tahmin edilir, seçtiğin hatırlanır.</p>`}
     <div class="section-h">Gider kategorisi</div>
     <div class="group"><div class="field"><label for="pr-cat">Kategori</label><div class="ctl"><${CatButton} id="pr-cat" income=${false} value=${l.catId} onChange=${(v) => up({ catId: v, catTouched: true })} /></div></div></div>
-    ${l.kind && !prodCatKnown(l.kind) && !at && html`<p class="note" id="pr-catnew">Bu cinsi ilk kez giriyorsun: kategorisini bir kez seç, sonra hatırlanır.</p>`}
+    ${l.kind && !prodCatKnown(l.kind) && !at && !WEAR_CAT_LAYER[l.kind] && !HOME_CAT_KIND[l.kind] && html`<p class="note" id="pr-catnew">Bu cinsi ilk kez giriyorsun: kategorisini bir kez seç, sonra hatırlanır.</p>`}
     <div class="group" style=${{ marginTop: '12px' }}><div class="field"><label for="pr-stock">Stok takibi</label><div class="ctl"><input type="checkbox" id="pr-stock" checked=${!!l.stock} onChange=${(e) => up({ stock: e.target.checked })} /></div></div></div>
     <p class="note">Stok takibinde aldığın adet stoğa eklenir; bittikçe Arşiv › Ürünler'den "1 tane bitti" dersin.</p>
     ${at && !l.itemId && html`<div class="group" style=${{ marginTop: '12px' }}><button class="row tap" id="pr-arch" onClick=${() => Nav.push(ItemEditor, { typeId: at.id, initialTitle: l.title || [l.brand, l.model].filter(Boolean).join(' '), onDraft: (rec) => up({ draft: rec, title: rec.title, typeId: at.id }) })}>

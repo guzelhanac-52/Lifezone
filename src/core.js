@@ -426,14 +426,39 @@ const CLOTHES_KINDS = { 'Tişört': 'Üst Giyim', 'Gömlek': 'Üst Giyim', 'Kaza
 const CLOTHES_OPTS = Object.keys(CLOTHES_KINDS).filter((k) => k !== 'İç giyim / Çorap');
 // v0.88.1 (Ahmet): giysiye Model; Renk hazır liste (Gardırop'taki dolap görünümünde parça bu renge boyanır).
 const CLOTHES_COLORS = ['Siyah', 'Beyaz', 'Gri', 'Lacivert', 'Mavi', 'Açık mavi', 'Kırmızı', 'Bordo', 'Yeşil', 'Haki', 'Sarı', 'Turuncu', 'Mor', 'Pembe', 'Kahverengi', 'Bej', 'Krem'];
+// v0.88.9 (Ahmet'in listesi): giysi türleri gruplu hazır liste. [ad, dolap katmanı]. Katmanlar: shoes, socks, ubot, utop, bottom, top, outer, acc.
+const WEAR_CATALOG = [
+  ['Ayakkabı', [['Klasik Ayakkabı', 'shoes'], ['Casual Ayakkabı', 'shoes'], ['Koşu Ayakkabısı', 'shoes'], ['Outdoor Ayakkabı', 'shoes'], ['Futbol Ayakkabısı (Halısaha)', 'shoes'], ['Futbol Ayakkabısı (Çim Saha)', 'shoes'], ['Terlik', 'shoes'], ['Plaj Terliği', 'shoes']]],
+  ['Ev terliği ve çorap', [['Ev Terliği', 'shoes'], ['Panduf', 'shoes'], ['Çorap', 'socks'], ['Kısa Çorap', 'socks'], ['Futbol Çorabı (Kısa)', 'socks'], ['Futbol Çorabı (Uzun)', 'socks'], ['Futbol Tekmeliği', 'socks']]],
+  ['Alt giyim', [['Boxer', 'ubot'], ['Deniz Şortu', 'bottom'], ['Spor Şort', 'bottom'], ['Kısa Kot Şort', 'bottom'], ['Kısa Pijama Altı', 'bottom'], ['Uzun Pijama Altı', 'bottom'], ['Kot Pantolon', 'bottom'], ['Casual Pantalon', 'bottom'], ['Eşofman (Alt)', 'bottom'], ['Kar Pantalonu', 'bottom']]],
+  ['Üst giyim', [['Atlet', 'utop'], ['Kısa Pijama Üstü', 'top'], ['Uzun Pijama Üstü', 'top'], ['Tişört', 'top'], ['Sweatshirt', 'top'], ['Kazak', 'top'], ['Gömlek', 'top'], ['Hırka', 'top'], ['Mont', 'outer'], ['Takım Elbise', 'outer'], ['Klasik Gömlek', 'top'], ['Kravat', 'acc'], ['Palto', 'outer'], ['Trençkot', 'outer'],
+    ['Beşiktaş Forması', 'top'], ['Türkiye Forması', 'top'], ['Orduspor Forması', 'top'], ['Chelsea Forması', 'top']]],
+  ['Aksesuar', [['Kaşkol', 'acc'], ['Kemer', 'acc'], ['Saat', 'acc'], ['Akıllı Saat', 'acc'], ['Cüzdan', 'acc'], ['Şapka', 'acc'], ['Bere', 'acc'], ['Outdoor Bere', 'acc'], ['Eldiven', 'acc'], ['Yarım Parmak Eldiven', 'acc'], ['Deri Eldiven', 'acc'], ['Kar Eldiveni', 'acc'],
+    ['Yüzme Bonesi', 'acc'], ['Kulak Koruyucu', 'acc'], ['Papyon', 'acc'], ['Güneş Gözlüğü', 'acc']]],
+];
+const WEAR_CAT_LAYER = Object.fromEntries(WEAR_CATALOG.flatMap(([, l]) => l));
+const WEAR_CAT_GROUPS = WEAR_CATALOG.map(([g, l]) => [g, l.map((x) => x[0])]);
+const LAYER_SUB = { shoes: 'Ayakkabı', socks: 'İç Giyim', ubot: 'İç Giyim', utop: 'İç Giyim', bottom: 'Alt Giyim', top: 'Üst Giyim', outer: 'Üst Giyim', acc: 'Aksesuar' };
+// Ev eşyası cinsleri (hazır liste) → Ev eşyası 'Tür'ü
+const HOME_CATALOG = [
+  ['Elektronik', ['Televizyon', 'Telefon', 'Bilgisayar', 'Laptop', 'Tablet', 'Monitör', 'Kulaklık', 'Hoparlör', 'Oyun konsolu', 'Modem']],
+  ['Beyaz eşya', ['Buzdolabı', 'Çamaşır makinesi', 'Bulaşık makinesi', 'Kurutma makinesi', 'Fırın', 'Ocak', 'Klima']],
+  ['Küçük ev aleti', ['Süpürge', 'Robot süpürge', 'Ütü', 'Kettle', 'Çay makinesi', 'Kahve makinesi', 'Tost makinesi', 'Blender', 'Mikser', 'Saç kurutma makinesi', 'Tıraş makinesi']],
+  ['Mobilya', ['Koltuk', 'Kanepe', 'Masa', 'Sandalye', 'Yatak', 'Dolap', 'Kitaplık', 'Sehpa', 'TV ünitesi']],
+  ['Mutfak eşyası', ['Tencere', 'Tava', 'Tabak', 'Bardak', 'Çatal-bıçak', 'Saklama kabı']],
+  ['Ev tekstili', ['Nevresim', 'Yastık', 'Yorgan', 'Battaniye', 'Havlu', 'Perde', 'Halı']],
+  ['Aydınlatma', ['Lamba', 'Avize']],
+  ['Alet / hırdavat', ['Alet çantası', 'Matkap']],
+  ['Dekorasyon', ['Ayna', 'Duvar saati', 'Tablo']],
+];
 // v0.88.3 (Ahmet seçti): dolaptaki çizimi özelleştirme: desen, ikinci renk, logo (emoji ya da kısa yazı), yazı / numara.
 const CLOTHES_PATTERNS = ['Düz', 'Yatay çizgili', 'Dikey çizgili', 'Kareli', 'Puantiyeli', 'İki renkli'];
 const CLOTHES_LOGOS = ['✔️', '⭐', '❤️', '⚽', '🏀', '🐊', '🦅', '🐎', '👑', '🔥', '⚡', '🌙', '🇹🇷'];
 const CLOTHES_LOOK = () => [fld('pattern', 'Desen', 'choice', { options: CLOTHES_PATTERNS }), fld('color2', 'İkinci renk', 'text', { suggest: CLOTHES_COLORS }),
   fld('logo', 'Logo', 'text', { suggest: CLOTHES_LOGOS }), fld('print', 'Yazı / numara', 'text')];
 const CLOTHES = { name: 'Giysi', emoji: '👕', color: '#0369a1', acquire: true, wardrobe: true, defaultStatus: 'active', statuses: [['active', 'Gardıropta'], ['done', 'Artık yok']], category: 'Giyim',
-  catBy: ['kind', Object.fromEntries(Object.entries(CLOTHES_KINDS).filter((x) => x[1]).map(([k, v]) => [k, ['Giyim', v]])), ['Giyim']],
-  fields: [fld('kind', 'Tür', 'choice', { options: CLOTHES_OPTS }), fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text'), fld('color', 'Renk', 'text', { suggest: CLOTHES_COLORS }), ...CLOTHES_LOOK(), fld('size', 'Beden / numara', 'text'),
+  catBy: ['kind', { ...Object.fromEntries(Object.entries(WEAR_CAT_LAYER).map(([k, l]) => [k, ['Giyim', LAYER_SUB[l]]])), ...Object.fromEntries(Object.entries(CLOTHES_KINDS).filter((x) => x[1]).map(([k, v]) => [k, ['Giyim', v]])) }, ['Giyim']],
+  fields: [fld('kind', 'Tür', 'text', { suggest: WEAR_CAT_GROUPS.flatMap((g) => g[1]), groups: WEAR_CAT_GROUPS }), fld('brand', 'Marka', 'text'), fld('model', 'Model', 'text'), fld('color', 'Renk', 'text', { suggest: CLOTHES_COLORS }), ...CLOTHES_LOOK(), fld('size', 'Beden / numara', 'text'),
     fld('season', 'Mevsim', 'choice', { options: ['Yazlık', 'Kışlık', 'Mevsimlik'], seg: true })] };
 // v0.88 (Ahmet): Arşiv › Eşyalar: evdeki kalıcı eşyalar (alışverişte alınmamış eskiler de elle eklenir). Durum "Evde" / "Artık yok".
 const HOME_KINDS = ['Elektronik', 'Beyaz eşya', 'Küçük ev aleti', 'Mobilya', 'Mutfak eşyası', 'Ev tekstili', 'Aydınlatma', 'Dekorasyon', 'Banyo', 'Alet / hırdavat', 'Diğer'];
@@ -524,8 +549,8 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.88.8';
-const SEED_VERSION = 89;
+const APP_VERSION = 'v0.88.9';
+const SEED_VERSION = 90;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
   { id: 'teeth', name: 'Diş fırçalama', emoji: '🪥', color: '#0891b2', target: 2 },
@@ -1379,6 +1404,10 @@ const Store = {
       const ct = this.get('types', 'i_clothes');
       if (ct && !(ct.fields || []).some((f) => f && f.id === 'pattern')) { const fl = [...(ct.fields || [])], i = fl.findIndex((f) => f && f.id === 'color');
         fl.splice(i >= 0 ? i + 1 : fl.length, 0, ...CLOTHES_LOOK()); this.save('types', { ...ct, fields: fl }); }
+    }
+    if (v < 90 && v > 0) { // v0.88.9: giysi Tür'ü Ahmet'in gruplu listesi (⇕ + Yeni tür ekle); eski türler kayıtlarda aynen durur
+      const ct = this.get('types', 'i_clothes'), def = DEFAULT_TYPES.find((t) => t.id === 'i_clothes');
+      if (ct && def) this.save('types', { ...ct, catBy: def.catBy, fields: (ct.fields || []).map((f) => (f && f.id === 'kind' ? def.fields.find((x) => x.id === 'kind') : f)) });
     }
     if (v < SEED_VERSION || !meta) this.save('meta', { id: 'seed', v: SEED_VERSION });
   },

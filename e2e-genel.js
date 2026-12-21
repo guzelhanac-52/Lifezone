@@ -134,13 +134,25 @@ const archOpen = async (page, t) => { for (let i = 0; i < 3 && await page.isVisi
   await page.click('button[aria-label="Aktivite ekle"]'); await page.click('.tcell:has-text("Alışveriş")'); await page.waitForTimeout(300);
   for (const [k, br, md, pr] of [['Ayakkabı', 'Nike', 'Air Max', '4000'], ['Televizyon', 'LG', '', '20000'], ['Ekmek', '', '', '10']]) {
     await page.click('#prod-add'); await page.waitForTimeout(150); await page.fill('#pr-kind', k); if (br) await page.fill('#pr-brand', br); if (md) await page.fill('#pr-model', md); await page.fill('#pr-price', pr); await page.click('#pr-done'); await page.waitForTimeout(150); }
+  // v0.88.9: önce Gardırop seçilir, cins gruplu listeden
+  await page.click('#prod-add'); await page.waitForTimeout(150); await page.click('#pr-dest button:has-text("Gardırop")'); await page.waitForTimeout(150);
+  ok(await page.evaluate(() => { const e = document.querySelector('#pr-kind'); return e && e.tagName === 'SELECT' && [...e.querySelectorAll('optgroup')].map((g) => g.label).join().startsWith('Ayakkabı,Ev terliği ve çorap,Alt giyim,Üst giyim,Aksesuar'); }), 'Gardırop: cins gruplu ⇕ liste');
+  await page.selectOption('#pr-kind', 'Futbol Ayakkabısı (Çim Saha)'); await page.fill('#pr-brand', 'Adidas'); await page.fill('#pr-model', 'Predator'); await page.fill('#pr-price', '3000');
+  ok((await page.textContent('#pr-cat')).includes('Giyim › Ayakkabı'), 'gider Giyim › Ayakkabı');
+  await page.screenshot({ path: S + 'g-kindlist.png' });
+  await page.click('#pr-done'); await page.waitForTimeout(150);
+  await page.click('#prod-add'); await page.waitForTimeout(150); await page.click('#pr-dest button:has-text("Gardırop")'); await page.waitForTimeout(150);
+  await page.selectOption('#pr-kind', 'Hırka'); await page.fill('#pr-price', '900'); await page.click('#pr-done'); await page.waitForTimeout(150);
   await page.click('.sheet >> nth=-1 >> .btn.primary:has-text("Kaydet")'); await page.waitForTimeout(400);
   { const d = await db(), sh = d.activities.find((a) => a.typeId === 'shopping' && (a.values.products || []).some((l) => l.brand === 'Nike' && l.model === 'Air Max'));
     const shoe = d.items.find((i) => i.title === 'Nike Air Max'), tv = d.items.find((i) => /^LG/.test(i.title || ''));
     ok(shoe && shoe.typeId === 'i_clothes' && shoe.values.kind === 'Ayakkabı' && shoe.buy.shopId === sh.id && shoe.status === 'active', 'ayakkabı Gardırop\'ta kendiliğinden oluştu: ' + JSON.stringify(shoe && [shoe.typeId, shoe.values]));
     ok(tv && tv.typeId === 'i_home', 'televizyon Ev eşyalarında oluştu');
     ok(!d.items.some((i) => /Ekmek/.test(i.title || '')), 'ekmek eşya olmadı (tüketilebilir)');
-    ok(sh.values.products.filter((l) => l.itemId).length === 2, 'ürün satırları kayda bağlandı'); }
+    ok(sh.values.products.filter((l) => l.itemId).length === 4, 'ürün satırları kayda bağlandı');
+    const cl = d.items.find((i) => i.title === 'Adidas Predator'), hk = d.items.find((i) => i.title === 'Hırka');
+    ok(cl && cl.typeId === 'i_cleats' && cl.values.kind === 'Çim Saha', 'futbol ayakkabısı krampon oldu (Çim Saha)');
+    ok(hk && hk.typeId === 'i_clothes' && hk.values.kind === 'Hırka', 'Hırka gardıropta'); }
   await page.evaluate(() => Nav.popAll()); await page.click('.tab:has-text("Arşiv")'); await page.waitForTimeout(200); await archOpen(page, 'Gardırop'); await page.waitForTimeout(300);
   await page.click('#wd-view .chip:has-text("Liste")'); await page.waitForTimeout(150);
   { const t = await tx('#wd-list'); ok((t.match(/Nike Air Max/g) || []).length === 1 && /₺4\.000/.test(t), 'Gardırop\'ta bir kez, fiyatıyla: ' + t.slice(0, 80)); }

@@ -276,9 +276,12 @@ function ActivityEditor({ typeId, id, templateId, placeId, closeAll, initValues,
     if (lines.length) rememberProdCats(lines);
     // v0.88.8 (Ahmet: 'ayakkabı aldığımda otomatik oluşturmuyor mu'): Gardırop'a / Ev eşyalarına giden ürün, kaydedince o bölümde kendi kaydıyla oluşur (sonra renk, desen, oda… eklenir).
     for (const l of lines) if (!l.itemId && !l.draft && !l.typeId && (l.dest === 'wear' || l.dest === 'durable')) {
-      const tid = l.dest === 'wear' ? 'i_clothes' : 'i_home'; if (!Store.get('types', tid)) continue;
+      const wk = l.dest === 'wear' ? wearKindOf(l) : null, cleat = wk && /^Futbol Ayakkabısı/.test(wk); // v0.88.9: futbol ayakkabısı krampon olarak (Futbol'da seçilir)
+      const tid = cleat ? 'i_cleats' : l.dest === 'wear' ? 'i_clothes' : 'i_home'; if (!Store.get('types', tid)) continue;
       const kind = capTR(l.kind), title = l.model ? [l.brand, l.model].filter(Boolean).join(' ') : [kind, l.brand].filter(Boolean).join(' ') || 'Adsız';
-      l.draft = { typeId: tid, title, status: 'active', values: Object.fromEntries(Object.entries(tid === 'i_clothes' ? { kind: wearKindOf(l), brand: l.brand, model: l.model } : { brand: l.brand, model: l.model }).filter((x) => x[1])), note: '' };
+      const hk = Object.keys(HOME_CAT_KIND).find((x) => pNorm(x) === pNorm(l.kind));
+      const vals = cleat ? { brand: l.brand, model: l.model, kind: /Çim/.test(wk) ? 'Çim Saha' : 'Halı Saha' } : tid === 'i_clothes' ? { kind: wk, brand: l.brand, model: l.model } : { kind: hk && HOME_CAT_KIND[hk], brand: l.brand, model: l.model };
+      l.draft = { typeId: tid, title, status: 'active', ...(cleat ? { startedAt: rec.start } : {}), values: Object.fromEntries(Object.entries(vals).filter((x) => x[1])), note: '' };
       l.typeId = tid; l.title = title;
     }
     const aid = Store.save('activities', rec);
@@ -592,7 +595,7 @@ function flightSellers(by = 'Uçak') {
 // v0.87 (Ahmet): hazır/hatırlanan seçenekler açılır menü (⇕). '+ Yeni … ekle' seçilince aynı yerde yazı kutusu çıkar;
 // yazılan değer kaydedilir ve sonraki kayıtlarda listede görünür. Liste boşsa doğrudan yazı kutusu.
 const NEW_OPT = '__new__';
-function PickOrAdd({ id, name, value, options, onChange }) {
+function PickOrAdd({ id, name, value, options, onChange, groups = null }) {
   const v = value == null ? '' : String(value);
   const inList = !v || options.some((o) => suggestNorm(o) === suggestNorm(v));
   const [typing, setTyping] = useState(false);
@@ -608,7 +611,10 @@ function PickOrAdd({ id, name, value, options, onChange }) {
   return html`<div class="field"><label for=${id}>${name}</label><div class="ctl">
     <select class="in" id=${id} value=${cur} onChange=${(e) => { const x = e.target.value; if (x === NEW_OPT) { e.target.value = cur; setTyping(true); onChange(null); } else onChange(x || null); }}>
       <option value="">Seç</option><option value=${NEW_OPT}>+ Yeni ${name.toLocaleLowerCase(TR)} ekle</option>
-      ${opts.map((o) => html`<option value=${o}>${o}</option>`)}</select></div></div>`;
+      ${groups ? (() => { // v0.88.9: gruplu liste (giysi türleri); gruplarda olmayan (elle eklenenler) en sonda
+        const inG = new Set(groups.flatMap((g) => g[1]).map(suggestNorm)), rest = opts.filter((o) => !inG.has(suggestNorm(o)));
+        return html`${groups.map(([g, l]) => html`<optgroup label=${g}>${l.map((o) => html`<option value=${o}>${o}</option>`)}</optgroup>`)}${rest.length > 0 && html`<optgroup label="Eklediklerim">${rest.map((o) => html`<option value=${o}>${o}</option>`)}</optgroup>`}`; })()
+        : opts.map((o) => html`<option value=${o}>${o}</option>`)}</select></div></div>`;
 }
 
 function FieldInput({ f, value, onChange, typeId, values, setVal, type }) {
@@ -659,7 +665,7 @@ function FieldInput({ f, value, onChange, typeId, values, setVal, type }) {
     const all = [];
     for (const o of [...f.suggest, ...((f.suggestBy && f.suggestBy[1][by]) || []), ...seen]) if (o && String(o).trim() && !all.some((x) => suggestNorm(x) === suggestNorm(o))) all.push(String(o).trim());
     // v0.87 (Ahmet): seçilebilir listeler ⇕ açılır menü; en üstte '+ Yeni … ekle' seçilince elle yazılır.
-    return html`<${PickOrAdd} id=${id} name=${f.name} value=${value} options=${all} onChange=${onChange} />`;
+    return html`<${PickOrAdd} id=${id} name=${f.name} value=${value} options=${all} groups=${f.groups || null} onChange=${onChange} />`;
   }
   let ctl;
   // v0.42: dizi izlemede sezon ve bölüm, dizinin arşivdeki sezonlarından seçilir (elle yazılmaz).
