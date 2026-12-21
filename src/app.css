@@ -660,6 +660,7 @@ select.in option { color: initial; }
 /* Ana ekrandan açılınca iPad harita paneli de iOS üst bulanıklığının altına insin */
 @media (display-mode: standalone) and (min-width: 760px) { .gtl-panel { padding-top: calc(24px + env(safe-area-inset-top, 0px)); } }
 /* Ana ekrandan açılınca iOS üst kenarda bulanıklık çizer; başlık onun altına insin */
+.demo-pill { position: fixed; left: 10px; bottom: calc(78px + env(safe-area-inset-bottom, 0px)); z-index: 40; border: 0; border-radius: 999px; padding: 5px 11px; font: 800 11px/1 Figtree, sans-serif; letter-spacing: .04em; color: #fff; background: #7c3aed; box-shadow: 0 2px 8px rgba(0,0,0,.18); opacity: .92; }
 @media (display-mode: standalone) {
   .topbar .wrap { padding-top: 38px; }
   .sheet-h { padding-top: calc(24px + env(safe-area-inset-top, 0px)); }

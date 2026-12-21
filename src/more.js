@@ -31,6 +31,12 @@ function MoreTab() {
         : Store.mode === 'cloud'
         ? 'Kayıtların Claude hesabındaki gizli alanında duruyor. Bu sayfayı iPhone ve iPad\'de aynı hesapla açınca ikisinde de aynı kayıtları görürsün. Sayfayı paylaşsan bile başkası senin kayıtlarını göremez.'
         : 'Bu görünümde kayıtlar sadece bu tarayıcıda duruyor.'}</p>
+      <div class="section-h">Demo</div>
+      <div class="group" id="demo-group">${DEMO
+        ? html`${row('↩️', '#1f8a4c', 'Demodan çık', 'Gerçek kayıtlarıma dön', demoExit)}
+          ${row('🔄', '#7c3aed', 'Demoyu baştan kur', 'Demoda yaptığın değişiklikler silinir, sahte kayıtlar yeniden oluşur', () => askConfirm('Demo baştan kurulsun mu? (Gerçek kayıtların etkilenmez.)', 'Baştan kur', demoReset))}`
+        : row('🧪', '#7c3aed', 'Demo verisiyle dene', 'Uygulamayı 5 aylık sahte kayıtlarla açar; gerçek kayıtlarına dokunmaz', demoStart)}</div>
+      <p class="note">${DEMO ? 'Şu an DEMO açık: gördüğün kayıtlar sahte ve sadece bu cihazda. Burada ekleyip sildiklerin gerçek kayıtlarına gitmez.' : 'Demo açıkken GitHub\'a hiç bağlanılmaz; gerçek kayıtların olduğu gibi kalır. Çıkınca kaldığın yerden devam edersin.'}</p>
       <${BackupGroup} />
       <p class="note" id="app-version" style=${{ textAlign: 'center', paddingTop: '18px' }}>Lifezone ${APP_VERSION}</p>
     </div>
@@ -328,6 +334,7 @@ function App() {
       <button class="btn primary block" style=${{ background: 'var(--danger)', color: '#fff' }} onClick=${() => { const f = confirmS.onOk; _setConfirm(null); f(); }}>${confirmS.okLabel}</button>
       <button class="btn block" onClick=${() => _setConfirm(null)}>Vazgeç</button></div></div>`}
     ${msg && html`<div class="toast" role="status">${msg}</div>`}
+    ${DEMO && !sheets.length && html`<button class="demo-pill" id="demo-pill" onClick=${() => askConfirm('Demodan çıkıp gerçek kayıtlarına dönülsün mü?', 'Demodan çık', demoExit)}>DEMO · çık</button>`}
   </div>`;
 }
 

@@ -549,7 +549,7 @@ const DEFAULT_TYPES = [
 // Yeni kurulumda gelmeyen, eski sürümde gelen türler (kullanılmamışsa gizlenir).
 const RETIRED_TYPES = ['cinema', 'watch'];
 // Uygulama sürümü: Ayarlar'ın en altında görünür. HER güncellemede 0.01 artır (v0.15 → v0.16 …). v1.0'a yalnızca Ahmet 'tam istediğim gibi' deyince geçilir.
-const APP_VERSION = 'v0.88.9';
+const APP_VERSION = 'v0.89';
 const SEED_VERSION = 90;
 const ITEM_STATUS = [['queue', 'Sırada'], ['active', 'Devam ediyor'], ['done', 'Bitti']];
 const DEFAULT_HABITS = [
@@ -567,7 +567,10 @@ const EMOJIS = ['⭐', '😴', '🛏️', '📚', '📖', '⚽', '🏀', '🎾',
 // Bulutta (claude db) her koleksiyon kişinin gizli alanında: data/users/<id>/lifezone/<koleksiyon>/<belge>.
 // Bulut yoksa (önizleme vb.) tarayıcı belleğine yazar.
 const COLLECTIONS = ['types', 'activities', 'places', 'money', 'habits', 'days', 'items', 'meta', 'cats', 'accounts', 'cycles', 'schools'];
-const LOCAL_KEY = 'lifezone.local.v1';
+// v0.89 DEMO MODU: açıkken gerçek kayıtlara (GitHub) hiç bağlanılmaz; sahte kayıtlar bu cihazda ayrı anahtarda (src/demo.js).
+const DEMO_FLAG = 'lifezone.demo', DEMO_KEY = 'lifezone.demo.v1';
+const DEMO = (() => { try { return localStorage.getItem(DEMO_FLAG) === '1'; } catch (e) { return false; } })();
+const LOCAL_KEY = DEMO ? DEMO_KEY : 'lifezone.local.v1';
 const Store = {
   mode: 'loading', // loading | cloud | local
   data: Object.fromEntries(COLLECTIONS.map((c) => [c, new Map()])),
@@ -586,10 +589,10 @@ const Store = {
   get ready() { return this.mode === 'local' || COLLECTIONS.every((c) => this.loaded.has(c)); },
 
   async init() {
-    if (window.LZ_CONFIG) return this.initRemote();
+    if (window.LZ_CONFIG && !DEMO) return this.initRemote();
     let db = null, uid = null;
     try {
-      if (window.claude && window.claude.use) {
+      if (window.claude && window.claude.use && !DEMO) {
         const [d, u] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
         db = d;
         uid = u ? await u.id() : null;
@@ -617,6 +620,7 @@ const Store = {
         for (const c of COLLECTIONS) for (const o of raw[c] || []) this.data[c].set(o.id, o);
       } catch (e) { /* boş başla */ }
       this.maybeSeed();
+      if (DEMO && !this.data.activities.size) { demoFill(); this.persistLocal(); }
     }
     this.emit();
   },

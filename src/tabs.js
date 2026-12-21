@@ -332,7 +332,7 @@ function TimelineTab({ onMap }) {
       </div>
       ${acts.length > 0 && html`<div class="dg-view" id="day-view"><${Seg} value=${dview} options=${[['grid', 'Saat'], ['list', 'Liste']]} onChange=${(v) => { setDview(v); lsSet('lifezone.dayview', v); }} /></div>`}
       ${Store.mode === 'cloud' && !Store.ready && html`<div class="banner">${Store.slow ? 'Kayıtlara henüz ulaşılamadı. Bağlantı gelince kendiliğinden yüklenir.' : 'Kayıtlar yükleniyor…'}</div>`}
-      ${Store.mode === 'local' && html`<div class="banner">Bu görünümde bulut kaydı kapalı: kayıtlar sadece bu tarayıcıda tutuluyor.</div>`}
+      ${Store.mode === 'local' && html`<div class="banner">${DEMO ? 'DEMO: bunlar sahte kayıtlar, gerçek kayıtlarına dokunulmuyor. Çıkmak için Ayarlar › Demodan çık.' : 'Bu görünümde bulut kaydı kapalı: kayıtlar sadece bu tarayıcıda tutuluyor.'}</div>`}
       ${acts.length > 0 ? (dview === 'list' ? html`<${PlaceDay} acts=${acts} day=${sel} />` : html`<${DayGrid} acts=${acts} day=${sel} />`)
         : html`<div class="group"><div class="row muted">${Store.ready && all.length === 0 ? 'İlk aktiviteni alttaki + ile ekle.' : 'Bu gün için kayıt yok.'}</div></div>`}
       <div style=${{ marginTop: '12px' }}><button class="btn block" onClick=${() => Nav.push(AddFlow, { day: sel })}>+ ${isToday ? 'Bugüne' : F.dayTitle(selDate) + ' gününe'} ekle</button></div>
